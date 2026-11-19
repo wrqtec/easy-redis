@@ -1,0 +1,275 @@
+name: Release supply chain
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version; an existing immutable v<version> tag is checked out
+        required: true
+        type: string
+      owner:
+        description: Real GitHub owner (the easyredis placeholder is rejected)
+        required: true
+        type: string
+      group_id:
+        description: Real Maven groupId (io.github.easyredis is rejected)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  RELEASE_OWNER: ${{ inputs.owner }}
+  RELEASE_GROUP_ID: ${{ inputs.group_id }}
+
+jobs:
+  release-artifacts:
+    name: Unsigned sources, javadocs, SBOM and scans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact release tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: v${{ inputs.version }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Fail closed on placeholder or missing release coordinates
+        run: ./scripts/check-release-environment.sh --artifacts
+
+      - name: Set the real groupId in all project and BOM references
+        run: ./scripts/prepare-release.sh
+
+      - name: Build ordinary release-artifacts
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
+          -Pquality,release-artifacts,docker-verify clean verify
+
+      - name: Validate the release SBOM and real coordinates
+        run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
+
+      - name: Scan repository dependencies, secrets and configuration
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-fs.sarif
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+          scanners: vuln,secret,misconfig
+          ignore-unfixed: 'false'
+          version: v0.58.1
+
+      - name: Scan the generated release SBOM
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        with:
+          scan-type: sbom
+          scan-ref: target/easy-redis-sbom.json
+          format: table
+          output: trivy-sbom.txt
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          scanners: vuln
+          ignore-unfixed: 'false'
+          version: v0.58.1
+
+      - name: Require both Trivy reports
+        run: |
+          test -s trivy-fs.sarif
+          test -s trivy-sbom.txt
+
+      - name: Upload unsigned release-artifacts
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-artifacts-${{ inputs.version }}
+          path: |
+            **/target/*.jar
+            **/target/flattened-pom.xml
+            target/easy-redis-sbom.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload release security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-security-${{ inputs.version }}
+          path: |
+            trivy-fs.sarif
+            trivy-sbom.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload release test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-test-reports-${{ inputs.version }}
+          path: |
+            **/target/surefire-reports/TEST-*.xml
+            **/target/failsafe-reports/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 30
+
+  reproducible:
+    name: Reproduce the exact tagged release twice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPRO_REPORT_DIR: .reproducible-build
+    steps:
+      - name: Check out the exact release tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: v${{ inputs.version }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Compare two isolated builds with real release coordinates
+        run: ./scripts/verify-reproducible.sh
+
+      - name: Upload reproducibility manifests, diffs and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-reproducibility-${{ inputs.version }}
+          path: .reproducible-build
+          if-no-files-found: error
+          retention-days: 30
+
+  release-signed:
+    name: Independent GPG signatures and Central staging
+    needs:
+      - release-artifacts
+      - reproducible
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: release
+    env:
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+      CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+      CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+    steps:
+      - name: Check out the exact release tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: v${{ inputs.version }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download the attested reproducibility manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.6.2
+        with:
+          name: release-reproducibility-${{ inputs.version }}
+          path: .reproducibility
+
+      - name: Fail closed without owner, GPG or Central credentials
+        run: ./scripts/check-release-environment.sh --signed
+
+      - name: Set up JDK 17, Central settings and GPG key
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Require an imported secret signing key
+        shell: bash
+        run: |
+          key_count="$(gpg --batch --with-colons --list-secret-keys | \
+            awk -F: '$1 == "sec" { count++ } END { print count + 0 }')"
+          [[ "$key_count" -gt 0 ]] || {
+            echo 'No usable GPG secret key was imported; refusing release-signed.' >&2
+            exit 1
+          }
+
+      - name: Set the real groupId in all project and BOM references
+        run: ./scripts/prepare-release.sh
+
+      - name: Build and GPG-sign with both release profiles
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
+          -Pquality,release-artifacts,release-signed clean verify
+
+      - name: Sign aggregate SBOM
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: ./scripts/sign-sbom.sh
+
+      - name: Cryptographically verify signed release artifacts
+        run: ./scripts/verify-signatures.sh
+
+      - name: Match the signed build to the attested unsigned bytes
+        run: ./scripts/verify-artifact-manifest.sh .reproducibility/first.sha256
+
+      - name: Revalidate the signed release SBOM
+        run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
+
+      - name: Upload validated staging to Maven Central without auto-publishing
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
+          -Pquality,release-artifacts,release-signed deploy
+
+      - name: Prove the deployed lifecycle reproduced the attested bytes
+        run: |
+          ./scripts/verify-artifact-manifest.sh .reproducibility/first.sha256
+          ./scripts/verify-signatures.sh
+
+      - name: Upload signed staging evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-signed-${{ inputs.version }}
+          path: |
+            **/target/*.jar
+            **/target/*.jar.asc
+            **/target/flattened-pom.xml
+            **/target/flattened-pom.xml.asc
+            target/easy-redis-sbom.json
+            target/easy-redis-sbom.json.asc
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed-build test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-signed-test-reports-${{ inputs.version }}
+          path: |
+            **/target/surefire-reports/TEST-*.xml
+            **/target/failsafe-reports/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 30

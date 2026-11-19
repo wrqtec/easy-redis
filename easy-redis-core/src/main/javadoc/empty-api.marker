@@ -1,0 +1,1 @@
+M0 contains package documentation only. Remove this marker when the first public or protected API class is added; the build contract rejects stale markers and restores strict Javadoc generation.

@@ -1,0 +1,11 @@
+{
+  "name": "easy-redis-sbom-validator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned, script-disabled AJV tooling for CycloneDX release validation",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "ajv-cli": "5.0.0",
+    "ajv-formats": "3.0.1"
+  }
+}

@@ -1,0 +1,789 @@
+# Easy Redis 设计文档
+
+> 版本：v0.1（草案）
+> 状态：企业级设计复核完成，Owner 已确认首版范围；尚未开始编码，发布坐标保留参数位。实施任务见 [tasks.md](./tasks.md)。
+> 定位：本文档是项目的**设计基线**，记录每个功能模块的知识点、实现思路与权衡（Trade-off），后续开发以本文档为准；重大设计变更需先修订本文档。
+
+---
+
+## 目录
+
+1. [项目概述](#1-项目概述)
+2. [总体架构与模块划分](#2-总体架构与模块划分)
+3. [客户端选型分析](#3-客户端选型分析)
+4. [多版本兼容设计（Spring Boot、JDK 与 Lettuce）](#4-多版本兼容设计)
+5. [配置模型与多实例设计](#5-配置模型与多实例设计)
+6. [自动装配设计](#6-自动装配设计)
+7. [连接管理设计](#7-连接管理设计)
+8. [核心操作 API 设计](#8-核心操作-api-设计)
+9. [序列化体系设计](#9-序列化体系设计)
+10. [防呆与可靠性设计](#10-防呆与可靠性设计)
+11. [组件层设计（锁 / 限流 / 幂等 / 布隆过滤器 / 多级缓存）](#11-组件层设计)
+12. [可观测性设计](#12-可观测性设计)
+13. [扩展点（SPI）设计](#13-扩展点spi设计)
+14. [企业级能力设计（高可用 / 安全 / 动态配置 / 治理 / 交付）](#14-企业级能力设计)
+15. [测试策略](#15-测试策略)
+16. [开源工程规范](#16-开源工程规范)
+17. [版本路线图](#17-版本路线图)
+18. [设计决策记录（ADR）](#18-设计决策记录adr)
+19. [规范与参考基线](#19-规范与参考基线)
+
+---
+
+## 1. 项目概述
+
+### 1.1 定位
+
+`easy-redis` 是一个开源的 Spring Boot Starter，目标是在 **Lettuce** 之上提供一套**自主封装**的 Redis 接入与使用方案：
+
+- 屏蔽单机（Standalone）、哨兵（Sentinel）、集群（Cluster）、主从（Master-Replica）四种部署模式的接入差异；
+- 提供多实例、序列化透明、注解式组件（锁、限流、幂等、缓存）、可观测性等企业级能力；
+- 把"用户少踩坑、少写代码、少查文档"作为核心竞争力。
+
+### 1.2 设计目标
+
+| 目标 | 衡量标准 |
+|---|---|
+| 开箱即用 | 引入依赖 + 配置 `host` 即可读写 Redis，其余全部有默认值 |
+| 模式无关 | 单机切集群只改配置，业务代码零改动 |
+| 多实例 | 一个应用可接入多套 Redis，按名注入，配置互相隔离 |
+| 安全防呆 | 危险命令（`KEYS *`）从 API 层面移除；慢命令、无 TTL key 可观测 |
+| 可扩展 | 序列化器、连接工厂、组件行为均可被用户 Bean 覆盖 |
+| 可测试 | 四种部署模式均有基于 Testcontainers 的真实集成测试与模式专属故障契约 |
+
+### 1.3 非目标（Non-Goals）
+
+明确不做的事，避免范围蔓延：
+
+- **不做分布式事务封装**：Redis 事务（MULTI/EXEC）在 Cluster 下语义受限，封装成"分布式事务"会误导用户；
+- **不做延迟消息 / 消息队列**：Redis Stream 的可靠性语义不足以替代专业 MQ，文档中引导用户使用 RocketMQ/Kafka；
+- **分布式锁算法自主实现但严格参照成熟语义**：基于 Lettuce + Lua 实现，参考 Redisson 的可重入、续期与等待唤醒设计；不宣称提供超出 Redis 单主模型的强一致保证（见第 11 章论证）；
+- **Jedis 后端不在当前认证范围**：保留后端 SPI，但只有完成与 Lettuce 同等级契约、故障和兼容测试后才能声明支持；
+- **不提供跨应用全局控制面、Redis 安装运维平台或凭据托管平台**：通过 SPI/文档对接现有 Prometheus、KMS、SIEM、配置中心；
+- **不宣称未实测的云托管 Redis、Redis 发行版、GraalVM native 或合规认证支持**：兼容与支持必须来自认证矩阵。
+
+---
+
+## 2. 总体架构与模块划分
+
+### 2.1 分层架构
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  用户业务代码                                              │
+├─────────────────────────────────────────────────────────┤
+│  组件层（可选）  @EasyLock / @RateLimiter / @EasyCacheable │  easy-redis-lock / cache
+├─────────────────────────────────────────────────────────┤
+│  操作层  EasyRedisClient → string()/hash()/zset()/...     │  easy-redis-core
+│          序列化 SPI / key 前缀 / Pipeline / Lua / PubSub   │
+├─────────────────────────────────────────────────────────┤
+│  连接层  连接工厂 / 连接池 / Cluster 拓扑刷新 / 故障转移    │  easy-redis-core + Lettuce
+├─────────────────────────────────────────────────────────┤
+│  装配层  配置绑定 / 条件装配 / 多实例 Bean 注册 / 健康检查  │  easy-redis-spring-boot(2)-autoconfigure
+├─────────────────────────────────────────────────────────┤
+│  Redis Server（Standalone / Sentinel / Cluster / M-R）    │
+└─────────────────────────────────────────────────────────┘
+```
+
+**关键架构约束：依赖方向只能向下。** core 不知道 Spring 的存在，装配层依赖 core，组件层依赖操作层。这带来两个直接收益：core 可被非 Spring 项目复用；Boot2/Boot3 的差异被隔离在装配层。
+
+**API 边界：** 每个模块明确 `api`（语义化版本承诺）、`spi`（面向扩展者、独立演进）与 `internal`（调用方禁止使用）包，发布 Javadoc 只覆盖 api/spi，Revapi 分别配置兼容规则。所有 Jar 声明稳定的 `Automatic-Module-Name`，禁止 split package；不为了“支持 JPMS”仓促承诺完整模块路径，先保证 classpath 与 automatic module 实测可用。GraalVM native 只在完成 AOT 处理、动态代理/SpEL/序列化 `RuntimeHints` 与 native-image 契约测试后声明支持；虚拟线程只可作为业务执行器选项，不能替代 Netty EventLoop、有界背压或阻塞连接隔离。
+
+### 2.2 Maven 模块划分
+
+```
+easy-redis-parent                        # 构建、插件与本项目模块版本；不改写用户第三方依赖树
+├── easy-redis-core                      # API/SPI/连接与命令核心；JDK 8、零 Spring 依赖
+├── easy-redis-serializer-jackson        # 可选序列化实现，独立可选依赖
+├── easy-redis-serializer-fastjson2
+├── easy-redis-serializer-kryo
+├── easy-redis-spring-boot-autoconfigure # Boot 3 / JDK 17 装配
+├── easy-redis-spring-boot-starter       # Boot 3 用户入口（仅传递依赖 + 元数据）
+├── easy-redis-spring-boot2-autoconfigure# Boot 2.7 / JDK 8 装配（复用 core）
+├── easy-redis-spring-boot2-starter      # Boot 2 用户入口
+├── easy-redis-lock                      # 可选：锁 / 限流算法与状态机（零 Spring）
+├── easy-redis-cache                     # 可选：幂等 / BF / 缓存引擎（零 Spring）
+├── easy-redis-monitor                   # 可选：只读监控控制台及独立 Web 适配
+├── easy-redis-bom                       # 仅约束本项目模块及序列化器版本
+├── easy-redis-examples                  # 示例工程与冒烟测试
+└── docs                                 # 设计、配置、组件、运维与升级文档
+```
+
+### 2.3 模块划分的优缺点
+
+**优点：**
+- core 零 Spring 依赖 → 双版本兼容成本最低，单测不依赖 Spring 容器，速度快；
+- 组件层可选 → 只用核心功能的用户不会被动引入锁、限流、Caffeine 等组件依赖；
+- starter 模块极薄（只有 pom），符合 Spring Boot 官方 starter 的惯例。
+
+**缺点：**
+- 模块数量多，初次接触者需要一张导航图（README 必须提供）；
+- 版本发布需要多模块统一发版（用 `flatten-maven-plugin` + 统一版本号解决）；
+- Boot2/Boot3 两个装配模块存在**少量重复代码**（条件注解、属性绑定类），需靠"重复仅限壳层、逻辑全部下沉 core"的纪律控制。
+
+---
+
+## 3. 客户端选型分析
+
+### 3.1 三个候选的底层原理
+
+**Lettuce**
+- 基于 Netty 的异步客户端，连接模型为**单连接多路复用**：一个 TCP 连接上通过命令流水线（pipeline）交错发送多个线程的命令，响应按序匹配。
+- `StatefulRedisConnection` 线程安全，全应用可共享一个连接，默认不再需要"每线程一连接"的池化模型。
+- Cluster 支持完善：维护槽位（slot）→ 节点映射的拓扑缓存，遇到 `MOVED` 更新槽位映射；`ASK` 是按其协议对目标节点执行的临时重定向，不等同于永久改槽；支持自适应拓扑刷新（adaptive refresh）与定时刷新。
+- Sentinel 支持：通过 `RedisURI` 配置 sentinel 节点列表 + masterId，客户端自动发现主节点，故障转移后自动重连新主。
+
+**Jedis**
+- BIO 直连，每次命令是同步阻塞的"请求-响应"，**实例非线程安全**，必须搭配连接池（commons-pool2）使用。
+- `JedisCluster` 对 Pipeline、跨 slot 多 key 命令支持有限，API 与单机版不一致（历史遗留问题）。
+- 优点：模型简单直白，同步语义对初学者友好，某些极端短命令场景延迟略低。
+
+**Redisson**
+- 同样基于 Netty，但定位不是"命令客户端"而是**分布式对象框架**：`RLock`、`RSemaphore`、`RBloomFilter`、`RDelayedQueue` 等高级抽象开箱即用。
+- 分布式锁的看门狗续期、可重入语义、Pub/Sub 唤醒等待者等实现经过多年生产验证。
+- 代价：抽象层厚，用户容易"会用 RLock 但不懂底层"，且自带一套连接管理。
+
+### 3.2 选型结论
+
+**核心操作层与分布式组件层统一使用 Lettuce；分布式锁、限流、布隆过滤器等组件基于 Lettuce + Lua/Bitmap 自主实现，参考 Redisson 的成熟语义；Jedis 第一版不支持。**
+
+### 3.3 该决策的优缺点
+
+**优点：**
+- 最难的连接管理、Cluster 拓扑、故障转移交由 Lettuce 成熟实现承载，项目精力集中在"封装体验"这个差异化价值上；
+- 全部组件共享同一套 Lettuce 连接、超时、重试、指标与优雅停机机制，**无双客户端、无第二套连接**，依赖树与运维心智更简单；
+- Lettuce 是 Spring Data Redis 默认客户端，用户心智成本低，排障资料丰富。
+
+**缺点 / 风险：**
+- 锁、可重入语义、看门狗续期、等待唤醒等组件需要自研，开发与验证成本显著高于直接引入 Redisson；质量必须用故障注入与并发测试证明，不能以"参考过源码"代替验证；
+- 参考 Redisson 源码需遵守其 Apache License 2.0：直接复制的代码保留版权与许可证声明、标注修改并处理 NOTICE；优先学习语义后自主实现，发布前核查所参考版本的许可证要求；
+- Lettuce 的异步模型在"阻塞命令 + 共享连接"场景有坑（如 `BLPOP` 会占用连接直到返回），需要在连接层为阻塞命令单独分配连接（见 7.5）。
+- Lettuce 升级可能改变拓扑刷新等行为；CI 通过 lockfile/BOM 锁定已认证的精确依赖版本，项目发布 BOM 只管理本模块，不替用户锁定 Lettuce。
+
+---
+
+## 4. 多版本兼容设计
+
+### 4.1 涉及的知识点
+
+Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
+
+| 差异点 | Boot 2.x | Boot 3.x | 对本项目的影响 |
+|---|---|---|---|
+| 自动装配注册 | `META-INF/spring.factories` 中 `EnableAutoConfiguration` 键 | `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` | 装配模块各自提供注册文件 |
+| 自动配置注解 | `@Configuration` | `@AutoConfiguration`（语义化，支持排序） | 壳层注解不同 |
+| 命名空间 | `javax.*` | `jakarta.*` | 本项目 core 不依赖 Servlet/Validation，影响趋近于零 |
+| JDK 基线 | 8+ | 17+ | core 用 JDK 8 API/字节码即可双运行时兼容 |
+| 配置绑定 | `ConfigurationProperties` API 基本一致 | 基本一致（构造器绑定更推荐） | 属性类可基本复用 |
+| Actuator/Micrometer | Micrometer 1.x | Micrometer 1.10+（Observation API） | 观测层按版本分别适配 |
+
+**关键认知：主要差异集中在装配壳层。** 连接管理、API 封装、序列化、组件算法与 Boot 版本无关；Actuator、AOP、Web、AOT 等适配仍按支持矩阵独立认证，不能用“99%”掩盖兼容工作。
+
+**版本现状（2026-11-18 核实）：** Spring Boot 4.0 已正式发布，基线为 Java 17、Spring Framework 7、Jakarta EE 11 / Servlet 6.1。**首版明确只支持 Boot 2.7 / 3.x，不支持 Boot 4**；后续如需增加，必须新建独立装配模块并完成真实编译、认证和兼容矩阵，不能以“Boot 3.x 以上理论兼容”代替实现。首版在识别到 Boot 4 环境时应给出明确的不支持提示，而不是带着未验证装配继续运行。
+
+### 4.2 实现方案
+
+- **单代码基线 + 两个装配模块**：core 以 JDK 8 API/字节码为基线（JDK 9+ 编译使用 `--release 8`，JDK 8 CI 原生编译或配合 API 检查），Boot3 装配模块以 17 编译并依赖同一个 core；仅用 `source/target=8` 不够，因为它不能阻止误用高版本 JDK API；
+- **配置模型分离**：core 只接受不可变、完整校验后的 `EasyRedisConfig`/`InstanceConfig`；Boot2/Boot3 各自维护自己的绑定 DTO 与 `Binder`，映射器显式生成 core 配置。可变绑定 DTO 不进入 core，也不在不同 Boot 线之间伪装成同一个 `@ConfigurationProperties` 类；
+- 发布物用 artifactId 区分：`easy-redis-spring-boot-starter`（Boot 3 主线）与 `easy-redis-spring-boot2-starter`。两条 starter **互斥**，同classpath出现时启动失败并给出依赖排除建议，而不是让两套自动配置竞争；
+- **组件也隔离 Spring 版本**：锁、限流、幂等、BF 的算法和缓存引擎保持 JDK 8、零 Spring 依赖，自定义注解独立存在；AOP、SpEL、BeanPostProcessor、Actuator、事务同步放入对应装配壳。monitor 分别提供 `javax.servlet`/`jakarta.servlet` Web 适配；
+- **Lettuce 兼容基线**：core 以 Boot 2.7 对应 Lettuce 6.1.x 公共 API 子集编译，starter 默认遵循各自 Boot BOM。CI 对每条支持线锁定**精确 Lettuce patch 版本**并做字节码链接、四模式连接与行为契约测试；用户升级/降级 Lettuce 后即超出认证矩阵，启动摘要标注“未认证版本”，不得以版本范围推算兼容；
+- **Boot minor 不等于天然兼容**：每个发布版本维护实际测试过的 Boot minor × JDK × Lettuce × Redis 矩阵。未测组合给出明确状态，不宣称“全 3.x”永远向后兼容；
+- **构建与发布**：采用 CI Friendly Versions（`revision` 等）与 flatten 插件；CI 只做测试和暂存，签名只发生在 release 流程。固定构建 JDK、插件与依赖，产出去时间戳并做可复现构建比较；首个公开版本即提供 SBOM、签名和漏洞扫描报告。
+
+### 4.3 优缺点与替代方案对比
+
+| 方案 | 优点 | 缺点 |
+|---|---|---|
+| **共享 core + 双装配壳（采用）** | 核心逻辑一份，bug 只修一次；发版同步 | 少量壳层重复代码；core 被 JDK 8 语法约束（不能用 record、var 等） |
+| 双分支独立维护 | 各版本可用最新语言特性 | 双倍维护成本，修复容易漏同步，长期必然腐化 |
+| 运行时反射适配 | 单一 artifact | 复杂度高、调试困难、启动性能差，不推荐 |
+
+---
+
+## 5. 配置模型与多实例设计
+
+### 5.1 涉及的知识点
+
+- `@ConfigurationProperties` 宽松绑定（relaxed binding）：`max-active` / `maxActive` / `MAX_ACTIVE` 等价；
+- 嵌套属性与 `Map<String, XxxProperties>` 绑定（多实例的树形配置）；
+- **动态 Bean 注册**：多实例的 Bean 数量在编码期未知，需在容器启动期按配置动态注册——`ImportBeanDefinitionRegistrar` 或 `BeanDefinitionRegistryPostProcessor`；
+- `@Primary` 与 `@Qualifier` 的注入解析规则；
+- `spring-configuration-metadata.json`：IDE 属性补全与文档悬浮提示的原理。
+
+### 5.2 配置模型设计
+
+```yaml
+easy:
+  redis:
+    mode: standalone            # standalone / sentinel / cluster / master-replica
+    host: 127.0.0.1
+    port: 6379
+    password: xxx
+    database: 0                 # Cluster 只允许 0；非 0 时启动校验失败而非静默忽略
+    timeout: 3s                 # 命令超时
+    connect-timeout: 2s
+    key-prefix: ""              # 全局 key 前缀，默认空
+    serializer: jackson         # value 序列化器
+    pool:
+      max-active: 32
+      max-idle: 16
+      min-idle: 4
+      max-wait: 1s
+    cluster:
+      max-redirects: 5
+      topology-refresh: 30s     # 定时拓扑刷新
+    sentinel:
+      master: mymaster
+    instances:                  # 多实例：每个 key 是一个实例名，属性结构与上面一致
+      session:
+        mode: sentinel
+        sentinel:
+          master: mymaster
+        nodes: 10.0.1.1:26379,10.0.1.2:26379
+      cache:
+        mode: standalone
+        host: 10.0.2.1
+```
+
+### 5.3 多实例 Bean 注册实现思路
+
+1. 装配模块通过本 Boot 线的 `Binder` **一次性绑定整棵配置树**，完成跨字段校验后生成不可变 `EasyRedisRegistryConfig`。配置绑定、校验和 BeanDefinition 注册只走这一条路径，避免 Registrar、`@ConfigurationProperties` 和 `@Bean` 各自重复绑定；
+2. `ImportBeanDefinitionRegistrar` 只负责声明 BeanDefinition，不在注册阶段连接 Redis。每个实例注册一个 `EasyRedisClientFactoryBean`（`getObjectType()` 明确、singleton、延迟到正常依赖注入阶段创建），由 core 工厂创建 `EasyRedisConnectionFactory` 与稳定 `EasyRedisClient` 路由门面；
+3. **命名与注入**：default 使用 `easyRedisClient`，命名实例使用 `{name}RedisClient`。`primary-instance` 始终只对目标 BeanDefinition 设置 primary；仅当容器不存在 `easyRedisClient` Bean/别名时，才把该名称注册为 Primary 别名。因此 default 与 `primary-instance: session` 共存时，session 通过 primary 参与按类型注入，default 保留 `easyRedisClient` 名称且不再注册重复别名。其他同名 Bean、别名或 primary 冲突默认启动失败，不能依赖 `allow-bean-definition-overriding=true` 静默覆盖。确需用户完全替换时提供显式 `easy.redis.enabled=false` 或 SPI 定制入口；
+4. **默认实例规则**：只有顶层存在连接属性（如 `host`/`nodes`）时才创建 `default`，仅配置 `instances` 时不得隐式连接 `127.0.0.1`。未指定 Primary 且存在 default 时以 default 为 Primary，否则不设 Primary；按类型无 Qualifier 注入在多实例无 Primary 时应失败并提示；
+5. 实例名限制为 `[a-z][a-z0-9-]*`，禁止 `default`、`manager` 等保留名及 Bean 名冲突；实例级配置整体替换，未配置项回退框架默认值而非顶层实例值；
+6. `EasyRedisManager` 只保存实例目录和路由，不持有另一套连接。动态重建由每个 `EasyRedisClient` 内部 generation 完成，Manager 中的对象身份与已注入引用保持稳定。
+
+**注入方式：**
+```java
+@Autowired EasyRedisClient redis;                                  // 默认实例（@Primary）
+@Autowired @Qualifier("sessionRedisClient") EasyRedisClient s;     // 命名实例
+manager.getClient("cache");                                        // 门面按名获取
+```
+
+### 5.4 容量与生命周期默认值
+
+首版基线为：每实例 `max-in-flight=1024`、`max-waiting-callers=1024`、`max-queued-bytes=64MiB`；Pipeline 默认最多 1000 命令/8MiB；复合 SCAN 游标默认空闲 30s、绝对 10 分钟失效；Pub/Sub 每 listener 队列默认 1024 条并受实例级字节上限约束；阻塞连接池默认 4；Redis drain 默认预算 30s。所有容量可配、可观测且有硬上限，不提供 `unlimited`。这些是安全起点，必须由基准/soak 验证并按 workload 调整，不声称适合所有企业负载。
+
+### 5.5 优缺点
+
+**优点：** 单实例配置极简，多实例配置同构（学习成本不随实例数增加）；Bean 静态注册，启动期完成校验，失败快速暴露。
+**缺点：** 动态注册 Bean 的代码比常规 `@Bean` 方法复杂，调试栈不直观；**不支持运行时动态增删实例**（第一版明确不支持，避免配置中心联动的复杂度）。配置校验失败默认启动失败；但**连接失败与配置失败分开处理**：`startup-check: false`（默认）只校验配置并延迟建连，避免 Redis 短暂不可用拖住整个应用发布；设为 `true` 时才执行启动 PING 并在失败时终止启动，健康检查独立反映运行期状态。
+
+---
+
+## 6. 自动装配设计
+
+### 6.1 涉及的知识点
+
+- Spring Boot 自动装配原理：`@EnableAutoConfiguration` → 读取注册文件 → 按条件注解过滤 → 实例化配置类；
+- 条件注解族：`@ConditionalOnClass`（类路径存在才装配）、`@ConditionalOnProperty`（开关）、`@ConditionalOnMissingBean`（用户优先）；
+- `@EnableConfigurationProperties` 激活属性绑定；
+- `ApplicationContext` 启动失败快速报错（`IllegalStateException` + 清晰消息）vs `FailureAnalyzer`（Boot 的失败分析器，可输出定制化的"人话"报错）。
+
+### 6.2 装配顺序设计
+
+```
+EasyRedisAutoConfiguration
+ ├─ @ConditionalOnClass(EasyRedisClient.class, RedisClient.class)
+ ├─ 检查 easy.redis.enabled 与 Boot2/Boot3 starter 互斥
+ ├─ Binder 整树绑定 → 跨字段校验 → 不可变 RegistryConfig
+ ├─ Registrar 声明各实例 FactoryBean / Primary / 别名
+ ├─ 单例 SPI：实例限定 Bean → 全局用户 Bean → 内置默认
+ ├─ 集合 SPI：ObjectProvider 收集全部，按实例过滤并排序
+ └─ 健康、指标、监听器等按独立条件装配
+```
+
+互斥处理：与 `spring-boot-starter-data-redis` 默认共存，启动摘要做一次 WARN（两套客户端各有用途，直接让位会误伤迁移期用户）；提供 `easy.redis.legacy-warn: false` 关闭提示。核心连接、事务、阻塞、订阅和关闭语义由 core 统一状态机负责，`SmartLifecycle` 只把 Spring 停机事件翻译成 core 调用，避免非 Spring 使用与测试路径出现第二套生命周期。
+
+### 6.3 用户便捷性细节
+
+- **配置元数据**：正常 DTO 由 `spring-boot-configuration-processor` 生成元数据；手工补充 `additional-spring-configuration-metadata.json`，覆盖 Map value 类型、枚举、单位、废弃项与动态 `instances` 示例，并在 CI 比对属性模型和元数据，防止文档漂移；
+- **启动摘要日志**：INFO 输出生效配置摘要（模式、节点、池大小、认证矩阵状态），密码/TLS 私钥/凭据引用均脱敏，多实例逐个打印；
+- **启动校验人话报错**：实现 `EasyRedisFailureAnalyzer`，把常见配置错误翻译成可操作提示；Boot2 与 Boot3 都在各自 `META-INF/spring.factories` 注册 `org.springframework.boot.diagnostics.FailureAnalyzer`，Boot3 的 AutoConfiguration.imports 并不负责 FailureAnalyzer。例如 sentinel 缺 master：
+  ```
+  easy.redis.sentinel.master 未配置：哨兵模式必须指定主节点名称（master），当前 mode=sentinel。
+  请参考文档：https://.../docs/config.md#sentinel
+  ```
+- **开关**：`easy.redis.enabled: false` 可整体禁用装配（多模块工程中某些模块不需要 Redis 时很有用）。
+- **可选序列化器隔离**：Jackson/Fastjson2/Kryo 的装配使用独立 `@Configuration` 与 `@ConditionalOnClass`，不能在共享配置类的方法签名或字段中提前加载缺失的可选类；`spring-configuration-metadata.json` 对动态 `instances` 的嵌套补全能力有限，需附完整 YAML 示例。
+
+### 6.4 优缺点
+
+**优点：** 符合 Boot starter 惯例；真正全局的基础设施 Bean 用 `@ConditionalOnMissingBean` 兜底，实例级策略由 `InstanceContext` 解析，用户可覆盖且不会误伤其他实例。
+**缺点：** 条件装配链越复杂，"为什么我的 Bean 没生效"越难排查——缓解手段：启动摘要日志 + Actuator 的 `conditions` 端点天然支持，文档中给出排查指引。
+
+---
+
+## 7. 连接管理设计
+
+### 7.1 Lettuce 连接模型（核心知识点）
+
+- **单连接多路复用**：Netty Channel 上命令流水线化，响应按 FIFO 匹配。多线程共享一个 `StatefulConnection`，天然高吞吐；
+- **同步 API 是异步的包装**：`sync()` 内部等待 Future；Lettuce 命令超时通常只让 Future 失败而不证明服务端未执行。core 不让用户超时直接取消底层命令，而是在 Lettuce 命令生命周期外实现调用方 deadline：调用方按时收到失败/UNKNOWN，底层命令仍由连接协议栈跟踪到响应、异常出栈或物理连接关闭；另设连接级最大无响应时间，到期废弃物理连接，防止永久占用；
+- **连接池的再定位**：Lettuce 下连接池不再像 Jedis 那样是必需品，但**事务（MULTI）与阻塞命令（BLPOP 等）必须独占连接**，因此仍需一个小的独占连接池（commons-pool2）。
+
+### 7.2 四种模式的连接工厂
+
+| 模式 | Lettuce 实现 | 关键配置 |
+|---|---|---|
+| Standalone | `RedisClient` + `RedisURI` | host/port/db/password/timeout |
+| Master-Replica | `RedisClient` + 多节点 URI + `ReadFrom` | 读策略：master/replica/prefer-replica |
+| Sentinel | `RedisURI.Builder.sentinel(...)` | sentinel 节点列表 + masterId；**Redis 与 Sentinel 的账号密码分别配置**，客户端监听主切换 |
+| Cluster | `RedisClusterClient` + 种子节点列表 | maxRedirects、拓扑刷新策略 |
+
+**读写一致性约束：** 所有模式默认主节点读写；`read-from: replica/prefer-replica` 是显式最终一致读选择。core 为锁、限流、幂等、BF、版本化缓存提供**独立 master-pinned 内部连接门面**，所有键命令和元数据读取都固定主节点，不受业务 `ReadFrom` 影响，也不能依赖 Lettuce 对 Lua 的命令分类碰巧路由主节点。测试验证四种模式下实际命中节点角色。静态 Master-Replica + `ReadFrom` 只提供连接和读路由，**不自动选主、不等于 Sentinel 故障转移**；Redis 复制异步，不能宣传强一致。
+
+### 7.3 Cluster 拓扑刷新（必须理解的底层）
+
+- 客户端启动时从种子节点拉取 `CLUSTER SLOTS`，构建 slot→节点映射缓存；
+- 命中错误节点时：`MOVED` 更新持久 slot→节点映射；`ASK` 只在目标连接上执行一次性 `ASKING` + 原命令，**不修改持久槽映射**。重定向处理与自适应拓扑刷新触发器是两件事；
+- **自适应刷新**（adaptive）：仅在收到 MOVED/ASK 或持续失败时触发刷新，开销小；
+- **定时刷新**（periodic）：兜底场景——主从切换但无客户端感知到 MOVED 时，靠定时刷新纠正。默认开启 30s（可配），并加入随机抖动、避免多实例同时全量刷新；它只能**降低**故障切换后访问旧主的持续时间，不能消除故障窗口。容器/NAT 部署需验证 `CLUSTER SLOTS` 宣告地址对客户端可达，否则拓扑再正确也连不上。自适应刷新按锁定的 Lettuce 版本显式启用并限制触发频率，不依赖版本默认行为。
+
+### 7.4 背压与故障期资源保护
+
+共享连接不等于可以无限堆积命令。显式配置 Lettuce 断连期间 `REJECT_COMMANDS` 与有界 `requestQueueSize`，但它**只覆盖连接层排队，不是全链路背压**。每实例增加公平的 `max-in-flight` 许可和 `max-waiting-callers`，许可等待计入总 deadline，禁止在 Netty IO 线程同步等待许可；**调用方 Future 超时不能释放许可或字节记账**，只有底层响应/异常已从连接协议栈出栈，或对应物理连接被废弃关闭，才释放资源，因此“用户已超时”和“连接仍占用”分别计量。若锁定的 Lettuce 版本无法提供所需底层终态信号，则禁用其提前完成 Future 的超时方式并以 core deadline + 连接废弃实现，不能在 `finally` 中提前放行容量；同时限制排队字节、序列化输入字节、Netty `WriteBufferWaterMark`、Pipeline `maxCommands/maxBytes`、阻塞池等待者和 Pub/Sub 业务队列，避免只限条数却被大 value 撑爆内存。分别暴露连接队列、已发送未响应、Netty outbound 估算、业务等待者及拒绝数指标。`QueueFullException`、`BackpressureTimeoutException`、`DisconnectedException` 与普通命令超时分类，全部快速失败且可观测。
+
+### 7.5 阻塞命令与连接隔离
+
+`BLPOP`/`BRPOP`/`XREAD BLOCK` 等命令走独立小连接池（默认大小 4，可配）和独立调用者上限，与共享主连接隔离。**服务端 block 时间必须小于客户端总 deadline；`BLOCK 0` 禁止或强制设置绝对上限。** 本地超时、取消或 generation 强制到期时返回“结果未知”，废弃并关闭该物理连接，绝不能把仍可能在服务端弹元素的连接归还池；破坏性阻塞弹出不得自动重放。配置重建对阻塞连接同样适用最大保留时间，到期显式失败并允许调用方重新发起。
+
+### 7.6 优缺点
+
+**优点：** 连接模型清晰（共享连接 + 独占小池），资源占用低；拓扑刷新策略开箱即有生产级默认。
+**缺点：** 双池模型增加理解成本；Lettuce 超时不断连的语义意味着"超时后服务端仍可能执行了命令"（如超时但 SET 实际成功），文档必须显式说明，避免用户基于超时做错误的重试假设。
+
+---
+
+## 8. 核心操作 API 设计
+
+### 8.1 涉及的知识点
+
+- **门面模式 + 分组 API**：`EasyRedisClient` 是门面，按数据结构分组（`StringOps`/`HashOps`/...），每组接口只暴露该结构的命令；
+- 与 Redis 命令一一对应但做 Java 化包装（`Duration` 表达 TTL、泛型返回值、集合类型参数）；
+- Pipeline 的回调式资源管理（模板方法模式，借鉴 Spring 的 `JdbcTemplate`/`RedisTemplate` 回调风格）；
+- Lua 脚本缓存：受控脚本管理器在当前目标节点 `SCRIPT LOAD` 后执行 `EVALSHA`；业务连接只执行审核过的脚本，NOSCRIPT 的恢复规则见 §8.6。
+
+### 8.2 API 形态
+
+```java
+public interface EasyRedisClient {
+    StringOps string();
+    HashOps hash();
+    ListOps list();
+    SetOps set();
+    ZSetOps zset();
+    GeoOps geo();
+    HyperLogLogOps hyperLogLog();
+    StreamOps stream();
+    PubSubOps pubSub();
+    ScriptOps script();
+    PipelineResult pipeline(PipelineCallback callback);
+    ScanCursor<String> scan(ScanOptions options);   // ScanCursor extends Iterator<String>, AutoCloseable
+    EasyRedisWorkScope openScope();                  // 显式聚合请求/异步工作的准入生命周期
+}
+
+public interface EasyRedisWorkScope extends AutoCloseable {
+    WorkToken capture();                            // 为异步回调增加一个引用
+    void close();
+}
+public interface WorkToken extends AutoCloseable {
+    void run(Runnable task);                        // 激活 CommandContext，结束后释放该 capture
+    <T> T call(Callable<T> task) throws Exception;
+    void close();                                   // 任务未入队/被取消时必须释放
+}
+
+// 典型使用
+redis.string().set("user:1", user, Duration.ofMinutes(10));
+User u = redis.string().get("user:1", User.class);
+List<User> list = redis.string().get("users", new TypeRef<List<User>>(){});
+```
+
+### 8.3 设计取舍
+
+| 决策 | 优点 | 缺点 |
+|---|---|---|
+| 分组接口而非扁平大接口 | IDE 提示聚焦、易找命令、单接口可独立演进 | 接口数量多（~10 个），初看"类很多" |
+| 按数据结构分组（对齐 Redis 命令手册） | 用户已有 Redis 知识直接迁移，学习成本最低 | 与业务概念无关（不打算做业务抽象，保持客户端定位） |
+| 泛型 `get(key, Class)` / `TypeRef` | 消灭散落全项目的 JSON 转换样板 | `TypeRef` 匿名内部类语法略啰嗦（Java 限制，无法避免） |
+| 回调式 Pipeline | 连接借还零泄漏，用户拿不到裸连接 | 回调内不能再做远程调用（文档提示，避免长耗时占用） |
+
+### 8.4 Cluster 跨 slot 多 key 命令策略
+
+`MGET`/`MSET`/`DEL` 多 key 在 Cluster 下要求同 slot。提供配置 `easy.redis.cluster.cross-slot: strict | auto`：
+
+- `strict`（默认）：直接抛 `CrossSlotException`，提示用户使用 hash tag（`{user}:1`）自行保证同 slot；企业默认优先保护原子性与结果确定性；
+- `auto`：仅对明确允许拆分的只读命令（如 `MGET`）按 slot 分组并行执行并按入参顺序合并结果；它是多次独立读取，**不是全局快照**，不同分组可能看到不同时间点的数据。`MSET`、多 key `DEL` 等写命令即使 auto 也默认拒绝，除非调用方选择带显式命名的 `msetAcrossSlots`/`deleteAcrossSlots` 非原子 API。任一子命令失败时抛 `PartialMultiKeyException`，携带成功/失败分组元数据，但**绝不自动重放整批写命令**。
+
+默认 strict 牺牲一点便捷，换来"普通多 key API 不悄悄失去原子性"；跨 slot 写必须由业务显式选择并承担部分成功语义。
+
+### 8.5 Pub/Sub 注解监听
+
+```java
+@RedisListener(topic = "order:paid")
+public void onOrderPaid(OrderEvent event) { ... }
+```
+
+实现：装配层注册 `RedisListenerAnnotationBeanPostProcessor`（仿 Spring 的 `@JmsListener` 基础设施），扫描注解方法，通过**每实例专用 Pub/Sub 连接**注册订阅，收到消息后按方法参数类型反序列化并投递业务线程池。断线自动重订阅，但重订阅完成前消息可丢失；同一 channel 默认按订阅分区分派以保持顺序，多线程并行模式需显式开启。普通监听队列满默认拒绝入队并记录/采样告警，**Pub/Sub 无法把该消息退回 Redis，拒绝即本次消息丢失**；锁唤醒使用定时复查兜底，缓存失效队列溢出时清空对应本地 namespace，三者不能共用一套盲目丢弃策略；反序列化和监听异常隔离，不杀死订阅线程。
+**缺点/边界：** Redis Pub/Sub 是**至多一次**投递（订阅者不在线即丢失），注解上不支持"可靠投递"的假象，Javadoc 中明示；需要可靠消息请用 Stream 或 MQ。
+
+### 8.6 Pipeline、Lua、SCAN 与事务的准确边界
+
+- **Pipeline 只是批量发送，不是事务、不保证原子性**。使用独占连接，回调只收集带类型异步句柄，关闭 autoFlush 后统一 flush，在一个总 deadline 内等待。每条命令统一返回 `SUCCESS/FAILED/NOT_SENT/UNKNOWN`，所有模式都携带部分结果，Cluster 另带节点分组；达到 deadline 后停止新增并收集全部句柄终态。只有 autoFlush 已恢复、协议状态正常且所有句柄终态明确时才归还连接，否则关闭/废弃；本地取消 Future 不是服务端未执行证明。批量受 `maxCommands/maxBytes` 双上限约束；
+- **Lua** 的所有 `KEYS` 必须同 slot，由 `KeyCodec` 加前缀，字面 key 禁止。业务连接只执行预注册审核脚本的 `EVALSHA`；独立 `ScriptManager` 使用受控管理连接/凭据在当前目标节点 SCRIPT LOAD，处理扩容、新节点、SCRIPT FLUSH 和 NOSCRIPT，加载成功前业务请求显式失败并告警，**不用业务连接偷偷回退任意 EVAL**。若部署方明确不给运行时脚本管理权限，则 NOSCRIPT 直接抛 `ScriptUnavailableException`。安全边界是可信脚本、参数校验和服务端账号授权，不宣称 Redis 5/6/7 ACL 都能沙箱化 `redis.call()`；EVALSHA 缓存按节点维护；
+- **SCAN** 的 `ScanCursor` 实现 `AutoCloseable`，提前终止必须释放 generation 引用。单机封装原生游标；Cluster 逐 master 扫描，复合游标包含节点集合、位置、拓扑 epoch 与 generation。epoch 不兼容时抛 `StaleScanCursorException`，只有显式 restart API 才从头扫描，不能无提示拼接两代游标。SCAN 允许重复，resharding 不保证恰好一次；只扫 master。固定前缀写入 MATCH 前按 Redis glob 规则转义，返回结果默认剥离物理前缀、还原逻辑 key；
+- **原生 MULTI/EXEC** 若后续开放，只允许独占连接且 Cluster 全部 key 同 slot，明确无回滚、无跨 slot、无自动重试；v0.1 不提供以"分布式事务"命名的 API；
+- **同步优先**：v0.1 只承诺同步 API，内部可使用 Lettuce async 实现；异步/响应式 API 在同步契约稳定后单独评审，避免过早暴露 Lettuce Future 导致封装泄漏。
+
+### 8.7 Key 与 Channel 编码的统一入口
+
+所有 key 经过唯一的 `KeyCodec`（UTF-8 + 前缀策略），覆盖普通命令、批处理、SCAN 的 MATCH、Lua KEYS、锁/限流/幂等内部 key；禁止各 Ops 自行拼字符串。Pub/Sub channel 与 Redis key 命名空间不同，使用独立 `channel-prefix`，避免误把业务 key 规则套到消息主题。多租户动态前缀依赖上下文传播，异步执行时不得默认继承普通 ThreadLocal，文档提供显式上下文传递方式。
+
+---
+
+## 9. 序列化体系设计
+
+### 9.1 涉及的知识点
+
+- Redis 只存字节，序列化器决定存取格式；key 与 value 的序列化需求不同：**key 固定 String**（可读性、运维友好、跨语言），value 可插拔；
+- Java 序列化：JDK 原生（兼容性差、体积大、有安全风险）、JSON（可读、跨语言、体积中）、Kryo/FST（二进制、快、跨语言差）。
+
+### 9.2 SPI 设计
+
+```java
+public interface EasyRedisSerializer {
+    byte[] serialize(Object obj);
+    <T> T deserialize(byte[] bytes, Type type);   // 所有实现必须支持显式目标类型
+}
+public interface SelfDescribingRedisSerializer extends EasyRedisSerializer {
+    <T> T deserializeSelfDescribing(byte[] bytes); // 仅支持带受控类型元数据格式的实现
+}
+// 实现必须线程安全；Kryo 等非线程安全对象使用 ThreadLocal 或有界池。
+```
+
+Jackson/Fastjson2/Kryo 分别位于独立序列化模块，不让 optional 依赖拖入 core 类加载路径。`get(key, Class/TypeRef)` 是基础 API；无类型 `get(key)` 只有当前实现具备 `SelfDescribingRedisSerializer` 能力时才开放，否则抛能力异常。Jackson 使用严格 `BasicPolymorphicTypeValidator`，Fastjson2 不开启不受控 AutoType。
+
+统一 envelope 至少包含 `formatVersion`、`serializerId`、payload 与可选受控类型元数据。**null 契约固定为：core 的 key/value 参数为 null 时直接拒绝；Redis 缺失值按 Ops 签名返回 null/Optional；空 byte[] 是独立输入，不当作 null；缓存穿透 NULL 是带版本的专用 envelope，不与缺失值或业务空对象混淆。** 序列化器禁止热切换。格式升级采用“旧格式只读白名单 + 新格式写入”的显式迁移配置、存量读取校验、双格式 golden fixtures、迁移指标与回滚步骤；没有格式兼容能力的实现不得声明支持在线升级。
+
+### 9.3 各方案优缺点
+
+| 方案 | 优点 | 缺点 |
+|---|---|---|
+| Jackson（默认） | 可读性好、跨语言、运维可直接 `GET` 看内容 | 体积比二进制大；多态需类型元数据 |
+| Fastjson2 | 性能优秀、中文资料多 | 历史安全包袱影响用户信任（2.x 已重写，但需文档说明） |
+| Kryo | 快、体积小 | 跨语言差；类结构演进兼容性弱；需注册类 |
+
+JDK 原生序列化仅作为迁移文档中的反例与自定义 SPI 兼容方案，不进入内置实现清单。
+
+**默认选 Jackson 的理由：** 对"开源组件的第一印象"而言，能直接用 redis-cli 读出 JSON 是调试体验的巨大加分，性能差距在绝大多数业务场景不是瓶颈；追求性能的用户一行配置切换 Kryo。
+
+---
+
+## 10. 防呆与可靠性设计
+
+| 设计 | 实现 | 优点 | 缺点/争议 |
+|---|---|---|---|
+| **危险复杂度防护** | 不提供 `KEYS *`，统一可关闭的 ScanCursor；HGETALL/SMEMBERS/LRANGE/ZRANGE 等大集合读取提供分页/迭代 API，SCAN 有 COUNT、限速和最大扫描预算，危险命令默认拒绝 | 防止 O(N) 阻塞和无限扫描拖垮主线程 | 禁用 KEYS 不等于消灭所有 O(N)；大集合命令不能包装成“普通 getAll” |
+| 全局 key 前缀 | 操作层统一在命令前拼接前缀 | 多应用/多环境共库隔离，运维可识别归属 | 默认空（不 surprise 用户）；开启后**跨实例复制、Lua 脚本内 key** 需同样加前缀，实现时要覆盖所有入口，遗漏即 bug |
+| TTL 强制检查 | `require-ttl: off/warn/reject`，默认 off（通用客户端不能替业务禁止永久数据；缓存组件则默认有限 TTL）。配套 `existing-ttl: PRESERVE/REFRESH`，String 无 TTL 的 SET 在 reject 下拒绝，PRESERVE 使用 KEEPTTL；集合新 key 无 TTL 时按策略拒绝，已有 key 保留或刷新 TTL 必须由同 slot Lua/独占事务原子完成 | 防止永久 key 缓慢吃光内存，避免"先写后 EXPIRE"崩溃留下永久 key | 组件内部租约 key 有独立保留语义；普通 Pipeline 不具备原子性，白名单必须显式且有界 |
+| 大 value / BigKey 防护 | String 超过字节阈值（默认 512KB 可配）支持 `warn/reject`；Hash/List/Set/ZSet 按元素数、分页预算或采样内存阈值告警，完整 key 不进日志 | 提前发现 BigKey，敏感场景可 fail-closed | 集合全量计数/采样有成本，需要限频；reject 必须返回可识别异常 |
+| 统一异常体系 | `EasyRedisException` 根 + 连接/超时/序列化/跨 slot 子类 | 用户 catch 一类即可兜底，无需理解 Lettuce 异常树 | 异常翻译层会丢失部分原始堆栈细节——保留 `cause` 链即可 |
+| 启动快速失败 | 装配期校验模式必填项 | 配置错误在部署时暴露，而不是第一次请求时 | 无 |
+
+---
+
+## 11. 组件层设计
+
+**组件存储前置条件：** 锁、幂等、限流、version/tombstone、BF 元数据及全部 BF bitmap 都是正确性状态，所在实例/Cluster 所有相关 master 必须为 `noeviction`，不能让业务缓存驱逐它们。`startup-check=true` 时在启动期通过受控只读 CONFIG 校验，失败终止启动；`startup-check=false` 时允许延迟建连，但**预检通过前组件 admission 关闭、组件操作 fail-closed、对应 critical readiness DOWN**，不能跳过检查直接运行。账号无权限时严格模式按同一规则不就绪，只有显式 `assume-noeviction=true` 才允许以运维声明替代检测并告警。每个新 generation 接流量前必须重新通过相同校验；Cluster 拓扑新增 master、故障切换或 slot 迁移时也要校验新负责节点，预检未完成前暂停相关 slot 的组件流量并标记不就绪，防止同一代 client 内切换到可驱逐实例。生产建议与业务缓存分实例部署，且容纳 BF active/candidate 双份内存。
+
+**统一注解契约：** 所有组件注解都有 `instance()`，默认空字符串表示解析 Primary；只有显式写 `"default"` 才选择真实 default 实例。没有 Primary 且存在多个实例时启动失败并提示指定。时间参数使用 `String` 或 `long + TimeUnit`，不能使用注解不允许的 `Duration` 常量；程序化 API 使用 `Duration`。AOP 默认数值顺序为 RateLimiter `-400` → Lock `-300` → Idempotent `-200` → Cache `-100` → 用户事务切面，均可配置；数值越小越外层。存在外围事务时幂等仍注册 afterCommit。代理自调用不生效，并用真实事务测试验证嵌套顺序，不能只靠“位于事务之外”的文字约定。
+
+### 11.1 分布式锁（easy-redis-lock，基于 Lettuce 自研）
+
+**存储与互斥：** 锁全程只使用一个 Hash（`owner token`、`count` 等字段），同一个 Lua 原子完成“首次创建或同 owner 重入”、次数更新与 `PEXPIRE`；**禁止先 SET String 再改 Hash，也禁止删除后重建**。解锁 Lua 校验 owner 和期望 count，减到 0 时 DEL 并发布解锁通知。等待采用“先订阅 → 再尝试获取 → 通知或定时唤醒复查”，共享少量订阅连接，Pub/Sub 丢失只增加等待延迟。
+
+**重入与句柄：** acquisition session 只绑定当前线程；嵌套同线程获取复用 owner，跨方法调用由同一 ThreadLocal session 关联，异步任务/InheritableThreadLocal 不自动继承，需要新锁则独立获取并自行避免死锁。多个嵌套 Handle 必须按 LIFO 关闭，乱序关闭抛 `LockUsageException` 且不修改 Redis；重复 close 本地幂等。每次 release 带期望 count，响应未知后禁止重放递减。
+
+**状态与结果未知：** session 状态至少包括 `ACQUIRING/HELD/LOST/RELEASE_UNKNOWN/RELEASED`。只有服务端明确返回未获得锁才 `Optional.empty()`；acquire 超时抛 `LockResultUnknownException`（携带 owner token），可用同 token、仅 count=1 的 Lua 最佳努力条件清理并告警，不能假设未持锁。reenter/renew/release 超时使 session 进入结果未知或 LOST，禁止新重入；业务应协作式停止。release unknown 后本地关闭幂等、停止正常业务并等待租约到期，不盲目重试或普通 DEL。固定租约用 `System.nanoTime()` deadline 主动转 LOST；看门狗使用每实例共享有界调度器，不为每把锁创建线程，在已接纳业务 drain 期间继续续期，续期失败立即 LOST。
+
+**Fencing 与故障边界：** fencing 是显式能力而非每把锁的隐形成本。仅在锁 Hash **首次创建**的 Lua 中对同 hash tag 的持久 counter INCR，并把取得的 fencing token 存入 Hash；同 owner 重入只增加 count、返回原 token，不得再次 INCR，所有嵌套 Handle 共用 acquisition session 的 token。被保护资源必须原子拒绝小于等于已见最大代次的请求，记录日志不算防护。counter 只有在资源侧已永久拒绝旧代次后才能按 runbook 清理，不能随意设短 TTL，否则既可能内存增长也可能失去防护。Redis 异步故障切换仍可能回滚锁与 counter，因此这不是跨故障的绝对单调保证；强互斥使用数据库/ZooKeeper/etcd 等资源侧方案。锁与启用中的 fencing keyspace 要求 `noeviction`。
+
+```java
+@EasyLock(key = "'order:' + #orderId", waitTime = "3s")
+public void createOrder(Long orderId) { ... }
+
+try (LockHandle lock = redisLock.tryAcquire("order:123", Duration.ofSeconds(3))
+        .orElseThrow(() -> new LockNotAcquiredException("order:123"))) {
+    // Optional.empty 仅表示明确未获得；结果未知由异常表达
+}
+```
+
+**优缺点：** 统一 Lettuce 连接、超时和观测，无第二客户端；代价是必须长期维护上述状态机、故障注入和兼容性测试。默认看门狗（30s 租约、10s 续期），显式固定 lease 不续期；获取失败和 Redis 异常均 fail-closed。
+
+### 11.2 限流（@RateLimiter）
+
+**算法契约：** 默认 `TOKEN_BUCKET`，注解显式提供 capacity、refill rate/per、单次 cost；初始满桶，采用整数定点刻度避免 Lua 浮点累计误差，所有算术限制在 Lua/RESP 可精确表达的整数范围并做溢出校验。`SLIDING_WINDOW_LOG` 为可选精确算法：ZSET 保存带唯一 request ID 的请求时间，Lua 原子清理窗口外记录、检查并写入，设置每 key 最大记录数，超限 fail-closed，避免以近似计数冒充精确窗口。两种算法返回统一 `RateLimitDecision`（allowed、remaining、retryAfter、resetAt、algorithm）。
+
+```java
+@RateLimiter(key = "#userId", algorithm = RateLimitAlgorithm.TOKEN_BUCKET,
+        capacity = 20, rate = 10, per = "1s", cost = 1,
+        failurePolicy = RateLimitFailurePolicy.FAIL_CLOSED)
+```
+
+**时钟与变更：** 使用 Redis 服务端 TIME 统一各节点时钟，但它不是单调时钟；负 elapsed 按 0 处理并输出时钟回拨指标/告警。参数变更引入 algorithm/parameter generation，旧状态不得按新参数直接解释；状态 TTL 由算法窗口和最大闲置时间计算。测试覆盖突发、边界时刻、并发、cost>capacity、时钟回拨/跳变、参数变更、溢出和故障切换。
+
+**优缺点：** 单 key Lua 原子执行，同命名 Redis 的应用实例共享计数，是 Redis 作用域限流而非单机限流。主从异步切换可能丢状态，不能承诺故障期绝对精确。`failurePolicy` 必须显式或继承全局显式值：普通业务可默认 FAIL_OPEN 并告警，安全/支付建议 FAIL_CLOSED；不得静默忽略异常。
+
+### 11.3 幂等（@Idempotent）
+
+**记录与租约：** Hash 保存运行态 `PROCESSING`、成功态 `SUCCESS_WITH_RESULT/SUCCESS_WITHOUT_RESULT` 与可推导的 `EXPIRED_UNKNOWN`，以及 owner token、lease generation、请求指纹、`processingUntil`、可选结果 envelope。**处理租约与记录保留 TTL 分离**：占位 Lua 使用 Redis `TIME` 计算 `processingUntil = redisNow + 调用方剩余处理预算`，后续所有逾期判断使用同一 Redis 时钟；应用本地 deadline 只用于计算剩余预算，不能把应用机器绝对时间传给其他节点比较。处理中 key 本身保留到 success/unknown retention；后续请求通过 Lua 发现逾期 PROCESSING 并原子转为 EXPIRED_UNKNOWN，不能依赖 keyspace notification 或“TTL 删除后还记得状态”。
+
+**并发与事务：** 首次请求原子占位，同 key 不同指纹直接拒绝；占位有效且状态未丢失时，同指纹并发请求返回 PROCESSING，不再次进入业务。注解默认抛 `IdempotencyProcessingException`，由业务映射 202/409；程序化 API 返回明确 Decision，不能按任意方法返回类型硬塞“处理中”。事务在 afterCommit 才以 owner + generation CAS 转 SUCCESS，回滚后才应用 failure policy。afterCommit 的 Redis 超时/失败同样抛 `IdempotencyOutcomeUnknownException` 并告警，因为 DB 已提交。原请求超过 processingUntil 后才提交时，如 owner/generation 仍匹配可补记 SUCCESS；若已被新 generation 取代或记录丢失则对账，不能掩盖数据库可能已经提交。
+
+**重复请求响应：** `SUCCESS_WITH_RESULT` 按方法声明的返回类型重放首次结果；未启用结果缓存的 `SUCCESS_WITHOUT_RESULT` 抛可处理的 `AlreadyCompletedException`，绝不重新执行业务，也不静默返回 null。结果缓存默认关闭、显式 `cacheResult=true` 才开启，需评估敏感数据与 retention。请求指纹对规范化参数、租户/主体和业务操作做带密钥 HMAC，不记录原始敏感请求。示例：
+
+```java
+@Idempotent(key = "#request.requestId", processingTimeout = "30s",
+        recordRetention = "24h", cacheResult = true)
+public OrderResponse submit(OrderRequest request) { ... }
+```
+
+**边界：** EXPIRED_UNKNOWN 默认要求查询/对账，不自动重跑；只有业务唯一约束保障时才显式允许新 generation 重试。Redis 故障切换可能丢记录，因此不承诺绝对 Exactly-Once。失败默认保留记录并由后续请求惰性迁移为 UNKNOWN，或由 reconciler 主动迁移；只有确认无副作用时才 `failurePolicy=RELEASE`。Redis 无法证明唯一性时默认 fail-closed。
+
+### 11.4 布隆过滤器
+
+**参数与持久化：** 位数组 + 多重哈希，按 `m = -n·lnp/(ln2)²` 计算位数，基于 Bitmap + Lua 自主实现；元数据持久化预期容量、误判率、hash 算法、参数版本和 generation。Java 位运算使用无符号/溢出安全计算并做边界测试，禁止用不同参数解释旧位图。BF 无绝对否定保证，但“可能存在”的误判率必须在目标容量内有测试依据；元数据 key 要求 noeviction。
+
+**在线重建协议：** 元数据、active/candidate bitmap 使用同一 hash tag，所有 add 由 Lua 在服务端读取当前 generation，不能靠应用本地缓存决定是否双写。状态机为 `BUILDING → DUAL_WRITING → CANDIDATE_READY → SWITCHING → RETIRING`：建立 candidate 并做容量/内存预检；原子进入 DUAL_WRITING 后再取得数据源一致快照并幂等灌入，确保快照前旧数据被包含、快照后新数据被双写。**从 DUAL_WRITING 成功开始，贯穿 CANDIDATE_READY、SWITCHING 及崩溃恢复，直到 active 指针 CAS 切换成功，add 必须始终同时写旧 active/candidate**；只有切换完成后才能仅写新 active。旧 active 等读者退出再删除，构建失败保留旧 active。每步可恢复、有超时与告警；数据源绕过 BF API 的写必须通过可靠同步机制接入，否则协议不保证无漏项。
+
+**缺点：** 普通 BF 不支持删除，容量耗尽需要按上述协议轮换；误判存在，只用于“可能存在”判断，不替代最终数据源查询。
+
+### 11.5 多级缓存（easy-redis-cache，Caffeine + Redis）
+
+**知识点：**
+- 两级结构：本地 Caffeine（低延迟、抗热点）+ Redis（共享、容量大），命中率和加载延迟分别观测；
+- **普通模式：** 数据库提交后执行 DEL、本地失效和广播；允许旧值回填，只以有限 TTL 收敛，不能宣称严格一致。local/remote 默认均要求有限 TTL，local 使用 `expireAfterWrite`；TTL 抖动不能突破最小/最大边界；
+- **versioned 模式：** value、valueVersion、null 标记放在同一 envelope，currentVersion/tombstone 与 value 以 hash tag 保证同 slot，Lua 原子读取/比较/写入。读取侧与写入侧共用 `VersionExtractor`/`MutationVersionProvider` 的**同一数据源版本语义**，不能注解取 result.version、写侧却用时间戳；Lua 数值版本限定在可精确表达范围，超出时使用等长十进制字符串字典序，禁止 double 比较普通 64 位 ID；
+- **并发更新：** 写侧在事务内取得 per-key 单调版本（含 UPDATE、DELETE、重建和空值），afterCommit 用一个 Lua 将 currentVersion 更新为 `max(old,new)`、写 tombstone 并删除 value。多个 afterCommit 乱序时旧版本不能覆盖新版本。本地代次只防本进程回填，跨进程以防上述 Redis 状态机；
+- **失败与保留：** 版本/tombstone/删除脚本失败必须重试、告警并进入 reconciler，不能记录后继续当作成功。loader 有基于 Redis 绝对时间的最大加载 deadline，超时结果直接丢弃；tombstone 保留期覆盖该 deadline 加安全边际且要求 noeviction。记录丢失/过期、Redis 故障或 DB 提交后应用崩溃仍可能留下陈旧缓存，需要 outbox/reconciler 才能缩窄该窗口；
+- **三大问题：** 穿透（带版本的空值短 TTL + 可选 BF）、雪崩（有界 TTL 抖动）、击穿（同 key 本地 single-flight；跨进程默认仍可能并发，需要时叠加分布式锁）。
+
+```java
+@EasyCacheable(name = "user", key = "#id", mode = CacheConsistencyMode.VERSIONED,
+        version = "#result.version", localTtl = "30s", remoteTtl = "300s")
+public User getUser(Long id) { ... }
+```
+
+**优缺点：** 读性能与一致性取得工程上实用的平衡（最终一致），**不适合强一致场景**。读取注解的 `version` SpEL 与写侧 `MutationVersionProvider` 必须指向同一单调数据源版本；未提供版本时只运行普通模式。Pub/Sub 至多一次，本地短 TTL 只能限制而不能消除陈旧窗口；数据库与 Redis 无法跨系统原子提交，严格业务一致性仍需 outbox、对账或资源侧并发控制。
+
+---
+
+## 12. 可观测性设计
+
+| 能力 | 实现知识点 | 开销与权衡 |
+|---|---|---|
+| 健康检查 | 每实例独立状态 `UNKNOWN/UP/DEGRADED/DOWN` 与 `critical`；`easyRedis` 是自定义 critical-aware 复合 HealthContributor，内部聚合并暴露每实例 details。critical DOWN/UNKNOWN 使 readiness DOWN/503；critical DEGRADED 或任意 non-critical 故障只使总体 DEGRADED/200；全 critical UP 且无降级才 UP。启动尚未 PING 的 critical 按 DOWN。Cluster 检查必要 master/slot/拓扑，采集短超时、短缓存、单飞限并发 | 自定义 StatusAggregator 和 DEGRADED HTTP 映射显式实现，不能使用 Boot 默认“任一 DOWN 全 DOWN”聚合；readiness 与 liveness 分离，details 不泄露敏感信息 |
+| 指标 | Micrometer 命令 Timer、in-flight/waiting/拒绝/结果未知、连接池、重连、慢命令 Counter；命令名/结果/实例均为有界 tag，key/异常消息绝不作为 tag。发布版本化 **meter catalog**（名称、tag、bucket、含义、兼容策略）；P99 来自显式直方图 | 客户端延迟≠Redis 服务端延迟；高分辨率 bucket 有成本，需基准测试 |
+| 慢命令日志 | > 阈值输出实例/命令/耗时/key 静态模式或带密钥 HMAC，不输出完整 key/value；普通哈希不是匿名化，低熵 key 可被枚举 | 有界异步日志、采样和限频，避免故障时日志风暴 |
+| 告警与处置 | 首个公开版本交付核心 Prometheus rules/runbook：不可用、slot、失败率、延迟、容量、池耗尽、重连、结果 UNKNOWN、审计失败；锁 LOST/续期失败、幂等 UNKNOWN、BF 构建失败等组件专属规则随对应组件版本交付 | 每条告警有阈值依据、影响、排查步骤与止血动作；不能只交付 Dashboard |
+| 服务端观测 | 推荐 `redis_exporter` 等外部采集服务端指标，避免每个应用 Pod 重复 INFO/CLUSTER/SENTINEL；客户端指标与本框架互补 | exporter 自身权限、可用性和采集成本独立管理，不纳入业务连接池 |
+
+**Actuator 暴露：** 示例显式配置 `management.endpoint.health.group.readiness.include=readinessState,easyRedis` 及对应 probes；生产可将 management server 放在独立端口/管理网络，但独立端口不等于鉴权，仍由 Spring Security 限制。健康输出不包含密码、完整 URI、用户名和节点敏感地址。
+
+---
+
+## 13. 扩展点（SPI）设计
+
+用户可替换的扩展点：真正全局的基础设施 Bean 使用 `@ConditionalOnMissingBean`；**实例级单例策略的内置默认不注册成会被条件注解误判的全局容器 Bean**，而由 `InstanceContext` 在缺少用户候选时提供。容器通过 `ObjectProvider` 分别收集未限定实例的全局 Bean 与 `@EasyRedisInstance("name")` 专属 Bean（该注解以 Spring `@Qualifier` 为元注解，Boot2/Boot3 使用相同语义），专属优先、全局兜底；同层多个单例候选或实例名不存在均启动失败。集合型 SPI 收集全部并按实例过滤、`@Order` 排序，增加一个实例专属 Bean 不得抑制全局默认或其他实例扩展：
+
+1. `EasyRedisSerializer` —— 自定义序列化；
+2. `ConnectionFactoryCustomizer` —— 连接工厂后置定制（如自定义 SSL、DNS 解析）；
+3. `KeyPrefixStrategy` —— 前缀生成策略（如按租户动态前缀）；
+4. `SlowCommandListener` —— 慢命令自定义处理（接告警系统）；
+5. `LockFailureHandler` / `RateLimitRejectHandler` —— 组件拒绝时的行为（抛异常/返回默认值/降级）；任何 Handler 都不得把"未获得锁"改成"已持锁成功"，限流降级必须受显式 fail-open/fail-closed 策略约束；
+6. `VersionExtractor` / `MutationVersionProvider` —— 读取侧与写侧提供同一数据源的单调版本，覆盖更新、删除、空值和重建；语义不一致时拒绝启用 versioned 模式；
+7. `CacheReconciler` / `IdempotencyReconciler` —— 版本失效、结果未知等异常路径的对账接口，默认记录并告警，不擅自删除业务数据；
+8. `MeterRegistry` / `ObservationRegistry` / `AuditEventSink` / `LockStateListener` —— 可观测性与锁状态通知扩展；审计 Sink 失败时管理操作按策略 fail-closed。
+
+设计原则：**扩展点数量克制**，每个 SPI 都对应一个真实用户故事，不为"看起来可扩展"而抽象。`EasyRedisClient` 与 Ops 是调用 API，不鼓励用户自行实现；1.x 新增能力优先通过独立子接口/default 方法演进，并用 Revapi/Japicmp 做二进制兼容门禁。
+
+---
+
+## 14. 企业级能力设计
+
+本章定义"大型企业级"的具体内涵：**高可用容错、安全合规、动态配置与多环境、数据治理、性能与容量、企业交付**。这些不是附加功能，而是贯穿所有模块的横切要求。
+
+### 14.1 高可用与容错
+
+| 能力 | 实现思路（知识点） | 权衡 |
+|---|---|---|
+| **命令重试矩阵** | 默认**不重试**。读取可显式开启有限重试；写操作只有能证明"发送前失败"，或调用方对**专门支持服务端去重记录的写 API**提供稳定 token 时才允许按策略重试；普通 INCR/LPUSH 等仅传 token 也不会自动变为幂等。`SET NX/PX`、带 TTL 写、Lua、Pipeline、多 key 拆分默认全部不重试，因为最终状态幂等不等于返回结果/副作用可重放；所有尝试共用一个总 deadline 和指数退避 | Lettuce 超时时命令可能已执行；DEL 重试计数可能不同，锁租约到期后 SET NX 甚至可能再次成功。必须区分发送前失败与结果未知，不能仅按命令名自动重试 |
+| **自动重连与重连风暴防护** | Lettuce 内置重连，配置指数退避 + 抖动（jitter），上限封顶；故障期间命令快速失败而非无限堆积等待 | 上万个实例同时重连会压垮刚恢复的 Redis，退避+抖动是防止"自愈变自杀"的标准手段 |
+| **超时分级** | 连接超时 / 普通命令超时 / 阻塞命令超时 / 健康检查超时独立配置，不用一个 timeout 打天下 | 阻塞命令（BLPOP 30s）若共用命令超时 3s 会全部误杀 |
+| **熔断与降级** | 提供 `RedisFallbackHandler` SPI：Redis 不可用时按业务声明返回默认值/空/本地缓存兜底；可选集成 Resilience4j 熔断器（独立模块，不强制依赖）；多级缓存天然降级：Redis 故障时 Caffeine 层继续服务至本地 TTL 到期 | 降级返回值是业务决策，框架只给钩子不给默认——静默返回 null 可能把"缓存故障"变成"数据库雪崩"，文档必须给出正确姿势 |
+| **优雅停机** | core 通过 admission token 区分顶层工作与其内部 Redis 命令：Web 摘流量后关闭新顶层工作/订阅入队，已接纳 token 的内部命令、看门狗、解锁、幂等提交仍可使用旧/当前 client；无 token 的新外部命令快速失败。按配置预算 drain Web 回调、监听队列、普通/阻塞命令和持锁业务，预算需与 `terminationGracePeriodSeconds` 协调，**不固定承诺 5s 足够**；超时把未结束锁标 LOST 并通知，再停看门狗/关闭资源。锁释放仍走 token Lua，不能直接 DEL | SmartLifecycle 仅调用 core `stopAccepting/drain/close`；监听未开始任务明确执行或丢弃并记录数。EventLoop/ClientResources 引用归零才关闭，用户资源不擅自关闭 |
+| **恢复目标与故障矩阵** | 对 Standalone（进程/磁盘）、Sentinel（主故障、quorum 丢失）、Cluster（主/多主故障、多数派丢失、slot 未覆盖）、Master-Replica（主故障、复制 lag）定义探测、恢复动作、预期 RTO/RPO 边界和 runbook；只交付实测区间，不编造固定恢复秒数 | 异步复制可能丢数据；Sentinel/Cluster 需要法定多数；Master-Replica 不自动选主。边界外行为是 DEGRADED/DOWN，而非假装可服务 |
+| **Pub/Sub 回调线程隔离** | 订阅消息从 Netty IO 线程**投递到独立业务线程池**（有界队列 + 拒绝策略可观测），业务慢处理不阻塞 IO | Lettuce 默认在 IO 线程回调，用户回调里写慢逻辑会拖垮全部连接——封装层必须兜底 |
+
+**Admission/WorkScope 生命周期：** token 是进程内准入与引用计数句柄，不是分布式安全凭据。普通公开 API 在无 ambient scope 时自动创建短生命周期 root scope，有 scope 则加入当前工作；Web 拦截器、组件 AOP、监听容器和程序化 `EasyRedisWorkScope` 可建立覆盖整个请求/业务的 root。异步任务通过 `WorkToken token = scope.capture()` 显式增加引用并在 `finally close`，禁止 InheritableThreadLocal 隐式传播。LockHandle、看门狗、事务 afterCommit/afterCompletion、Pipeline/SCAN、阻塞调用和已入队监听任务都持有 capture 后的 token，内部 Redis 命令在 `CommandContext` 中携带它，因此脱离原线程后仍可识别为已接纳工作。`stopAccepting` 只关闭新 root，已持 token 工作可继续；drain 等引用归零，超时统一失效 token，后续内部命令失败并把相关锁标 LOST。Spring 适配由 `EasyRedisShutdownCoordinator` 与 Web graceful shutdown 明确排序：先停止 Web/调度器/监听入口，再 stopAccepting/drain；SmartLifecycle 只是无 Web 或兜底壳。框架无法自动停止用户任意 scheduler，部署 runbook 必须注册这些入口的停止器。
+
+### 14.2 安全
+
+| 能力 | 实现思路 | 权衡 |
+|---|---|---|
+| **ACL 支持** | 配置项支持 `username` + `password`（Redis 6+ ACL），最小权限账号接入 | 兼容 Redis 5（仅 password），文档给出版本差异说明 |
+| **TLS 加密传输** | Lettuce `SslOptions`：最低 TLS 1.2、优先 1.3，主机名验证默认开启，支持 CA/PEM 与可选 mTLS client key/cert；禁用弱协议/套件，证书/私钥轮换通过受控 generation 重建 | 加密有 CPU 开销；跨机房/跨云必须启用，关闭验证只能显式用于受控测试 |
+| **凭据保护** | 密码在任何日志/异常信息/Actuator 端点中脱敏；文档指引与 Jasypt、Nacos 加密配置、Vault 等凭据方案集成（不绑定具体实现） | starter 不自研加密，凭据管理是配置中心/KMS 的职责 |
+| **危险命令管控** | `FLUSHALL/FLUSHDB/CONFIG/DEBUG/SHUTDOWN/KEYS` 不进入业务 API；如确需运维操作，走独立 `EasyRedisAdminClient`，且 `easy.redis.admin.enabled` 默认 `false` | 误调用清库是 Redis 最恶性事故之一；管理面与业务面物理隔离，比"文档警告"有效 |
+| **审计日志** | 管理操作先同步持久化 INTENT，失败则禁止执行；完成后写 OUTCOME，OUTCOME 失败保留 INTENT、将管理结果标 UNKNOWN 并告警对账，不能假装回滚已执行的管理动作。`AuditEventSink` 可提供本地 append-only 缓冲后异步转发 SIEM；业务审计默认关闭 | KMS/SIEM 为扩展点，不自建全局审计平台；审计可用性与管理面可用性存在明确权衡 |
+| **反序列化安全** | 见 §9：Jackson 多态白名单默认收紧 | 反序列化漏洞是 Java 缓存组件的高发 CVE 区 |
+
+### 14.3 动态配置与多环境
+
+- **运行时可调参数热更新**：仅白名单参数允许热更新。通过独立 `EasyRedisRefreshPort` 从当前 Environment/配置中心**重新读取并完整绑定、构造不可变候选配置、交叉校验、diff** 后原子发布；校验/生成资源失败保留旧配置并发布失败事件，不把半份变更推给运行实例。命令超时、慢命令阈值、降级开关和池上限等不重建连接（v0.2）；key 前缀、序列化器、部署模式等禁止热改。部分 Lettuce 客户端参数只能在重建时生效，不得标成热更新；
+- **连接级变更平滑重建**：节点地址、密码轮换等必须重建 client 的变更，每个对外 `EasyRedisClient` 是生命周期稳定的**路由门面**，内部按 generation 切换真实 client；Ops 同样只做路由，每次操作取得当前 generation，并以引用计数 drain 旧 generation。新 client 通过拓扑、读写就绪和组件所需 `noeviction` 校验后再接流量，密码轮换依赖服务端新旧凭据重叠窗口。普通命令切新 client；正在执行的 Pipeline/SCAN/阻塞调用固定旧 generation 直至结束。复合 SCAN 游标携带 generation 标识与对应引用，并设置空闲过期和绝对过期；旧 client 到达最大保留时间时显式使未完游标失效、要求重新 SCAN，绝不静默切到新 generation。旧锁及看门狗暂时仍绑定旧 client，但旧 generation 必须有最大保留时间，超期将未结束锁标记 LOST 并按租约语义处理，不能为等待一个业务任务永久保留旧连接与旧凭据。Pub/Sub 重建订阅期间仍可能丢消息。不能安全迁移的操作必须明确失败/重建，不能承诺绝对"业务无感知"或网络故障下零失败（v0.3）；
+- **多环境隔离**：`key-prefix` 按环境区分（`myapp:prod:` / `myapp:staging:`），配合 Spring profile 配置示例；
+- **多租户**：`KeyPrefixStrategy` SPI 按租户上下文（如 `TenantContext`）动态生成前缀，文档提供完整示例；不同租户强隔离场景建议直接走多实例（物理隔离 > 逻辑隔离）。
+
+### 14.4 数据治理与进阶观测
+
+- **热 key 探测**：客户端有界采样 + TopN，输出 key 静态模式或带密钥 HMAC（普通哈希不是匿名化）及实例/namespace 聚合指标，key 不作为 metric tag；提供本地缓存/拆 key runbook（v0.3）；
+- **BigKey 治理**：写入侧大 value 警告（§10）+ 采样 `MEMORY USAGE` 报表指引；
+- **链路追踪**：Boot 3 基于 Micrometer Observation API 产出命令级 span（operation + db.system=redis，**key 不进 span attribute**，防高基数与敏感泄露）；Boot 2 提供 Brave 兼容适配（v0.2）；
+- **告警对接**：文档附 Prometheus 告警规则样例——连接失败率、慢命令速率、池耗尽、重连次数突增。
+
+### 14.5 内置监控控制台（Druid 风格，独立可选模块）
+
+**定位：** 为没有 Prometheus/Grafana 体系的团队提供开箱即用的只读监控页；同时提供 Grafana 模板。控制台展示**当前进程 + 单进程采集的服务端视图**，页头明确 `application/instance/pod/scrapeTime`，不能将本地指标冒充全应用聚合。生产跨副本聚合依赖 Prometheus/服务端 exporter。
+
+**模块与装配：**
+- 独立 `easy-redis-monitor` 模块，用户显式引入才存在；`@ConditionalOnWebApplication` + `easy.redis.monitor.enabled`（**默认 false**）双重开关；
+- 内嵌静态单页 + 只读 REST API（`/easy-redis/monitor/**`），不引入前端构建链，不强制用户添加 Web 依赖。
+
+**页面内容：**
+
+| 视图 | 内容 | 数据来源 |
+|---|---|---|
+| 总览 | 当前进程各命名实例 QPS/直方图分位数/命中率，以及本进程采集的服务端节点视图；分位数不做跨进程/跨节点算术平均 | 本地 Micrometer + INFO，明确来源标签 |
+| 节点列表 | 每个节点的 role、内存 used/max、碎片率、keys/expires、connected_clients、ops/sec、CPU、uptime、持久化状态、复制偏移与 lag | 逐节点 `INFO` |
+| Cluster 视图 | 节点拓扑、slot 分布、主从关系、failover 状态 | `CLUSTER NODES` / `CLUSTER INFO` |
+| Sentinel 视图 | master、哨兵节点、quorum、主观/客观下线状态 | `SENTINEL` 命令族 |
+| 客户端侧 | 各实例连接池占用、命令耗时 TopN、慢命令、热 key、BigKey 警告 | §12/§14.4 客户端统计 |
+| 趋势图 | 最近 N 分钟内存驻留采样（默认 30 分钟），长时间趋势引导 Prometheus | 本地环形缓冲 |
+
+**采集实现（知识点）：** 定时异步解析 INFO 分节与必要拓扑命令，短超时、单飞、全局采集并发上限和拓扑 leader election/单采集者；多副本不能各自全量 INFO 压测集群。监控账号只授 INFO、PING 及**只读 CLUSTER/SENTINEL 子命令**，明确拒绝 FAILOVER/RESET 等管理动作；独立采集连接与业务池隔离。
+
+**安全红线（Druid 的历史教训）：**
+- 默认关闭；开启必须有 Spring Security 角色映射（如 `EASY_REDIS_MONITOR_READ`），未配置安全规则则启动失败，不能仅依赖“配过账号密码”；
+- **只读**：不提供任意命令执行/在线控制台/写操作，不展示密码、ACL、完整配置等敏感项；
+- 文档明示：仅内网/管理网络暴露，禁止直接暴露公网。
+
+**优缺点：** 优点是零外部依赖、排障与演示体验好、对中小团队吸引力强；缺点是前端与安全维护成本长期存在、与 Grafana 能力部分重叠、本地趋势存储有限。因此**后置到 v0.4**，先用 Grafana 模板（v0.2，低成本）验证指标价值，再做控制台。
+
+### 14.6 性能与容量
+
+- **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；
+- **批量与 Pipeline 指引**：文档给出"同节点 N 次 RTT → 约 1 次 RTT"的标准做法与基准数据，Cluster 按节点拆分，不承诺全局一次 RTT 或原子性；
+- **性能基准门槛**：v1.0 发布可复现 JMH/端到端基准矩阵：Standalone/Sentinel/Cluster、不同 key/value/集合大小、单命令/Pipeline、并发连接数、读写比例、序列化/TLS；记录吞吐、p50/p95/p99/p99.9、分配率、GC、CPU/RSS 与置信区间。封装开销目标 <5% 必须按场景和分位数判断，超标需解释与优化，不能只报平均吞吐；
+- **资源隔离**：阻塞命令独立池、Pub/Sub 业务池、每实例连接配额和可选独立 ClientResources；同时识别共享 Redis server、磁盘、网络仍是大故障域，不能宣称客户端隔离可消除所有相互影响。
+
+### 14.7 企业交付与合规
+
+- **兼容矩阵文档**：JDK 8 / 17 / 21 / 25 与 Spring Boot 2.7 / 3.x 按上游支持范围组合，Redis 5 / 6 / 7 / 8 分线实测；Boot 2.7、Redis 5/6 标为 legacy，主线优先 Boot 3 + Redis 7/8。每个单元格记录 OS、Lettuce/Netty 精确版本、测试日期和结果，不写“理论支持”；
+- **依赖收敛**：core 仅依赖 Lettuce + commons-pool2 + slf4j-api；Jackson/Fastjson2/Kryo 在独立模块，starter 默认传递 `easy-redis-serializer-jackson` 及与 Boot 对齐的 Jackson。用户排除默认实现并选择其他序列化器时给出清晰提示，不能出现默认配置缺类；
+- **供应链安全**：从首个公开版本起，CI 执行依赖漏洞/许可证扫描（OWASP Dependency-Check / Trivy）、SAST，发布 CycloneDX SBOM、签名、来源 provenance 与可复现构建校验；高危漏洞按公开 SLA 修复，不因后续版本计划而豁免；
+- **生产检查清单**：文档提供上线 checklist（池容量估算、超时配置、告警接入、降级预案、密码权限、压测），把"企业级"落到可执行的运维动作上；
+- **数据与配置演进**：envelope 的 `formatVersion`、组件 metadata、`meter catalog` 和配置项分别建立兼容策略与 golden fixtures；滚动升级采用 expand/contract（先部署双格式读者，再切写新格式，最后移除旧格式）。旧版本无法读新格式时禁止直接回滚，必须提供降格式迁移或明确回滚屏障；key 前缀/serializer 禁止热切换。
+- **迁移指引**：提供从 Spring Data Redis / Jedis 迁移的 API、序列化字节、TTL、异常与连接行为对照，以及存量数据兼容验证工具。
+
+---
+
+## 15. 测试策略
+
+- **单元与模型测试**：core 纯 Java 测试覆盖不可变配置、KeyCodec、序列化 envelope、异常翻译、游标和重试分类；对锁/幂等/限流/BF/缓存 Lua 建立参考模型和 property-based 边界测试，jcstress 验证本地状态机，ArchUnit/Revapi/Japicmp 固定依赖与二进制兼容；
+- **四模式契约测试**：Testcontainers 在 Redis 5/6/7/8 支持线复用同一 API TCK；Standalone、Master-Replica、一主两从三哨兵、三主三从 Cluster 分别验证，另跑 slot、拓扑、replica 一致性等模式专属契约，不能因接口相同而假定语义相同；
+- **装配与示例编译**：Boot2/Boot3 `ApplicationContextRunner` 覆盖仅命名实例、default + 命名 Primary 共存、FactoryBean 延迟创建、Primary/别名冲突、SPI 全局/实例隔离、Bean 覆盖、critical/non-critical readiness 聚合、FailureAnalyzer 和默认 Jackson；README/Javadoc 示例进入真实编译与冒烟测试，防止注解示例不可编译；
+- **故障注入**：Toxiproxy、iptables/代理与真实 kill 制造延迟、丢包、非对称分区、DNS/NAT、主从切换、reshard/MOVED/ASK、SCRIPT FLUSH、时钟回拨和磁盘/内存策略异常；验证超时但已执行、部分写、结果 UNKNOWN、**调用方超时后许可仍占用至底层终态/连接关闭**、重连风暴、有界队列和恢复 runbook；
+- **组件对抗性测试**：多线程/多进程竞争、GC 暂停、进程崩溃、固定租约到期、续期失败、停机超时、重复/乱序 close、fencing 重入 token 不变；幂等处理超时、Redis TIME 回拨、afterCommit 前后崩溃、状态丢失；BF 在 DUAL_WRITING/CANDIDATE_READY/SWITCHING 全程双写及崩溃恢复；缓存提交后崩溃、旧值回填、tombstone 过期与 reconciler；
+- **升级与回滚**：跨版本序列化 golden fixtures、旧读新/新读旧、滚动升级 expand-contract、配置和 meter 兼容、回滚屏障；禁止只测空库的新版本启动；
+- **资源、soak 与性能**：启动/关闭和 generation 重建后检测连接、线程、timer、订阅和类加载泄漏；发布前长时间 soak 与重连风暴；JMH/端到端矩阵记录吞吐、p50/p95/p99/p99.9、分配率、GC、CPU/RSS，并设置可追踪的性能回归预算；
+- **安全与发布验证**：TLS/mTLS、主机名验证、最小 ACL、noeviction 预检、监控鉴权、日志敏感数据扫描、反序列化白名单、SBOM/签名/provenance/可复现构建均设自动化门禁。
+
+**发布门禁：** PR 跑快速单测/装配/Standalone；每日跑全矩阵与故障注入；24h soak、关键故障场景、性能预算、供应链与升级回滚测试是 RC 的强制门禁，失败后不得仅以“已知问题”发布 1.0。Testcontainers 测试较慢是分层执行的理由，不是跳过正确性验证的理由。
+
+---
+
+## 16. 开源工程规范
+
+- License：**Apache 2.0**（明确版权、专利授权与再分发义务，与 Spring 生态一致；不宣称替代企业法律审查）；
+- 版本号：语义化版本，`0.x` 阶段允许 API 调整，`1.0.0` 承诺向后兼容；
+- groupId：暂定 `io.github.<owner>`（发布 Maven Central 的前置条件，正式申请 Sonatype Central Portal 命名空间后替换）；
+- 文档：README（快速开始 + 模块导航）、`docs/design.md`（本文档）、`docs/tasks.md`（实施任务、依赖与验收门禁）、`docs/config.md`（全量配置参考）、`docs/components.md`（组件手册）、examples 模块可运行示例；
+- CI：GitHub Actions（多 JDK 8/17/21/25 与 Boot/Redis 支持矩阵组合；精确依赖锁、可复现构建、签名和 SBOM）；
+- 代码风格：统一 formatter（spring-javaformat 风格），Javadoc 英文、文档中文/英文双语（README 英文为主，面向国际用户）。
+
+---
+
+## 17. 版本路线图
+
+| 版本 | 范围 | 验收标准 |
+|---|---|---|
+| v0.1 | 四模式、多实例、分组 API、独立序列化模块、防呆、健康、统一异常；**从首个公开版本即具备 Micrometer/慢日志、核心 Prometheus 告警与 runbook、重试/背压、优雅停机、ACL/TLS、SBOM/签名/安全门禁** | 四模式 TCK、装配/示例编译、停机/重连/容量测试全绿；配置元数据、meter catalog、上线 checklist 完整 |
+| v0.2 | 分布式锁、限流及其告警/runbook；参数热更新、链路追踪、Resilience4j 可选降级、Grafana 模板 | 锁全状态机/GC/崩溃/故障转移、限流边界/精度、配置完整重绑与原子发布测试全绿 |
+| v0.3 | 幂等、BF、多级缓存及 reconciler；连接平滑重建、热 key、多租户示例 | 组件对抗性状态机、缓存版本协议、升级回滚、generation 泄漏与 Pub/Sub 丢失窗口测试全绿；重建本身不额外拒绝新命令（正常背压除外） |
+| v0.4 | 只读监控控制台与短窗口趋势，外部 exporter/Grafana 为推荐生产路径 | 单进程视图标识、采集预算、拓扑采集去重、默认关闭和强制角色鉴权测试全绿 |
+| v1.0 | API/格式/配置冻结，完整文档、兼容矩阵、生产检查清单 | 关键故障矩阵、24h soak、升级回滚、性能预算、供应链和发布签名全部为强制 RC 门禁；<5% 目标按负载矩阵评估 |
+
+---
+
+## 18. 设计决策记录（ADR）
+
+| # | 决策 | 理由 | 状态 |
+|---|---|---|---|
+| ADR-1 | 核心客户端选 Lettuce | 异步模型健壮、Cluster 支持完善、生态默认 | 已确认 |
+| ADR-2 | 组件层统一使用 Lettuce，自研锁等组件并参考 Redisson 成熟语义 | 统一连接与观测体系、依赖更轻；以质量测试承担自研成本 | 已确认（修订） |
+| ADR-3 | 共享 core + Boot2/Boot3 双装配壳 | 核心逻辑一份；差异隔离在壳层 | 已确认 |
+| ADR-4 | 多实例 = 可选顶层 default + instances 命名实例，可显式指定 Primary；实例级属性全覆盖不继承 | 仅配置 instances 时不误连本机，同时避免"值从哪来"的排查噩梦 | 已确认（评审修订） |
+| ADR-5 | API 按数据结构分组 | 对齐 Redis 命令手册，学习成本最低 | 已确认 |
+| ADR-6 | 只暴露有预算的 SCAN/集合迭代，不提供 KEYS 或伪装成普通读取的无界 O(N) 命令 | 防止单个危险命令阻塞 Redis 主线程 | 已确认（企业级修订） |
+| ADR-7 | 默认序列化器 Jackson（白名单多态校验） | 可读性/调试体验优先，安全默认收紧 | 已确认 |
+| ADR-8 | 跨 slot 默认 strict；只读可显式 auto，跨 slot 写必须调用非原子专用 API | 普通 API 默认保护原子性与结果确定性，避免 MSET 部分写入被误判为成功 | 已确认（评审修订） |
+| ADR-9 | 不实现 RedLock、不做 MQ、不做分布式事务 | 控制范围，避免误导性抽象 | 已确认 |
+| ADR-10 | 运行时动态增删实例第一版不支持 | 避免配置中心联动复杂度 | 已确认 |
+| ADR-11 | 默认不重试；读取可显式有限重试，写操作须发送前失败证明，或使用带服务端去重记录的专用写 API 与稳定 token | 最终状态幂等不等于结果/副作用可重放，SET NX/TTL/Lua 等不能按命令名盲目重试 | 已确认（评审修订） |
+| ADR-12 | 危险管理命令与业务 API 物理隔离，AdminClient 默认关闭 | 清库类事故必须从 API 层面杜绝 | 已确认 |
+| ADR-13 | 优雅停机采用 admission token 与按 workload 配置的 drain 预算，超时显式 LOST/UNKNOWN；共享资源最后关闭 | 固定 5s 无法覆盖真实持锁/阻塞任务；目标是有界、可观测且不中断已接纳内部命令 | 已确认（企业级修订） |
+| ADR-14 | 动态配置分两级：参数热更新（v0.2）、连接平滑重建（v0.3） | 重建复杂度高，分期交付；密码轮换不重启是重建的核心驱动力 | 已确认 |
+| ADR-15 | Pub/Sub 回调投递独立业务线程池 | 防止业务慢逻辑阻塞 Netty IO 线程拖垮全部连接 | 已确认 |
+| ADR-16 | 多实例默认共享 ClientResources，关键实例可配置 dedicated 资源与独立背压域 | 节省线程与控制故障爆炸半径是两个独立目标，提供显式隔离而非虚假保证 | 已确认（企业级修订） |
+| ADR-17 | 监控控制台独立可选模块、默认关闭、只读、不做在线命令执行；先 Grafana 模板后控制台 | 复刻 Druid 的观测价值，规避其安全教训；监控采集不得影响业务与 Redis | 已确认 |
+| ADR-18 | 参考第三方源码优先学语义后自主实现；直接复制片段保留版权/许可证并记录来源 | 遵守 Apache License 2.0 与 NOTICE 要求，保证开源发布合规 | 已确认 |
+| ADR-19 | 配置错误启动失败，Redis 连接失败默认延迟暴露到健康检查；`startup-check` 可选 | 避免暂时性基础设施故障阻塞整个应用发布，同时保留严格启动模式 | 已确认（评审新增） |
+| ADR-20 | 幂等采用 PROCESSING/SUCCESS_WITH_RESULT/SUCCESS_WITHOUT_RESULT/EXPIRED_UNKNOWN，处理租约与记录保留分离，事务 afterCommit 才记成功 | 结果未知必须显式对账，不能因 TTL 删除状态或立即释放而制造重复副作用 | 已确认（企业级修订） |
+| ADR-21 | 默认读主；从读、跨 slot 拆分、热更新均采用能力白名单 | 显式暴露一致性与部分成功语义，不为便捷牺牲数据正确性 | 已确认（评审新增） |
+| ADR-22 | Jackson/Fastjson2/Kryo 位于独立序列化模块，starter 默认传递 Jackson；不内置 JDK 序列化 | 避免 core optional 依赖类加载问题，同时保证开箱即用和反序列化安全 | 已确认（企业级修订） |
+| ADR-23 | 普通缓存只承诺最终一致；跨进程旧值防护需显式 versioned 模式与 currentVersion/tombstone | 单纯删除后做版本比较没有比较基准，不能虚假承诺强一致 | 已确认（复审新增） |
+| ADR-24 | Lua 默认仅运行预注册审核脚本，安全边界不依赖跨 Redis 版本一致的 ACL 脚本沙箱 | Redis 5/6/7 对脚本内部命令授权语义不同，可信脚本才是可控边界 | 已确认（复审新增） |
+| ADR-25 | 所有队列、Pipeline、游标、阻塞池和 drain 都有条数/字节/时间硬上限，不提供 unlimited | 企业级故障期必须可预测地快速失败，不能靠堆内存吸收无限请求 | 已确认（企业级新增） |
+| ADR-26 | 组件正确性 keyspace 默认强制 noeviction 预检；严格状态不可与可驱逐业务缓存混用 | 锁、幂等、限流和 BF bitmap 被驱逐会静默破坏语义 | 已确认（企业级新增） |
+| ADR-27 | 指标、慢日志、核心告警/runbook、SBOM/签名从首个公开版本交付，关键故障测试是 RC 硬门禁 | 可观测性、安全与可恢复性不是事后增强项 | 已确认（企业级新增） |
+| ADR-28 | 首版仅支持 Spring Boot 2.7/3.x，明确不支持 Boot 4；发布坐标暂保留 `io.github.<owner>` 参数位 | Boot 4 需要独立 Spring Framework 7 装配与认证，不纳入首版范围；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | 已确认（Owner 决策） |
+
+### 外部待定参数（不阻塞设计与编码）
+
+1. **发布坐标与品牌所有权**：`groupId` 暂保留 `io.github.<owner>`，GitHub owner/组织与 Maven Central namespace 使用参数位；待项目所有者后续提供真实值后统一替换，不在当前阶段臆造账号或域名。
+
+---
+
+## 19. 规范与参考基线
+
+实现与验收必须以官方规范和已锁定版本源码为准，文档结论不能代替实测：
+
+- Redis：[Commands](https://redis.io/docs/latest/commands/)、[Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)、[Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/)、[Cluster specification](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/)、[Eviction](https://redis.io/docs/latest/develop/reference/eviction/)、[Programmability](https://redis.io/docs/latest/develop/programmability/)；
+- Lettuce：[官方文档与 API](https://lettuce.io/)，重点核对连接状态机、重连、超时、拓扑刷新、背压和 ClientResources 的精确版本行为；
+- Spring Boot：[System Requirements](https://docs.spring.io/spring-boot/system-requirements.html)、[Reference Documentation](https://docs.spring.io/spring-boot/index.html)、[Boot 4.0 发布公告](https://spring.io/blog/2025/11/20/spring-boot-4-0-0-available-now/)；
+- Micrometer：[Reference Documentation](https://docs.micrometer.io/micrometer/reference/)；
+- Testcontainers：[官方文档](https://java.testcontainers.org/)；
+- 开源合规：[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 与被参考实现的 LICENSE/NOTICE。
