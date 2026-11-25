@@ -1,0 +1,211 @@
+# easy-redis 告警 Runbook（CATALOG_VERSION=1）
+
+本文档是 `docs/observability/prometheus-alerts.yml` 中全部告警的处置手册。
+配套单元测试：`docs/observability/prometheus-alerts.tests.yml`（`promtool test rules` 可执行）。
+
+## 指标契约与标签白名单纪律
+
+真值来源为 `easy-redis-core` 的 `EasyRedisMeters`（`CATALOG_VERSION=1`）。指标名与标签是稳定契约：
+
+- 只允许三个标签：`instance`（逻辑实例名）、`command`（短常量命令标签，如 `string.get`）、`outcome`（`success|failure|unknown`）。
+- **禁止**把 key、key 模式、异常消息、渠道名等高基数值放进标签；标签基数由白名单构造性约束。
+- Micrometer/Prometheus 导出约定：Timer `easyredis.command.duration` 导出为 `easyredis_command_duration_seconds_bucket/_count/_sum`；Counter 导出为 `*_total`；Gauge 保持原名。
+- 告警 expr 中引用的指标名与标签名由 Java 契约测试逐条校验，改动告警前必须先确认目录契约未变。
+- 下文所有阈值（5%、20%、0.5s、0.1 次/s、10m 等）都是**可调起点**，不是普世值：上线后应结合自身流量基线与 SLO 复盘校准，但调整必须走评审并同步更新本文件与 promtool 测试。
+
+---
+
+## EasyRedisCommandFailureRateHigh
+
+- **级别**：warning
+- **PromQL**：
+
+  ```promql
+  sum by (instance, command) (rate(easyredis_command_duration_seconds_count{outcome="failure"}[5m]))
+    /
+  sum by (instance, command) (rate(easyredis_command_duration_seconds_count[5m]))
+    > 0.05
+  ```
+
+  持续 `10m` 触发。
+
+- **阈值依据**：5% 是"少量错误已开始侵蚀可用性"的经验起点——低到足以在用户数受损前预警，又高于瞬时网络抖动（通常 <1%）造成的误报水位。10m 持续时间进一步过滤尖刺。该值应结合业务 SLO 校准，不是普世值。
+- **影响**：部分命令失败。对调用方表现为异常上抛；视命令读写路径不同，可能造成缓存未命中放大、回源压力上升或写操作丢失。
+- **排查步骤**：
+  1. 按告警标签定位 `instance` 与 `command`，确认是单命令还是全命令失败（查 `rate(easyredis_command_duration_seconds_count{outcome="failure"}[5m]) by (command)`）。
+  2. 看 `easyredis_command_result_unknown_total` 是否同步增长：若增长，失败可能由超时/断连引起，转 `EasyRedisCommandResultUnknown` 一节。
+  3. 看应用日志中该实例的异常类型（连接异常、超时、Redis 服务端错误如 OOM/LOADING/READONLY）。
+  4. 通过 actuator `/actuator/metrics/easyredis.command.duration` 核对 `outcome=failure` 的计数与速率，确认 Prometheus 数据与本地一致。
+  5. 检查 Redis 服务端：慢日志、`info persistence`（是否正在 fork/落盘）、内存与 maxmemory 逐出、主从状态。
+- **止血动作**：
+  - 若为 Redis 服务端过载：对非关键读路径开启降级（本地缓存/直接回源），减少打到 Redis 的流量。
+  - 若为单个大 key/热 key 引发：临时对该 key 路径限流或拆分。
+  - 若为连接层故障且实例可切换：切流到健康实例，下线故障实例。
+  - 止血后保留现场（失败计数、日志、Redis `info` 快照）供复盘。
+
+## EasyRedisCommandFailureRateCritical
+
+- **级别**：critical
+- **PromQL**：与 warning 相同的占比表达式，阈值为 `> 0.2`，持续 `10m`。
+- **阈值依据**：20% 意味着五分之一的命令在失败，已超出"局部异常"范畴，按服务级故障处理。与 5% warning 构成两级梯度：warning 给排查窗口，critical 要求立即介入。该值同样是可调起点。
+- **影响**：服务级可用性受损，大概率已有用户可感知的影响；若未及时止血，可能引发上游雪崩（重试风暴、线程池耗尽）。
+- **排查步骤**：
+  1. 先按 warning 一节步骤 1–5 定位，但**并行**执行止血，不要等排查完成。
+  2. 确认影响面：`sum by (instance) (rate(easyredis_command_duration_seconds_count{outcome="failure"}[5m]))` 看是单实例还是多实例同时恶化——多实例同时恶化优先怀疑 Redis 服务端或网络层，而非客户端。
+  3. 检查背压指标 `easyredis_backpressure_waiting` / `easyredis_backpressure_inflight`：容量饱和会放大失败率。
+- **止血动作**：
+  - 立即对故障实例执行流量切换或摘除。
+  - 对上游开启限流/熔断，防止重试风暴打垮 Redis 与客户端。
+  - 必要时临时调大超时与背压容量上限（须评估内存风险，见 `EasyRedisBackpressureSaturated`），但不得关闭背压。
+  - 升级值守，启动故障应急流程。
+
+## EasyRedisCommandLatencyP99High
+
+- **级别**：warning
+- **PromQL**：
+
+  ```promql
+  histogram_quantile(0.99,
+    sum by (instance, command, le) (rate(easyredis_command_duration_seconds_bucket[5m]))
+  ) > 0.5
+  ```
+
+  持续 `10m` 触发。注意必须 `sum by (..., le)` 先聚合再取分位，且 p99 依赖目录中发布的百分位直方图（percentile histogram）。
+
+- **阈值依据**：0.5s 的 p99 对缓存访问而言已接近"不如回源"的量级，足以拖垮依赖缓存的接口尾延迟。选择 p99 而非 avg/max：avg 掩盖长尾，max 过度敏感。10m 窗口过滤短时 GC/网络抖动。该值应结合下游接口延迟预算校准。
+- **影响**：该 `instance`/`command` 的尾延迟显著恶化；调用方超时风险上升，可能随后转化为失败率与 UNKNOWN 告警。
+- **排查步骤**：
+  1. 看该命令的 p50/p90 是否同步上升：只有 p99 上升偏长尾问题（GC、偶发慢命令），全分位上升偏系统性问题（网络、Redis 负载）。
+  2. 对照 `easyredis_command_slow_total` 与 Redis 服务端慢日志，确认是否存在大 key 或 O(n) 命令。
+  3. 对照 `easyredis_backpressure_waiting` / `easyredis_backpressure_queued_bytes`：等待许可的时间计入客户端耗时，容量饱和会直接抬高 p99。
+  4. 检查客户端侧 GC 日志与 CPU/网络；通过 actuator `/actuator/metrics/easyredis.command.duration` 核对本地分位数。
+- **止血动作**：
+  - 若由大 key/慢命令引起：临时下线或限流对应 key 路径，推动 key 拆分。
+  - 若由背压排队引起：见 `EasyRedisBackpressureSaturated` 的扩容/限流动作。
+  - 若为客户端宿主机资源（CPU、GC、网络）问题：迁移或重启实例进程，并保留诊断数据。
+
+## EasyRedisSlowCommandRateHigh
+
+- **级别**：warning
+- **PromQL**：
+
+  ```promql
+  sum by (instance, command) (rate(easyredis_command_slow_total[5m])) > 0.1
+  ```
+
+  持续 `10m` 触发。
+
+- **阈值依据**：慢命令计数器只统计越过慢日志阈值的命令。0.1 次/s（约每分钟 6 次）意味着慢命令已呈持续态势而非偶发——偶发慢命令每分钟 1–2 次通常无害。该值与慢日志阈值配套，应随慢日志阈值一起校准。
+- **影响**：慢命令阻塞 Redis 单线程（或 slot），抬高同实例所有命令的延迟，是 p99 告警的常见前兆。
+- **排查步骤**：
+  1. 按告警标签确认是哪个 `command` 慢；结合 Redis `SLOWLOG GET` 找到具体 key 与参数。
+  2. 用 `redis-cli --bigkeys` / `MEMORY USAGE` 检查大 key；对 `KEYS`、`HGETALL`、`SMEMBERS` 等 O(n) 命令确认调用来源。
+  3. 看 `easyredis.command.duration` 的直方图确认慢命令是否已影响整体分位。
+- **止血动作**：
+  - 对产生慢命令的调用路径限流或临时降级。
+  - 大 key：紧急拆分或截断（评估业务影响后）；O(n) 命令：改分批 `SCAN` 族调用。
+  - 将调用方加入整改清单，本告警重复触发应升级为缺陷跟踪。
+
+## EasyRedisCommandResultUnknown
+
+- **级别**：critical
+- **PromQL**：
+
+  ```promql
+  sum by (instance, command) (increase(easyredis_command_result_unknown_total[10m])) > 0
+  ```
+
+  无 `for`：设计上 **>0 即告警**。
+
+- **阈值依据**：结果 UNKNOWN 表示命令已下发但因超时/断连无法确认成败，且未被重放。对写命令这意味着数据可能已写入也可能未写入——**每一次出现都必须人工确认**，因此不设容忍量、不设持续时间，10m 窗口仅用于观察增量。这是目录中唯一按"出现即告警"设计的指标。
+- **影响**：存在成败未决的命令。写路径有数据不一致或重复执行风险；调用方不能假设命令未生效，盲目重试可能造成重复写。
+- **排查步骤**：
+  1. 按 `instance`/`command` 定位未决命令的时间点与数量（`increase(easyredis_command_result_unknown_total[1h])`）。
+  2. 在应用日志中检索同时间窗的超时/断连异常，确定命令是否实际到达 Redis（可对照 Redis 侧慢日志、`MONITOR` 采样或 key 当前值）。
+  3. 对写命令：与业务方确认该命令的幂等性，评估是否需要对账或补偿。
+  4. 查同时段网络与 Redis 可用性，确认是偶发抖动还是持续故障的前兆。
+- **止血动作**：
+  - 对非幂等写路径：人工核实结果后再决定是否重放，禁止自动重试。
+  - 对幂等命令：确认客户端幂等重放策略生效后按既定流程补偿。
+  - 若 UNKNOWN 持续出现且伴随失败率上升：按 `EasyRedisCommandFailureRateCritical` 流程升级处置。
+
+## EasyRedisBackpressureSaturated
+
+- **级别**：warning
+- **PromQL**：
+
+  ```promql
+  max_over_time(easyredis_backpressure_waiting[5m]) > 0
+  ```
+
+  持续 `10m` 触发。
+
+- **阈值依据**：`easyredis_backpressure_waiting` 统计正在等待许可的调用方数。许可模型下，出现等待者即说明在途容量（`easyredis_backpressure_inflight` 已达上限）被占满；用 `max_over_time[5m]` + `for: 10m` 是为了确认饱和是持续状态而非毫秒级竞争瞬时抖动。阈值 0 是构造性的——等待者数量没有"安全下限"。
+- **影响**：新调用开始排队，客户端观测到的延迟（含排队时间）上升；若饱和持续，将先后触发 p99 与失败率告警。
+- **排查步骤**：
+  1. 看三个背压指标的时序：`easyredis_backpressure_inflight`（是否打满上限）、`easyredis_backpressure_waiting`（等待者规模趋势）、`easyredis_backpressure_queued_bytes`（排队内存占用是否逼近预留上限）。
+  2. 确认饱和原因：下游 Redis 变慢（对照 p99/慢命令指标）还是流量突增（对照 `easyredis_command_duration_seconds_count` 总量速率）。
+  3. 通过 actuator `/actuator/metrics/easyredis.backpressure.waiting` 核对当前值与 Prometheus 一致。
+- **止血动作**：
+  - 流量突增：对上游限流，或按预案临时调大在途许可上限（须同步评估 `queued.bytes` 内存占用）。
+  - 下游变慢：按 `EasyRedisCommandLatencyP99High` / `EasyRedisSlowCommandRateHigh` 处置，恢复后等待者应回落到 0。
+  - 饱和长期存在（容量规划问题）：提交扩容评估，不要长期依赖调大上限。
+
+---
+
+## 慢日志与 UNKNOWN 结果的对账指引
+
+`EasyRedisCommandResultUnknown`（critical）与 `EasyRedisSlowCommandRateHigh`（warning）可能同时或先后触发，对账时先分清两条证据链，不要混为一谈。
+
+### 慢日志证据链
+
+- 慢命令由 `SlowCommandLogger` 按实例阈值采样记录（默认 `slow-log.threshold=50ms`、`sample-rate=1.0`、`min-interval=10s` 聚合窗口），每条 `SlowCommandEvent` 含 `instanceName`、`command`、`elapsed`、`maskedKeyPattern`、`timestamp`——key 一律脱敏，日志里不会出现真实键值。
+- 定位步骤：
+  1. 从 `easyredis_command_slow_total{instance=..., command=...}` 确认慢命令集中在哪个实例、哪个命令族。
+  2. 在应用日志按时间窗检索对应 instance 的慢命令记录，用 `maskedKeyPattern` 判断是否为固定大 key（对照 big-key 告警/日志）还是普遍变慢。
+  3. 与 `easyredis_command_duration_seconds` 的 p99 对齐：只有慢日志而 p99 正常 → 少数大 key 问题；p99 与慢日志同步抬升 → 下游/网络/容量问题（转 `EasyRedisBackpressureSaturated` 排查）。
+
+### UNKNOWN 结果对账
+
+- `easyredis_command_result_unknown_total{instance=..., command=...}` 只在命令已发出但结果无法判定时递增（超时、连接中断等）。UNKNOWN **不代表失败也不代表成功**——命令可能已在服务端生效。
+- 对账步骤：
+  1. 按标签确认 UNKNOWN 集中在哪个实例、哪个命令族、哪个时间窗。
+  2. 用慢日志与该窗口的 p99 判断是否先出现延迟/超时（先慢后 UNKNOWN = 超时类；无慢日志直接 UNKNOWN = 连接/拓扑类）。
+  3. 对受影响的业务 key 做幂等性核对：读路径可直接重读校验；写路径依赖业务的幂等设计（v0.1 没有内置幂等框架，M2 幂等组件上线前由业务侧对账）。
+  4. 若 UNKNOWN 伴随 readiness 变化或连接重建，按下节排查实例健康。
+
+## Readiness 503 排查路径
+
+接线方式（easy-redis 不会自动加入任何 group）：`management.endpoint.health.group.readiness.include=readinessState,easyRedis`。
+
+聚合语义（`EasyRedisHealthIndicator`）：
+
+| 条件 | 聚合结果 | HTTP |
+|---|---|---|
+| 任一 critical 实例 `DOWN` 或 `UNKNOWN` | `DOWN` | 503 |
+| critical 实例 `DEGRADED`，或仅非 critical 实例失败 | `DEGRADED`（自定义状态码） | 200（Boot 默认映射） |
+| 其余 | `UP` | 200 |
+
+排查步骤：
+
+1. `GET /actuator/health/readiness`：details 中每个实例保留原生 `RedisHealthStatus` 枚举值（不会被字符串化改写），先确定是哪个实例、哪种状态。配置物化（materialize）失败的实例报 `DOWN`，details 只含脱敏后的失败类型，不含凭据。
+2. 实例 `UNKNOWN`：多为探活超时（默认 `health-check.probe-timeout=500ms`）或探活尚未完成首轮——对照实例启动时间与 `probe-timeout`，并检查该实例网络可达性。
+3. 实例 `DEGRADED`：聚合仍为 200，但应跟进原因（通常是 read-preference 目标不可达、部分连接异常）。
+4. 确认是否误把非关键实例设为 critical：`easy.redis.critical` 与 `easy.redis.instances.<name>.critical` 默认都是 `true`，把缓存类实例接入 readiness 前应先显式置 `false`。
+5. 若 readiness 抖动与 `EasyRedisCommandResultUnknown` / p99 告警同窗口出现，按对应告警条目处置根因，readiness 是结果不是原因。
+
+---
+
+## 路线图（后续里程碑补充的告警）
+
+指标目录当前为 v2（新增 `easyredis_pool_active`、`easyredis_pool_idle`、`easyredis_pubsub_subscriptions` 三个 gauge）；告警规则仍停留在 CATALOG_VERSION=1，是有意收敛——**本节仅作规划记录，告警规则中不得引用尚未接入告警的指标**：
+
+- **连接池**：v2 已有活跃/空闲连接 gauge；"池耗尽/获取超时"告警先由 `EasyRedisBackpressureSaturated` 间接覆盖，后续评估是否基于 v2 gauge 增列直接告警（增列时同步提升告警 CATALOG_VERSION、补 promtool 测试）。
+- **Pub/Sub**：v2 已有订阅数 gauge；后续评估"订阅数异常下跌=监听掉线"告警。
+- **重连**：重连次数与重连状态指标上线后，补充"频繁重连/重连失败"告警。
+- **健康**：实例健康检查指标上线后，补充"实例不健康"告警，并与流量切换流程联动；当前实例健康由 readiness（上节）承载。
+- **锁 LOST**：分布式锁丢失指标上线后，补充 critical 级"锁丢失"告警（与 UNKNOWN 同级的强介入语义）。
+- **幂等 UNKNOWN**：幂等重放框架的未决命令指标上线后，细化 `EasyRedisCommandResultUnknown` 的按幂等性分级。
+- **审计失败**：审计日志写入失败指标上线后，补充"审计失败"告警（合规类，需独立通知渠道）。
+
+上述告警在对应评估完成、规则进入 `prometheus-alerts.yml` 后，再补充本 runbook 与 promtool 测试。

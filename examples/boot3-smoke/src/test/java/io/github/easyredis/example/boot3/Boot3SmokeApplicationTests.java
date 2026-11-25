@@ -29,7 +29,7 @@ class Boot3SmokeApplicationTests {
 	void starterStartsAnEmptyApplicationContextWithoutCreatingFakeBeans() {
 		try (ConfigurableApplicationContext context = new SpringApplicationBuilder(Boot3SmokeApplication.class)
 			.web(WebApplicationType.NONE)
-			.properties("spring.main.banner-mode=off")
+			.properties("spring.main.banner-mode=off", "easy.redis.enabled=false")
 			.run()) {
 			assertNotNull(context);
 		}

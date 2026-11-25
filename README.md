@@ -4,13 +4,14 @@
 
 ## 当前状态
 
-当前处于 **M0 工程与质量基础设施阶段**。发布模块目前只有模块、依赖和制品契约，**尚无生产 API、连接功能或组件实现**。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
+当前处于 **M1 收尾 / v0.1 发布候选准备**（ER-152）。Core 已实现：四种部署模式（Standalone、Sentinel、Cluster、Master/Replica）的连接与配置模型、按数据结构分组的 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、容量背压、慢日志、Micrometer 指标目录 v2、健康检查与优雅停机；Boot 2.7 / 3.x 自动装配、readiness 与 `@RedisListener` 已落地；序列化提供 Jackson（默认）、fastjson2、Kryo 三种实现。锁/缓存/监控组件仍是空壳（M2+）。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
 
+- 快速开始：[docs/quickstart.md](docs/quickstart.md)；配置全集：[docs/config.md](docs/config.md)；已知限制：[docs/limitations.md](docs/limitations.md)。
 - Core 与 Boot 2.7：Java 8 字节码基线。
 - Boot 3.x：Java 17 字节码基线。
 - 主构建：JDK 17；额外 CI 使用 JDK 21 和 JDK 25。
 - Spring Boot 4：首版明确不支持。
-- 开发坐标：`io.github.easyredis`；正式发布前必须替换为真实 GitHub Owner 对应的坐标。
+- 开发坐标：`io.github.easyredis`；正式发布前必须替换为真实 GitHub Owner 对应的坐标。发布检查单与门禁状态见 [docs/release.md](docs/release.md)。
 
 ## 构建
 
@@ -28,7 +29,7 @@ Windows 使用 `mvnw.cmd`。首次构建需要访问 Maven Central。默认启�
 ./mvnw -Pdocker-verify verify
 ```
 
-详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。M0 没有把示例宣称为可运行 Redis 客户端；示例将在 M1 自动配置完成后获得上下文与最小 Redis 烟雾测试。
+详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。
 
 ## 许可
 

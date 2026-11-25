@@ -1,0 +1,2 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+io.github.easyredis.autoconfigure.boot3.EasyRedisFailureAnalyzer

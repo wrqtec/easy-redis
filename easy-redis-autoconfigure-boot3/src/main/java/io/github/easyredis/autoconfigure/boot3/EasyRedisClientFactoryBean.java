@@ -1,0 +1,195 @@
+/*
+ * Copyright 2026 easy-redis contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.easyredis.autoconfigure.boot3;
+
+import java.util.List;
+
+import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.config.EasyRedisInstanceConfig;
+import io.github.easyredis.core.config.EasyRedisRegistryConfig;
+import io.github.easyredis.core.exception.EasyRedisConfigurationException;
+import io.github.easyredis.core.exception.EasyRedisErrorCode;
+import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.ops.DefaultEasyRedisClient;
+import io.github.easyredis.core.ops.EasyRedisClient;
+import io.github.easyredis.core.retry.RetrySettings;
+import io.github.easyredis.core.scope.WorkScopeManager;
+import io.github.easyredis.core.serializer.EasyRedisSerializer;
+import io.github.easyredis.core.config.ClientResourcesSettings;
+import io.github.easyredis.core.transport.EasyRedisClientResources;
+import io.github.easyredis.core.transport.LettuceConnectionFactory;
+
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.FactoryBean;
+import org.springframework.beans.factory.ListableBeanFactory;
+
+/**
+ * Lazily creates the {@link EasyRedisClient} of one instance. Assembly (bean definition
+ * creation, property binding, validation) never connects to Redis: the client is created
+ * on first injection, and the underlying Lettuce connection is established on first use
+ * of the client, so an unreachable Redis does not break context startup.
+ *
+ * @author Easy Redis contributors
+ */
+final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, BeanFactoryAware, DisposableBean {
+
+	private final String instanceName;
+
+	private volatile ListableBeanFactory beanFactory;
+
+	private volatile EasyRedisClient client;
+
+	EasyRedisClientFactoryBean(String instanceName) {
+		this.instanceName = instanceName;
+	}
+
+	@Override
+	public void setBeanFactory(BeanFactory beanFactory) {
+		this.beanFactory = (ListableBeanFactory) beanFactory;
+	}
+
+	@Override
+	public EasyRedisClient getObject() {
+		EasyRedisClient result = this.client;
+		if (result == null) {
+			synchronized (this) {
+				result = this.client;
+				if (result == null) {
+					result = createClient();
+					this.client = result;
+				}
+			}
+		}
+		return result;
+	}
+
+	private EasyRedisClient createClient() {
+		ListableBeanFactory beans = this.beanFactory;
+		EasyRedisRegistryConfig registryConfig = beans.getBean(EasyRedisRegistryConfig.class);
+		EasyRedisInstanceConfig config = withClusterDefaults(registryConfig.getInstance(this.instanceName));
+
+		EasyRedisSerializer serializer = InstanceSpiResolver.resolve(beans, EasyRedisSerializer.class,
+				this.instanceName, EasyRedisJacksonConfiguration.DEFAULT_SERIALIZER_BEAN_NAME, () -> {
+					throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_INVALID_VALUE, this.instanceName,
+							"No EasyRedisSerializer bean available for instance '" + this.instanceName
+									+ "' — add easy-redis-serializer-jackson (or another serializer module) to the "
+									+ "classpath, or declare an EasyRedisSerializer bean");
+				});
+		EasyRedisMetrics metrics = InstanceSpiResolver.resolve(beans, EasyRedisMetrics.class, this.instanceName,
+				EasyRedisMetrics::noop);
+
+		EasyRedisClientResources resources = EasyRedisClientResources.owned(ClientResourcesSettings.defaults());
+		LettuceConnectionFactory factory = new LettuceConnectionFactory(config, resources);
+		List<ConnectionFactoryCustomizer> customizers = InstanceSpiResolver.collectAll(beans,
+				ConnectionFactoryCustomizer.class, this.instanceName);
+		try {
+			for (ConnectionFactoryCustomizer customizer : customizers) {
+				customizer.customize(this.instanceName, factory);
+			}
+		}
+		catch (RuntimeException ex) {
+			factory.close();
+			throw ex;
+		}
+
+		WorkScopeManager scopeManager = new WorkScopeManager(this.instanceName);
+		BackpressureGuard backpressure = new BackpressureGuard(config.getCapacity(), this.instanceName);
+		KeyCodec keyCodec = KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix());
+		RetrySettings retrySettings = RetrySettings.builder().build();
+		return new DefaultEasyRedisClient(factory, config, keyCodec, serializer, scopeManager, backpressure,
+				retrySettings, null, metrics, null);
+	}
+
+	@Override
+	public Class<?> getObjectType() {
+		return EasyRedisClient.class;
+	}
+
+	/**
+	 * {@code DefaultEasyRedisClient} dereferences the cluster settings unconditionally,
+	 * while {@code SpecConverter} leaves them {@code null} for non-cluster instances.
+	 * Rebuild the config with default cluster settings in that case (they are inert
+	 * outside cluster mode).
+	 * @param config the converted config
+	 * @return the config with non-null cluster settings
+	 */
+	private static EasyRedisInstanceConfig withClusterDefaults(EasyRedisInstanceConfig config) {
+		if (config.getCluster() != null) {
+			return config;
+		}
+		return EasyRedisInstanceConfig.builder(config.getName(), config.getMode())
+			.nodes(config.getNodes())
+			.database(config.getDatabase())
+			.credentials(config.getCredentials())
+			.readPreference(config.getReadPreference())
+			.connectTimeout(config.getConnectTimeout())
+			.commandTimeout(config.getCommandTimeout())
+			.tls(config.getTls())
+			.capacity(config.getCapacity())
+			.pool(config.getPool())
+			.cluster(io.github.easyredis.core.config.ClusterSettings.defaults())
+			.sentinel(config.getSentinel())
+			.keyPrefix(config.getKeyPrefix())
+			.channelPrefix(config.getChannelPrefix())
+			.ttlPolicy(config.getTtlPolicy())
+			.bigKeyPolicy(config.getBigKeyPolicy())
+			.metrics(config.getMetrics())
+			.slowLog(config.getSlowLog())
+			.healthCheck(config.getHealthCheck())
+			.shutdown(config.getShutdown())
+			.scripting(config.getScripting())
+			.critical(config.isCritical())
+			.build();
+	}
+
+	@Override
+	public boolean isSingleton() {
+		return true;
+	}
+
+	/**
+	 * Close the cached client without forcing creation. Idempotent: repeated calls are
+	 * no-ops once the client has been closed ({@code DefaultEasyRedisClient.close()} is
+	 * single-flight), so the {@code SmartLifecycle} stop and this DisposableBean destroy
+	 * can overlap safely.
+	 * @return {@code true} if a client had been created and was asked to close
+	 */
+	boolean closeIfCreated() {
+		EasyRedisClient current = this.client;
+		if (current == null) {
+			return false;
+		}
+		current.close();
+		return true;
+	}
+
+	/**
+	 * Whether the lazy client product has been created.
+	 * @return {@code true} once the client exists
+	 */
+	boolean isCreated() {
+		return this.client != null;
+	}
+
+	@Override
+	public void destroy() {
+		closeIfCreated();
+	}
+
+}

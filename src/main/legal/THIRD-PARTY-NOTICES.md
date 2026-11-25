@@ -7,6 +7,7 @@ Easy Redis does not copy third-party source code into its production source tree
 | Component | Upstream | License |
 | --- | --- | --- |
 | Lettuce 6.1.10.RELEASE | https://github.com/redis/lettuce | Apache License 2.0 |
+| Netty 4.1.82.Final (managed explicitly to stay aligned with Lettuce) | https://github.com/netty/netty | Apache License 2.0 |
 | Jackson 2.13.5 (Boot 2 compile baseline; Boot 3 uses its managed compatible version) | https://github.com/FasterXML/jackson | Apache License 2.0 |
 | Fastjson2 2.0.58 | https://github.com/alibaba/fastjson2 | Apache License 2.0 |
 | Kryo 5.6.2 | https://github.com/EsotericSoftware/kryo | BSD 3-Clause |

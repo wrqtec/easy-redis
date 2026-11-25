@@ -1,0 +1,171 @@
+/*
+ * Copyright 2026 easy-redis contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.easyredis.core.metrics;
+
+import java.time.Duration;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.function.IntSupplier;
+
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+
+import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.config.MetricsSettings;
+import io.github.easyredis.core.transport.BlockingCommandPool;
+
+/**
+ * Micrometer binding of {@link EasyRedisMetrics}. Meters are created lazily per bounded
+ * tag combination and cached; tags come only from the {@link EasyRedisMeters} whitelist.
+ * When {@link MetricsSettings#isPercentileHistogram()} is on, timers publish a percentile
+ * histogram so P99 is computed server-side from real buckets.
+ *
+ * <p>
+ * When metrics are disabled in the settings this binding still exists but records
+ * nothing; removing Micrometer from the classpath entirely is equally safe because the
+ * core never loads this class without a registry being supplied.
+ *
+ * @author Easy Redis contributors
+ */
+public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
+
+	private final MeterRegistry registry;
+
+	private final String instanceName;
+
+	private final MetricsSettings settings;
+
+	private final ConcurrentMap<String, Timer> timers = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Counter> slowCounters = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Counter> unknownCounters = new ConcurrentHashMap<>();
+
+	/**
+	 * Create the binding for one instance.
+	 * @param registry the meter registry, never {@code null}
+	 * @param instanceName the logical instance name
+	 * @param settings the metrics settings, never {@code null}
+	 */
+	public MicrometerEasyRedisMetrics(MeterRegistry registry, String instanceName, MetricsSettings settings) {
+		if (registry == null) {
+			throw new IllegalArgumentException("registry must not be null");
+		}
+		if (instanceName == null || instanceName.isEmpty()) {
+			throw new IllegalArgumentException("instanceName must not be empty");
+		}
+		if (settings == null) {
+			throw new IllegalArgumentException("settings must not be null");
+		}
+		this.registry = registry;
+		this.instanceName = instanceName;
+		this.settings = settings;
+	}
+
+	@Override
+	public void recordCommand(String command, CommandOutcome outcome, Duration elapsed) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		timer(command, outcome).record(elapsed);
+		if (outcome == CommandOutcome.UNKNOWN) {
+			this.unknownCounters
+				.computeIfAbsent(command,
+						(key) -> Counter.builder(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
+							.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
+							.description(
+									"Commands that failed after dispatch with an unknown result and were not replayed")
+							.register(this.registry))
+				.increment();
+		}
+	}
+
+	@Override
+	public void recordSlowCommand(String command) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		this.slowCounters
+			.computeIfAbsent(command,
+					(key) -> Counter.builder(EasyRedisMeters.COMMAND_SLOW)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
+						.description("Commands whose client-side latency exceeded the slow-log threshold")
+						.register(this.registry))
+			.increment();
+	}
+
+	@Override
+	public void bindBackpressureGauges(String instanceName, BackpressureGuard guard) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		int maxInFlight = guard.getMaxInFlight();
+		Gauge.builder(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, guard, (g) -> maxInFlight - g.getAvailablePermits())
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently held in-flight command permits")
+			.register(this.registry);
+		Gauge.builder(EasyRedisMeters.BACKPRESSURE_WAITING, guard, BackpressureGuard::getWaitingCallers)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Callers waiting for an in-flight permit")
+			.register(this.registry);
+		Gauge.builder(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES, guard, BackpressureGuard::getQueuedBytes)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently reserved queued bytes")
+			.register(this.registry);
+	}
+
+	@Override
+	public void bindBlockingPoolGauges(String instanceName, BlockingCommandPool pool) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		Gauge.builder(EasyRedisMeters.POOL_ACTIVE, pool, BlockingCommandPool::getActiveCount)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Blocking-pool connections currently borrowed by callers")
+			.register(this.registry);
+		Gauge.builder(EasyRedisMeters.POOL_IDLE, pool, BlockingCommandPool::getIdleCount)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Blocking-pool connections currently idle")
+			.register(this.registry);
+	}
+
+	@Override
+	public void bindPubSubSubscriptionGauge(String instanceName, IntSupplier activeSubscriptionCount) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		Gauge.builder(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS, activeSubscriptionCount, IntSupplier::getAsInt)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently active pub/sub subscriptions")
+			.register(this.registry);
+	}
+
+	private Timer timer(String command, CommandOutcome outcome) {
+		return this.timers.computeIfAbsent(command + "|" + outcome.tagValue(), (key) -> {
+			Timer.Builder builder = Timer.builder(EasyRedisMeters.COMMAND_DURATION)
+				.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, command,
+						EasyRedisMeters.TAG_OUTCOME, outcome.tagValue())
+				.description("Client-side command latency including admission and queueing");
+			if (this.settings.isPercentileHistogram()) {
+				builder.publishPercentileHistogram();
+			}
+			return builder.register(this.registry);
+		});
+	}
+
+}

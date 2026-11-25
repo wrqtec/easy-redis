@@ -129,7 +129,7 @@ class PublishedArtifactContractTests {
 				jarPath = paths.filter((path) -> {
 					String name = path.getFileName().toString();
 					return name.startsWith(module + "-") && name.endsWith(".jar") && !name.endsWith("-sources.jar")
-							&& !name.endsWith("-javadoc.jar");
+							&& !name.endsWith("-javadoc.jar") && !name.endsWith("-tests.jar");
 				}).findFirst().orElseThrow(() -> new AssertionError("Missing main JAR in " + module));
 			}
 			try (JarFile jar = new JarFile(jarPath.toFile())) {
@@ -173,7 +173,12 @@ class PublishedArtifactContractTests {
 			}
 			checked++;
 		}
-		assertThat(checked).as("empty Javadoc JARs checked").isGreaterThanOrEqualTo(10);
+		// The floor drops as modules gain implementations and delete their marker
+		// (marker/impl consistency is enforced by
+		// emptyJavadocMarkerCannotHideProductionSources);
+		// this assertion only guards against the empty-javadoc packaging silently
+		// vanishing.
+		assertThat(checked).as("empty Javadoc JARs checked").isGreaterThanOrEqualTo(1);
 	}
 
 	@Test

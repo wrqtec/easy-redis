@@ -13,3 +13,135 @@
 签名发布由独立 `release-signed` profile 和 `.github/workflows/release.yml` 处理；缺少真实 Owner、GPG 或 Central 凭据必须失败。Central 仅 validated staging，`autoPublish=false`。
 
 完整门禁、空 API Javadoc 边界和凭据要求见 [build.md](build.md)。发布前还必须完成目标版本的 Docker 四模式、跨 Boot/JDK、Revapi、Trivy、可复现和外部消费端验证；skip 或不可用的检查不得写成通过。
+
+---
+
+## v0.1 发布检查单
+
+v0.1 不执行真实发布；本检查单是把"发布前必须全绿"的门禁逐条落到当前真实状态。状态取值：**本地已验证**（本机真实跑过，结果见下文报告区）、**需 CI**（依赖 Linux/Docker/矩阵环境，本地不能宣称通过）、**需凭据**（依赖真实 Owner/GPG/Central，v0.1 一律 fail closed 干跑）。
+
+| # | 门禁 | 命令 / 入口 | 状态（2026-11-25 核实） |
+|---|---|---|---|
+| 1 | 质量门（Checkstyle/PMD/SpotBugs/测试/覆盖率等 `quality` profile 全部检查） | `./mvnw -Pquality clean verify` | **本地已验证：通过**（2026-11-25 重跑，javadoc `{@link}` 与编码缺陷修复后 23 模块 BUILD SUCCESS，见报告区 §1） |
+| 2 | 发布制品（javadoc jar、flattened POM、SBOM 聚合） | `./mvnw -Pquality,release-artifacts clean verify` | **本地已验证：通过**（2026-11-25 重跑 BUILD SUCCESS，17:58 min，javadoc jar 全部产出，见报告区 §1） |
+| 3 | 契约测试（core 全量单测 + Boot2/Boot3 装配契约 + 序列化三实现） | 随 `verify` 执行 | **本地已验证：全绿**（在跳过 javadoc 的完整 `verify` 中全部模块 SUCCESS，见报告区） |
+| 4 | 四模式 TCK（Standalone/Master-Replica/Sentinel/Cluster，Testcontainers） | `./mvnw -Pdocker-verify verify` | **需 CI（需 Docker）**：本地未运行，不得写成通过 |
+| 5 | 故障验收（超时/重连/背压/停机故障注入） | core 单测 + `docker-verify` 故障套件 | **部分本地已验证**（ER-151：七类场景中五类有本机可运行单测，全部通过，见报告区 §7）；**真实网络故障注入需 CI（需 Docker）**：本地未运行 |
+| 6 | SBOM 生成 + schema 校验 | `verify` 产物 `target/easy-redis-sbom.json` → `./scripts/verify-sbom.sh` | **本地已验证：通过**（2026-11-25 脚本端到端跑通：官方 CycloneDX 1.6 schema 校验 + release invariants 全过；serialNumber 冲突已裁决——invariants 放宽为"缺席合法、存在必须 UUID URN"，可复现构建优先，见报告区 §2） |
+| 7 | 签名（jars + SBOM，`sign-sbom.sh` / `verify-signatures.sh`） | `release-signed` profile | **需凭据**：`GPG_PRIVATE_KEY` 等缺失时 `check-release-environment.sh --signed` fail closed（已干跑验证，exit 1，不打印凭据） |
+| 8 | 可复现构建（两份隔离副本逐产物 sha256 比对） | `./scripts/verify-reproducible.sh` | **本地已验证：通过**（2026-11-25：87 个产物字节级一致，证据留存 `.reproducible-build/`（first/second.sha256、双份构建日志、result.txt），见报告区 §3） |
+| 9 | Staging dry-run（坐标重写 + validated staging，autoPublish=false） | `prepare-release.sh` + `release.yml` staging job | **坐标重写：本地已验证通过**（临时副本 dry-run，见报告区）；**实际上传 staging：需凭据**（v0.1 不执行） |
+| 10 | 发布环境 fail-closed | `./scripts/check-release-environment.sh [--artifacts|--signed]` | **本地已验证：通过**（5 个用例干跑，全部符合预期，见报告区） |
+
+## 从空环境复现构建与运行
+
+前置（全部真实可获取，无隐藏步骤）：
+
+- JDK 17（主构建；Boot 3 模块与示例需要）+ JDK 8（仅当单独编译 core/Boot2 的 Java 8 字节码基线时用于核对；主构建在 JDK 17 下通过 `release=8` 产出 8 字节码，无需本机安装 JDK 8）。
+- Maven 不需要预装：使用仓库自带 `./mvnw`（Windows 用 `mvnw.cmd`），首次构建需访问 Maven Central。
+- Docker 仅在跑 `-Pdocker-verify`（四模式 TCK/故障验收）时需要；不启用该 profile 则不需要。
+- 文档类门禁额外需要 `curl`、`node`/`npm`（`verify-sbom.sh` 下载并校验 pinned CycloneDX 1.6 schema）。
+
+步骤：
+
+```bash
+git clone <repo> && cd easy-redis
+
+# 1. 质量门 + 单测（默认 quality 已启用；-Pjava17-modules 在 JDK17+ 自动激活 Boot3 与示例）
+./mvnw clean verify
+
+# 2. 发布制品（javadoc jar + flattened POM + 聚合 SBOM）
+./mvnw -Pquality,release-artifacts clean verify
+
+# 3. SBOM 校验（官方 CycloneDX 1.6 schema，pinned commit + sha256）
+./scripts/verify-sbom.sh target/easy-redis-sbom.json
+
+# 4. 可复现构建（两份隔离副本、独立本地仓库、逐产物 sha256 比对，约 25 分钟）
+./scripts/verify-reproducible.sh
+
+# 5. 需 Docker 的四模式 TCK 与故障验收（发布前必跑）
+./mvnw -Pdocker-verify verify
+
+# 6. 发布环境与坐标（fail closed；占位坐标/缺失凭据必须失败）
+./scripts/check-release-environment.sh --artifacts
+```
+
+Windows 注意：javadoc 编码已固化在根 pom（`<encoding>UTF-8</encoding>`），GBK 区域不再需要 CLI 追加 `-Dencoding=UTF-8`（2026-11-25 起）。
+
+## v0.1 门禁真实报告（2026-11-23/24 本机实测）
+
+### 1. 质量门 + 发布制品构建 — 通过（2026-11-25 复验）
+
+命令：`./mvnw -Pquality,release-artifacts clean verify`（JDK 17，Windows 11，GBK 区域，临时干净副本）。
+
+结果（2026-11-25）：**BUILD SUCCESS**，23 个模块，总耗时 17:58 min；质量门（Checkstyle/PMD/SpotBugs/javaformat/覆盖率）全部通过，core 全部测试（含四模式 Ops/pipeline/transaction/scan/script/pubsub/健康/停机/指标/ER-151 故障与安全套件 28 项）、Boot2/Boot3 装配与 readiness/@RedisListener 测试、三个序列化实现测试全绿，javadoc jar 全部产出，聚合 SBOM 生成。
+
+历史根因（2026-11-23/24 发现，已修复）：
+
+- **真实代码缺陷（已修复）**：boot2/boot3 `RedisListenerErrorHandler.java` 的 javadoc `{@link io.github.easyredis.core.exception.EasyRedisSerializationException}` 引用了不存在的类（实际类名为 `RedisSerializationException`），doclint `all` 下报 `error: reference not found`。→ 已改为正确类名，任何平台均可通过。
+- **环境性缺陷（已修复）**：根 pom 的 `project.build.sourceEncoding=UTF-8` 未透传给 javadoc，GBK 平台对含 em-dash 的源文件报 `unmappable character`。→ 根 pom `maven-javadoc-plugin` 已显式配置 `<encoding>UTF-8</encoding>` 与 `<docencoding>UTF-8</docencoding>`，不再依赖平台默认编码，亦无需 CLI 追加 `-Dencoding=UTF-8`。
+
+### 2. SBOM 校验 — 通过（2026-11-25 复验，脚本端到端跑通）
+
+对象：`target/easy-redis-sbom.json`（2026-11-25 由完整 `-Pquality,release-artifacts clean verify` 构建产出）。
+
+- **脚本端到端：通过（2026-11-25）**：`./scripts/verify-sbom.sh` 完整跑通——pinned commit `55343ba1` 的三个 schema 下载并核对 sha256，ajv（pinned lockfile `npm ci`）官方 CycloneDX 1.6 schema 校验 `valid`，release invariants 全部通过。2026-11-24 的 raw.githubusercontent.com 超时为一次性网络波动，非脚本缺陷。
+- **serialNumber 冲突：已裁决并解决（2026-11-25）**：保留根 pom `includeBomSerialNumber=false`（可复现构建优先——随机 UUID 会让两份隔离构建的 SBOM sha256 必然不同），`verify-sbom.sh` invariants 放宽为"serialNumber 缺席合法；存在时必须是 UUID URN"。CycloneDX 规范中 serialNumber 为可选字段，此裁决不降低合规性。
+- 历史记录（2026-11-24）：schema 曾手工补齐后按脚本同等参数校验通过（96 个 components，`metadata.component=io.github.easyredis:easy-redis-parent:1.0.0-SNAPSHOT`）。
+
+### 3. 可复现构建 — 通过（2026-11-25 复验）
+
+命令：`./scripts/verify-reproducible.sh`（2026-11-25，临时干净副本，两份隔离构建使用独立本地仓库）。
+
+结果：**PASS: 87 artifacts are byte-for-byte reproducible.**（含 SBOM；清单排除 `target/it/`、`target/local-repo/` 等时间戳测试脚手架）。证据留存：`.reproducible-build/`（`first.sha256`、`second.sha256`、`first-build.log`、`second-build.log`、`source.txt`、`result.txt`、`reproducibility.diff` 为空）。
+
+历史（2026-11-23）：first 副本曾在 `attach-javadocs` 失败（javadoc `{@link}` 缺陷 + GBK 编码），修复后本次通过。
+
+### 4. 发布环境 fail-closed 干跑 — 通过（5/5 符合预期）
+
+`./scripts/check-release-environment.sh`（2026-11-23）：
+
+| 用例 | 退出码 | 输出要点 |
+|---|---|---|
+| 无 env + `--artifacts` | 1 | `RELEASE_OWNER is missing or blank` |
+| `RELEASE_OWNER=easyredis`（占位） | 1 | `is the development placeholder` |
+| 真实三件套（`somebodyreal`/`io.github.somebodyreal`/`9.9.9-DRYRUN`）+ `--artifacts` | 0 | `Release environment validated (--artifacts); no credential values were printed.` |
+| 同三件套 + `--signed`（无 GPG/Central env） | 1 | `GPG_PRIVATE_KEY is missing or blank` |
+| `RELEASE_VERSION=1.0.0-SNAPSHOT` | 1 | `Snapshot versions must not enter a release workflow.` |
+
+全部用例不打印任何凭据值（脚本设计上只回显校验结论）。
+
+### 5. 坐标重写 dry-run — 通过
+
+命令：临时副本（tar 排除 `.git`/`.reproducible-build`/`target`）上 `RELEASE_OWNER=somebodyreal RELEASE_GROUP_ID=io.github.somebodyreal RELEASE_VERSION=9.9.9-DRYRUN ./scripts/prepare-release.sh`（2026-11-23）。
+
+结果：exit 0；输出 `Updated 70 groupId and 4 standalone parent/dependency version references in 21 POMs.` 与 `Release coordinates verified: groupId=io.github.somebodyreal, version=9.9.9-DRYRUN, owner=somebodyreal.`。抽查顶层 pom `groupId` 已改写；副本中残留的 `io.github.easyredis` 字样仅为 `automatic.module.name`（Java 模块名，非 Maven 坐标，属预期）。临时副本已删除，未污染工作区。
+
+### 6. 需 CI / 需凭据（本地不可宣称）
+
+- 四模式 TCK、**真实网络故障注入 IT**（`StandaloneFaultInjectionContractIT`：Toxiproxy 中途断连→ER-CMD-002 / 延迟注入→超时路径 / 断连恢复自动复用）、跨 Boot/JDK 矩阵、Revapi、Trivy：需 CI（Docker/矩阵环境），v0.1 本地未运行。
+- GPG 签名与 Central staging 上传：需真实凭据，v0.1 仅以上述 fail-closed 干跑为证，不执行真实签名与上传。
+
+### 7. ER-151 故障与安全验收 — 本地五项全绿 + 两项需 CI（2026-11-25）
+
+任务范围：Redis 未启动、超时但已执行、重连风暴、队列饱和、TLS/ACL、停机 drain、资源泄漏七类场景。验收标准：无未解释的连接/线程泄漏；背压与 UNKNOWN 行为符合设计。ER-151 不改 `src/main` 生产代码，仅补测试与登记。
+
+| 场景 | 覆盖位置（本机可运行单测） | 本机结果 |
+|---|---|---|
+| Redis 未启动 | `LettuceConnectionFactoryTests`（懒连接失败、`connectTimeout` socket 选项生效）＋ `ReconnectStormFailFastTests`（连接获取失败逐命令 fail fast）＋ `ResourceLeakVerificationTests`（失败连接的 close 周期无泄漏） | 通过 |
+| 超时但已执行 | `RetryTests.executorNeverReplaysUnknownResults`（ER-CMD-002 不重放、maxAttempts=1）＋ 需 CI：`StandaloneFaultInjectionContractIT.injectedLatencyDrivesTheCommandTimeoutPath` | 单测通过；IT 未运行（需 Docker） |
+| 重连风暴 | `ReconnectStormFailFastTests`（50 次命令 50 次连接获取，无堆积无盲重试；`TlsAclConfigurationTests.baseOptions…` 锁定 `REJECT_COMMANDS`＋lettuce 默认自动重连退避语义）；恢复自动复用需 CI：`…clientAutomaticallyServesTrafficAgainAfterReconnect` | 单测通过；IT 未运行（需 Docker） |
+| 队列饱和 | `BackpressureGuardTests`（ER-BP-001/ER-BP-002、close 释放许可）＋ `BackpressureRecoveryTests`（饱和拒绝后许可释放、executor 恢复可用；异步许可持有至完成） | 通过 |
+| TLS/ACL | `RedisUrisTests`（URI 级 ssl/verifyPeer/凭据/sentinel）＋ `TlsAclConfigurationTests`（TLS→RedisURI ssl+verifyPeer 映射、ACL username/password 主从一致、无密码 ACL、baseOptions 断连语义） | 通过 |
+| 停机 drain | `WorkScopeManagerTests`（含新增 drain 中断路径）、`EasyRedisShutdownCoordinatorTests`（阶段顺序/超时强制/幂等）、`DefaultEasyRedisClientShutdownDrainTests`（drain 期间新命令拒绝、drain 超时脏关闭上报、并发 close 单飞、close 幂等） | 通过 |
+| 资源泄漏 | `ResourceLeakVerificationTests`（lettuce 线程数前后对比：失败连接 close 周期、共享 resources 引用计数、并发 close 单飞）＋ `EasyRedisClientResourcesTests`（owned/external 关闭语义） | 通过 |
+
+- **中途断连 → ER-CMD-002**：仅 `StandaloneFaultInjectionContractIT.midCommandDisconnectSurfacesResultUnknownWithoutReplay` 覆盖，需 Docker，本机未运行，不宣称通过。
+- **发现的设计缺口（不修，登记 ER-152 候选）**：`docs/design.md:638` 要求 TLS 走 Lettuce `SslOptions`（TLS1.2/1.3、CA/PEM、可选 mTLS），当前生产实现仅 `RedisURI` 级 `ssl/verifyPeer`（`RedisUris.applyCommon`），无 `SslOptions` 组装；另 sentinel+TLS 组合下 sentinel 子 URI 是否同样启用 ssl 存在设计歧义。两者均不影响 M1 门禁（本机无真实 TLS/Redis 环境），列入 ER-152 时与设计负责人确认。
+- 门禁 1/2 登记的 javadoc `{@link}` 缺陷（boot2/boot3 `RedisListenerErrorHandler`）已于 2026-11-25 修复并复验通过（见 §1）。
+
+### 证据更新记录
+
+- 2026-11-23：主构建失败根因定位（javadoc `{@link}` 缺陷 + GBK 编码）；可复现构建失败证据留存 `.reproducible-build/`；check-release-environment 5 用例干跑；prepare-release dry-run（70+4 处改写，21 POMs）。
+- 2026-11-24：`-Dencoding=UTF-8 -Dmaven.javadoc.skip=true` 全量构建 BUILD SUCCESS（17 模块，core/boot2/boot3/序列化契约测试全绿）产出 SBOM；CycloneDX 1.6 官方 schema 校验通过（96 components）；发现 serialNumber 门禁冲突；`verify-sbom.sh` 端到端受本机网络限制未跑通（schema 手工补齐后同等校验通过）。
+- 2026-11-25：javadoc `{@link}` 缺陷修复（`RedisSerializationException`）+ 根 pom javadoc 显式 UTF-8 编码；`verify-sbom.sh` serialNumber 不变量放宽（缺席合法，裁决=可复现构建优先）；boot2/boot3 配置元数据 hints 修正（mode `master-replica`、read-preference `master/replica/prefer-replica`）；`-Pquality,release-artifacts clean verify` 复验 BUILD SUCCESS（23 模块，17:58 min，门禁 1/2 转"通过"）；`verify-sbom.sh` 端到端跑通（门禁 6 转"通过"）；`verify-reproducible.sh` 复验 PASS（87 产物字节级一致，门禁 8 转"通过"，证据留存 `.reproducible-build/`）；ER-150 四模式 TCK+六示例交付（587 测试基线）；ER-151 故障与安全验收 28 项新单测全绿。

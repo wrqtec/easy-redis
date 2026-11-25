@@ -57,7 +57,11 @@
         <spring-boot2.version>2.7.18</spring-boot2.version>
         <spring-boot3.version>3.5.16</spring-boot3.version>
         <lettuce.version>6.1.10.RELEASE</lettuce.version>
+        <!-- aligned with the netty version lettuce-core 6.1.10.RELEASE resolves against -->
+        <netty.version>4.1.82.Final</netty.version>
         <jackson.version>2.13.5</jackson.version>
+        <slf4j.version>2.0.18</slf4j.version>
+        <micrometer.version>1.11.12</micrometer.version>
         <fastjson2.version>2.0.58</fastjson2.version>
         <kryo.version>5.6.2</kryo.version>
         <junit.version>5.12.2</junit.version>
@@ -108,6 +112,34 @@
                 <groupId>io.lettuce</groupId>
                 <artifactId>lettuce-core</artifactId>
                 <version>${lettuce.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
+            <!-- micrometer is optional in core: metrics are a no-op without a registry; 1.11.x -->
+            <!-- keeps JDK 8 runtime compatibility while matching the Boot 3 line -->
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-core</artifactId>
+                <version>${micrometer.version}</version>
+            </dependency>
+            <!-- test-scope only: the reference registry whose timers expose the real -->
+            <!-- percentile-histogram buckets the core metrics contract promises -->
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-registry-prometheus</artifactId>
+                <version>${micrometer.version}</version>
+            </dependency>
+            <!-- netty is a lettuce transport dependency; managed explicitly because core
+                 references its API (bounded resource shutdown) and versions must stay aligned -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>${netty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>org.junit</groupId>
@@ -267,6 +299,12 @@
                 <module>easy-redis-autoconfigure-boot3</module>
                 <module>easy-redis-spring-boot3-starter</module>
                 <module>examples/boot3-smoke</module>
+                <module>examples/simplest</module>
+                <module>examples/named-multi-instance</module>
+                <module>examples/cluster</module>
+                <module>examples/pubsub</module>
+                <module>examples/pipeline</module>
+                <module>examples/graceful-shutdown</module>
             </modules>
         </profile>
         <profile>
@@ -410,6 +448,10 @@
                         <configuration>
                             <doclint>all,-missing</doclint>
                             <quiet>true</quiet>
+                            <!-- javadoc must honor the project's UTF-8 sources on any
+                                 platform default charset (e.g. GBK) -->
+                            <encoding>UTF-8</encoding>
+                            <docencoding>UTF-8</docencoding>
                         </configuration>
                         <executions>
                             <execution>

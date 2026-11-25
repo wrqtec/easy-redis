@@ -30,7 +30,34 @@
     <properties><automatic.module.name>io.github.easyredis.core</automatic.module.name></properties>
     <dependencies>
         <dependency><groupId>io.lettuce</groupId><artifactId>lettuce-core</artifactId></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <!-- optional: when a MeterRegistry is supplied the metrics facade binds real meters;
+             without it every recording is a no-op and core never requires micrometer -->
+        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId><optional>true</optional></dependency>
+        <!-- test-only: percentile-histogram buckets are only observable on a registry
+             that publishes them (SimpleMeterRegistry reports no buckets by design) -->
+        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>io.netty</groupId><artifactId>netty-common</artifactId></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
+        <!-- test-only: four-topology Testcontainers fixtures for the core client TCK -->
+        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-test-support</artifactId><version>${revision}</version><scope>test</scope></dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

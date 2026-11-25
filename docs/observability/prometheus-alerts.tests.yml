@@ -1,0 +1,229 @@
+# Copyright 2026 easy-redis contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# promtool 单元测试：`promtool test rules prometheus-alerts.tests.yml`
+# 对 docs/observability/prometheus-alerts.yml 中每条告警提供至少一个
+# 触发用例与一个不触发用例，验证表达式在模拟数据下的触发行为。
+# 序列记法：'a+bxN'（a 起步、每 interval 增 b、共 N+1 个点）/ 'axN'（常量）。
+# 采样间隔 interval=15s（贴近 Prometheus 生产抓取间隔），规则评估间隔 1m。
+# for=10m 的告警统一在 eval_time=12m 断言（越过 pending 期）。
+
+rule_files:
+  - prometheus-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------------------------------------------------------------
+  # EasyRedisCommandFailureRateHigh：触发（失败占比 2/21 ≈ 9.5% > 5%）
+  # EasyRedisCommandFailureRateCritical：同组数据下不触发（9.5% < 20%）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_duration_seconds_count{instance="cache-a", command="string.get", outcome="failure"}'
+        values: '0+2x59'
+      - series: 'easyredis_command_duration_seconds_count{instance="cache-a", command="string.get", outcome="success"}'
+        values: '0+19x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandFailureRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: cache-a
+              command: string.get
+            exp_annotations:
+              summary: "easy-redis command failure rate above 5% on cache-a/string.get"
+              runbook_url: "docs/observability/runbook.md#easyrediscommandfailureratehigh"
+      - eval_time: 12m
+        alertname: EasyRedisCommandFailureRateCritical
+        exp_alerts: []
+
+  # ---------------------------------------------------------------
+  # EasyRedisCommandFailureRateCritical：触发（失败占比 5/15 ≈ 33% > 20%）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_duration_seconds_count{instance="cache-a", command="string.get", outcome="failure"}'
+        values: '0+5x59'
+      - series: 'easyredis_command_duration_seconds_count{instance="cache-a", command="string.get", outcome="success"}'
+        values: '0+10x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandFailureRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: cache-a
+              command: string.get
+            exp_annotations:
+              summary: "easy-redis command failure rate above 20% on cache-a/string.get"
+              runbook_url: "docs/observability/runbook.md#easyrediscommandfailureratecritical"
+
+  # ---------------------------------------------------------------
+  # EasyRedisCommandFailureRateHigh：不触发（失败占比 1/100 = 1% < 5%）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_duration_seconds_count{instance="cache-a", command="string.get", outcome="failure"}'
+        values: '0+1x59'
+      - series: 'easyredis_command_duration_seconds_count{instance="cache-a", command="string.get", outcome="success"}'
+        values: '0+99x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandFailureRateHigh
+        exp_alerts: []
+
+  # ---------------------------------------------------------------
+  # EasyRedisCommandLatencyP99High：触发
+  # bucket 累计速率：le<=0.5 合计 3/15，le=1.0 与 +Inf 为 100/15，
+  # p99 落在 (0.5, 1.0] 桶内插值 ≈ 0.995s > 0.5s。
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="0.05"}'
+        values: '0+1x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="0.1"}'
+        values: '0+1x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="0.5"}'
+        values: '0+1x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="1.0"}'
+        values: '0+100x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="+Inf"}'
+        values: '0+100x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandLatencyP99High
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: cache-a
+              command: string.get
+            exp_annotations:
+              summary: "easy-redis command p99 latency above 0.5s on cache-a/string.get"
+              runbook_url: "docs/observability/runbook.md#easyrediscommandlatencyp99high"
+
+  # ---------------------------------------------------------------
+  # EasyRedisCommandLatencyP99High：不触发
+  # 全部样本落在 le=0.05 桶，p99 插值 ≈ 0.0495s < 0.5s。
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="0.05"}'
+        values: '0+100x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="0.1"}'
+        values: '0+100x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="0.5"}'
+        values: '0+100x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="1.0"}'
+        values: '0+100x59'
+      - series: 'easyredis_command_duration_seconds_bucket{instance="cache-a", command="string.get", le="+Inf"}'
+        values: '0+100x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandLatencyP99High
+        exp_alerts: []
+
+  # ---------------------------------------------------------------
+  # EasyRedisSlowCommandRateHigh：触发（3/15s = 0.2 次/s > 0.1）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_slow_total{instance="cache-a", command="string.get"}'
+        values: '0+3x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisSlowCommandRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: cache-a
+              command: string.get
+            exp_annotations:
+              summary: "easy-redis slow command rate above 0.1 ops/s on cache-a/string.get"
+              runbook_url: "docs/observability/runbook.md#easyredisslowcommandratehigh"
+
+  # ---------------------------------------------------------------
+  # EasyRedisSlowCommandRateHigh：不触发（1/15s ≈ 0.067 次/s < 0.1）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_slow_total{instance="cache-a", command="string.get"}'
+        values: '0+1x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisSlowCommandRateHigh
+        exp_alerts: []
+
+  # ---------------------------------------------------------------
+  # EasyRedisCommandResultUnknown：触发（计数器持续递增，increase[10m] > 0）
+  # 无 for，表达式一旦为真立即触发。
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_result_unknown_total{instance="cache-a", command="string.get"}'
+        values: '0+1x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandResultUnknown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: cache-a
+              command: string.get
+            exp_annotations:
+              summary: "easy-redis commands with unknown result on cache-a/string.get"
+              runbook_url: "docs/observability/runbook.md#easyrediscommandresultunknown"
+
+  # ---------------------------------------------------------------
+  # EasyRedisCommandResultUnknown：不触发（计数器恒为 0，increase[10m] = 0）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_command_result_unknown_total{instance="cache-a", command="string.get"}'
+        values: '0x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisCommandResultUnknown
+        exp_alerts: []
+
+  # ---------------------------------------------------------------
+  # EasyRedisBackpressureSaturated：触发（waiting 恒为 1 > 0）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_backpressure_waiting{instance="cache-a"}'
+        values: '1x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisBackpressureSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: cache-a
+            exp_annotations:
+              summary: "easy-redis backpressure saturated (callers waiting for permits) on cache-a"
+              runbook_url: "docs/observability/runbook.md#easyredisbackpressuresaturated"
+
+  # ---------------------------------------------------------------
+  # EasyRedisBackpressureSaturated：不触发（waiting 恒为 0）
+  # ---------------------------------------------------------------
+  - interval: 15s
+    input_series:
+      - series: 'easyredis_backpressure_waiting{instance="cache-a"}'
+        values: '0x59'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EasyRedisBackpressureSaturated
+        exp_alerts: []

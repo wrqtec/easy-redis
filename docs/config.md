@@ -1,10 +1,196 @@
-# 配置说明
+# 配置参考（v0.1 / M1）
 
-> 当前为 M0：配置绑定、自动装配和配置元数据尚未实现。本页仅提供规划入口，不能把设计示例当作可用配置。
+本文档是 `easy.redis.*` 配置全集的权威参考，与代码逐项核对：
 
-- 规划前缀：`easy.redis`。
-- 规划部署模式：`standalone`、`sentinel`、`cluster`、`master-replica`。
-- 规划能力：optional default、命名实例、Primary 路由、不可变 core 配置、脱敏摘要和失败分析。
-- 权威语义见 [design.md](design.md#5-配置模型与多实例设计)，实施顺序见 [tasks.md](tasks.md)。
+- 绑定 DTO：`easy-redis-core` 的 `io.github.easyredis.core.config.spec`（`RedisSpec` / `EasyRedisSpec` 及子 Spec）。
+- 不可变运行时模型与默认值：`io.github.easyredis.core.config` 的 `*Settings.defaults()` 与 `EasyRedisInstanceConfig`。
+- Boot 绑定入口：`easy-redis-autoconfigure-boot2/boot3` 的 `EasyRedisProperties`（`@ConfigurationProperties("easy.redis")`，继承 `EasyRedisSpec`）。
+- 配置元数据：两个 autoconfigure 模块的 `META-INF/additional-spring-configuration-metadata.json`（内容一致）。
 
-M1 完成 ER-100～102 后，本页必须由真实 `@ConfigurationProperties`、配置元数据和 Boot 2/3 消费端测试生成或校验，不能手工维护一份与代码漂移的属性表。
+约定：
+
+- 所有字段都是 boxed 类型或 `String`，**`null`（未配置）不等于显式值**：未配置时由 `SpecConverter` 回落到下表列出的默认值；默认值永远不硬编码在绑定 DTO 里。
+- 字符串枚举（`mode`、`read-preference`、`ttl-policy`、`big-key-policy`）大小写不敏感，非法值在启动时以 `EasyRedisConfigurationException` fail fast，不产生"静默生效"的配置。
+- Duration 由 Spring Binder 原生解析（如 `2s`、`500ms`）；配置值必须经过 Spring 属性绑定，core 不解析原始字符串。
+- 脱敏纪律：`password`、`sentinel-password`、`tls.keystore-password`、`tls.truststore-password` 永不进日志、指标标签或异常消息；失败分析与脱敏摘要不回显凭据。
+- 顶层属性与 `easy.redis.instances.<name>.*` 接受**同一套实例属性**（下表"作用域"标注除外）。
+
+## 1. 顶层属性（Boot 层）
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `easy.redis.enabled` | Boolean | `true` | 总开关。`false` 时整个 easy-redis 自动装配（含健康指示器）退出；命名实例不受独立开关控制。仅 Boot 层消费，core 转换忽略。 |
+| `easy.redis.legacy-warn` | Boolean | `true` | 当类路径同时存在 `spring-boot-starter-data-redis`（`RedisOperations`）时启动告警，提示只用一套客户端。`false` 静默。仅 Boot 层消费。 |
+| `easy.redis.instances` | `Map<String, RedisSpec>` | 空 | 命名实例。实例名必须匹配 `[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。**命名实例不继承顶层任何值**——每个实例完全由自己的键定义。 |
+| `easy.redis.primary-instance` | String | 无（回退 `default`） | 未限定符注入时使用的实例名；必须指向 `default` 实例或某个已配置的命名实例，否则启动失败。 |
+
+## 2. 实例属性（顶层与 `instances.<name>` 共用）
+
+下表"属性"列相对实例根书写：顶层即 `easy.redis.<属性>`，命名实例即 `easy.redis.instances.<name>.<属性>`。
+
+### 2.1 拓扑与连接
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `mode` | String | `standalone` | `standalone` / `master-replica` / `sentinel` / `cluster`（大小写不敏感）。 |
+| `database` | Integer | `0` | 逻辑库索引。非 cluster 模式 `0..15`；cluster 模式**必须为 0**，否则启动失败。 |
+| `nodes` | `List<String>` | 空 | 数据节点地址 `host:port`，IPv6 用 `[host]:port`。sentinel 模式下必须为空（数据节点由 sentinel 发现）。 |
+| `username` | String | 无 | ACL 用户名；**必须配套 `password`**，否则启动失败。 |
+| `password` | String | 无 | 数据节点 ACL 密码。脱敏：永不进日志。 |
+| `sentinel-password` | String | 无 | Sentinel 节点自身密码（仅 sentinel 模式），与业务数据面凭据相互独立。脱敏：永不进日志。 |
+| `read-preference` | String | `master` | `master` / `replica` / `prefer-replica`（大小写不敏感）。standalone 模式拒绝非 `master` 值（启动失败）。组件内部维护连接不服从读偏好（见 design.md 治理模型）。 |
+| `connect-timeout` | Duration | `2s` | 建立连接超时；必须为正。 |
+| `command-timeout` | Duration | `3s` | 单命令超时；必须为正。 |
+| `critical` | Boolean | `true` | 是否参与 readiness 门控。`true` 时该实例探活 `DOWN`/`UNKNOWN` 使 `easyRedis` 健康指示器报 `DOWN`（readiness 组 → 503）；`DEGRADED` 或非关键实例失败只降级（仍 200）。辅助实例可设 `false`。 |
+| `key-prefix` | String | 空 | 全局 key 前缀，由 KeyCodec 统一编码；调用方与组件不可绕过。 |
+| `channel-prefix` | String | 空 | 全局 Pub/Sub channel 前缀；与 `key-prefix` 独立。 |
+
+### 2.2 数据安全策略
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `ttl-policy` | String | `off` | 无 TTL 写入的处置：`off` / `warn`（记日志放行）/ `reject`（拒绝）。对已带 TTL 的 key 保持原 TTL（`PRESERVE`）。 |
+| `big-key-policy` | String | `warn` | Big-key 防护反应模式：`off` / `warn` / `reject`。默认 warn：记录告警不阻断。 |
+
+### 2.3 TLS（`tls.*`）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `tls.enabled` | Boolean | `false` | 是否使用 TLS 连接。 |
+| `tls.verify-peer` | Boolean | `true` | 是否校验对端主机名。仅在受控测试环境可关闭。 |
+| `tls.keystore-path` | String | 无 | **保留字段**，core 转换不消费。双向 TLS 客户端证书通过连接工厂 customizer SPI 提供，不走配置文件（私钥不落配置）。 |
+| `tls.keystore-password` | String | 无 | 保留字段，脱敏。 |
+| `tls.truststore-path` | String | 无 | 保留字段，core 转换不消费；自定义信任材料走 customizer SPI。 |
+| `tls.truststore-password` | String | 无 | 保留字段，脱敏。 |
+
+### 2.4 连接池（`pool.*`）
+
+阻塞/独占命令的**专用连接池**（`BlockingCommandPool`），与普通异步命令的共享连接相互独立。
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `pool.max-active` | Integer | `32` | 池上限（含借出与空闲）；必须 `>= 1`。 |
+| `pool.max-idle` | Integer | `16` | 最大空闲连接；`0 ≤ max-idle ≤ max-active`。 |
+| `pool.min-idle` | Integer | `4` | 最小空闲连接；`0 ≤ min-idle ≤ max-idle`。 |
+| `pool.max-wait` | Duration | `1s` | 池耗尽时等待借出的最长时间；必须为正。超时即失败，不无限等待。 |
+
+### 2.5 背压容量（`capacity.*`）
+
+准入控制（admission control）有界容量。背压模型与等待语义见 design.md §2.4。
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `capacity.max-in-flight` | Integer | `1024` | 同时在途命令许可上限；必须为正。 |
+| `capacity.max-waiting-callers` | Integer | `1024` | 等待许可的调用方上限；必须为正。超限立即拒绝。 |
+| `capacity.max-queued-bytes` | Long | `67108864`（64 MiB） | 排队命令预留字节上限；必须为正。 |
+| `capacity.max-blocking-connections` | Integer | `4` | 阻塞命令专用连接并发上限；必须为正。 |
+| `capacity.max-pipeline-commands` | Integer | `1000` | 单批 pipeline 命令数上限；必须为正。 |
+| `capacity.max-pipeline-bytes` | Long | `8388608`（8 MiB） | 单批 pipeline 估算字节上限；必须为正。 |
+| `capacity.max-pipeline-connections` | Integer | `8` | pipeline 独占连接并发上限；必须为正。 |
+| `capacity.pipeline-deadline` | Duration | `10s` | 单批 pipeline 提交总时限；必须为正。 |
+| `capacity.max-pub-sub-messages-per-listener` | Integer | `1024` | 单个监听器的消息积压上限；必须为正。超限触发监听器背压信号，不静默丢消息。 |
+| `capacity.max-pub-sub-queued-bytes` | Long | `8388608`（8 MiB） | 全部订阅的排队字节上限；必须为正。 |
+| `capacity.pub-sub-threads` | Integer | `4` | 消息分发线程数；必须为正。 |
+
+### 2.6 Cluster（`cluster.*`，仅 `mode=cluster` 有效）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `cluster.max-redirects` | Integer | `5` | MOVED/ASK 重定向跟随上限；必须为正。 |
+| `cluster.topology-refresh` | Duration | `30s` | 周期拓扑刷新间隔；必须为正。 |
+| `cluster.adaptive-refresh-enabled` | Boolean | `true` | 是否开启自适应拓扑刷新（MOVED/ASK/重连触发）。 |
+| `cluster.cross-slot-policy` | String | `strict` | 跨 slot 多键命令处置：`strict`（fail fast，抛 `CrossSlotException`）/ `auto`（仅允许全部目标 slot 由同一 master 服务时并行拆分）。 |
+
+### 2.7 Sentinel（`sentinel.*`，仅 `mode=sentinel` 必填）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `sentinel.master` | String | 无 | Sentinel 监控的 master 名；sentinel 模式**必填**，缺失启动失败。 |
+| `sentinel.nodes` | `List<String>` | 无 | Sentinel 节点地址列表；sentinel 模式**必填**。 |
+
+### 2.8 脚本（`scripting.*`）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `scripting.allow-arbitrary-eval` | Boolean | `false` | 是否允许任意 `eval`。默认关闭，只允许注册脚本经 SHA 执行，防止脚本注入。 |
+
+### 2.9 指标（`metrics.*`）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `metrics.enabled` | Boolean | `true` | 是否注册命令耗时/背压/慢命令等指标。 |
+| `metrics.percentile-histogram` | Boolean | `true` | 是否为命令耗时 Timer 发布百分位直方图（供服务端计算 P99）。 |
+
+### 2.10 慢日志（`slow-log.*`）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `slow-log.enabled` | Boolean | `true` | 是否启用慢命令日志。 |
+| `slow-log.threshold` | Duration | `50ms` | 慢命令判定阈值；必须为正。 |
+| `slow-log.sample-rate` | Double | `1.0` | 采样率，开区间 `(0, 1]`。 |
+| `slow-log.queue-capacity` | Integer | `1024` | 慢日志事件队列上限（有界）；必须为正。溢出丢弃最老事件并计数，不阻塞命令路径。 |
+| `slow-log.min-interval-per-command` | Duration | `10s` | 同一命令标签的最小记录间隔（防日志风暴）；必须为正。 |
+
+### 2.11 健康检查（`health-check.*`）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `health-check.probe-timeout` | Duration | `500ms` | 单次探活超时；必须为正。 |
+| `health-check.cache-ttl` | Duration | `2s` | 探活结果缓存 TTL；必须为正。TTL 内复用结果，避免高频健康端点打爆 Redis。 |
+
+### 2.12 停机（`shutdown.*`）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `shutdown.drain-timeout` | Duration | `30s` | 优雅停机时等待已准入工作完成的最长时间；`0` 表示不等待，负值非法。超时未完成的工作被强制完成并释放资源。 |
+
+## 3. Readiness 接线（`management.*`，Spring Boot 原生属性）
+
+easy-redis **不会**把自己注册进任何 health group；是否参与 readiness 由部署方决定：
+
+```yaml
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,easyRedis
+```
+
+- `easyRedis` 健康指示器仅在关键实例（`critical=true`）探活为 `DOWN` 或 `UNKNOWN` 时报 `DOWN`（readiness → 503）；`DEGRADED` 或非关键实例失败保持 200。
+- easy-redis 永不加入 liveness 组。
+- 探活失败语义与状态机见 [design.md §14 健康与优雅停机](design.md)，告警处置见 [observability/runbook.md](observability/runbook.md)。
+
+## 4. 多实例示例
+
+```yaml
+easy:
+  redis:
+    mode: standalone                 # default 实例（未配置 instances 时唯一的实例）
+    nodes: 127.0.0.1:6379
+    instances:
+      session:
+        mode: standalone
+        nodes: 127.0.0.1:6380
+        critical: true
+      analytics:
+        mode: cluster
+        database: 0
+        nodes: 10.0.0.1:7001,10.0.0.2:7001
+        critical: false              # 辅助实例故障不拖垮 readiness
+        cluster:
+          max-redirects: 3
+    primary-instance: session        # 未限定符注入路由到 session
+```
+
+实例名规则：`[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。命名实例不继承顶层值——`session` 不会拿到顶层的 `nodes`。
+
+## 5. 序列化器选择
+
+序列化器**不是配置属性**，由类路径决定：`EasyRedisClientFactoryBean` 通过 `InstanceSpiResolver` 解析 `EasyRedisSerializer` bean，不存在时启动 fail fast 并提示添加序列化模块：
+
+- `easy-redis-serializer-jackson`（Jackson）
+- `easy-redis-serializer-fastjson2`（fastjson2）
+- `easy-redis-serializer-kryo`（Kryo）
+
+三选一（或声明自定义 `EasyRedisSerializer` bean）。key 永远按 UTF-8 字符串编码，不随序列化器变化；前缀由 `key-prefix`/`channel-prefix` 统一编码（`KeyCodec`）。

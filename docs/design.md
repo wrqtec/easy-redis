@@ -224,7 +224,8 @@ easy:
     timeout: 3s                 # 命令超时
     connect-timeout: 2s
     key-prefix: ""              # 全局 key 前缀，默认空
-    serializer: jackson         # value 序列化器
+    # 注：序列为示意草模型；v0.1 实现中序列化器经 bean/SPI 绑定（CodecBinding 条件装配），
+    # 不存在 easy.redis.serializer 属性键。权威属性全集见 docs/config.md。
     pool:
       max-active: 32
       max-idle: 16
@@ -422,11 +423,11 @@ List<User> list = redis.string().get("users", new TypeRef<List<User>>(){});
 ### 8.5 Pub/Sub 注解监听
 
 ```java
-@RedisListener(topic = "order:paid")
+@RedisListener(channels = "order:paid")
 public void onOrderPaid(OrderEvent event) { ... }
 ```
 
-实现：装配层注册 `RedisListenerAnnotationBeanPostProcessor`（仿 Spring 的 `@JmsListener` 基础设施），扫描注解方法，通过**每实例专用 Pub/Sub 连接**注册订阅，收到消息后按方法参数类型反序列化并投递业务线程池。断线自动重订阅，但重订阅完成前消息可丢失；同一 channel 默认按订阅分区分派以保持顺序，多线程并行模式需显式开启。普通监听队列满默认拒绝入队并记录/采样告警，**Pub/Sub 无法把该消息退回 Redis，拒绝即本次消息丢失**；锁唤醒使用定时复查兜底，缓存失效队列溢出时清空对应本地 namespace，三者不能共用一套盲目丢弃策略；反序列化和监听异常隔离，不杀死订阅线程。
+实现：装配层注册 `RedisListenerAnnotationBeanPostProcessor`（仿 Spring 的 `@JmsListener` 基础设施，Boot 2 / Boot 3 两条装配线逐字对称），扫描注解方法并做 fail-fast 签名校验（void 返回、1~2 个参数、第二参固定为 `PubSubMessage`、channels 非空无重复，非法签名报可行动错误）；CGLIB 代理按目标类扫描，JDK 动态代理仅能发现接口方法，代理限制在 Javadoc 明示。注解属性：`channels`（必填，逻辑 channel 名，经实例 `channel-prefix` 编码）、`instance`（空=Primary，显式 `"default"`=真实 default 实例，未知实例启动即 `ER-CFG-009`）。通过**每实例专用 Pub/Sub 连接**注册订阅（仅在存在 `@RedisListener` 时才物化对应 client，无监听不建多余连接），收到消息后按方法参数类型反序列化：`String`（UTF-8）/`byte[]` 直通，其余类型（含泛型）走实例序列化器，与 codec 装配一致。每实例一个监听容器（`SmartLifecycle`，phase 介于 Web 优雅停机与 client 生命周期之间），停机先于 client 关闭：先关闭全部订阅停止接收新消息，再按实例 `drain-timeout` 有界等待在途回调完成。同一 channel 只建一个订阅并串行分派保序，多个监听同 channel 时按注册顺序多路复用到该订阅；v0.1 不提供并行模式。断线自动重订阅，但重订阅完成前消息可丢失。普通监听队列满默认拒绝入队并记录/采样告警，**Pub/Sub 无法把该消息退回 Redis，拒绝即本次消息丢失**；锁唤醒使用定时复查兜底，缓存失效队列溢出时清空对应本地 namespace，三者不能共用一套盲目丢弃策略；反序列化和监听异常隔离——单个 listener 抛异常不影响同 channel 其他 listener 与后续消息，不杀死订阅线程。错误处理经 `RedisListenerErrorHandler` SPI 分层解析（实例限定 > 全局 > 内置默认记 ERROR；错误回调不外泄 payload，日志只含实例/channel/方法元数据）。
 **缺点/边界：** Redis Pub/Sub 是**至多一次**投递（订阅者不在线即丢失），注解上不支持"可靠投递"的假象，Javadoc 中明示；需要可靠消息请用 Stream 或 MQ。
 
 ### 8.6 Pipeline、Lua、SCAN 与事务的准确边界
@@ -584,13 +585,13 @@ public User getUser(Long id) { ... }
 
 | 能力 | 实现知识点 | 开销与权衡 |
 |---|---|---|
-| 健康检查 | 每实例独立状态 `UNKNOWN/UP/DEGRADED/DOWN` 与 `critical`；`easyRedis` 是自定义 critical-aware 复合 HealthContributor，内部聚合并暴露每实例 details。critical DOWN/UNKNOWN 使 readiness DOWN/503；critical DEGRADED 或任意 non-critical 故障只使总体 DEGRADED/200；全 critical UP 且无降级才 UP。启动尚未 PING 的 critical 按 DOWN。Cluster 检查必要 master/slot/拓扑，采集短超时、短缓存、单飞限并发 | 自定义 StatusAggregator 和 DEGRADED HTTP 映射显式实现，不能使用 Boot 默认“任一 DOWN 全 DOWN”聚合；readiness 与 liveness 分离，details 不泄露敏感信息 |
+| 健康检查 | 每实例独立状态 `UNKNOWN/UP/DEGRADED/DOWN` 与 `critical`（`easy.redis.critical` / `easy.redis.instances.<name>.critical` 配置，默认 `true`——Redis 宕机默认拉低 readiness，显式 `critical=false` 才豁免该实例）；`easyRedis` 是自定义 critical-aware 复合 HealthContributor，内部聚合并暴露每实例 details。critical DOWN/UNKNOWN 使 readiness DOWN/503；critical DEGRADED 或任意 non-critical 故障只使总体 DEGRADED/200；全 critical UP 且无降级才 UP。启动尚未 PING 的 critical 按 DOWN。Cluster 检查必要 master/slot/拓扑，采集短超时、短缓存、单飞限并发 | 自定义 StatusAggregator 和 DEGRADED HTTP 映射显式实现，不能使用 Boot 默认“任一 DOWN 全 DOWN”聚合；readiness 与 liveness 分离，details 不泄露敏感信息 |
 | 指标 | Micrometer 命令 Timer、in-flight/waiting/拒绝/结果未知、连接池、重连、慢命令 Counter；命令名/结果/实例均为有界 tag，key/异常消息绝不作为 tag。发布版本化 **meter catalog**（名称、tag、bucket、含义、兼容策略）；P99 来自显式直方图 | 客户端延迟≠Redis 服务端延迟；高分辨率 bucket 有成本，需基准测试 |
 | 慢命令日志 | > 阈值输出实例/命令/耗时/key 静态模式或带密钥 HMAC，不输出完整 key/value；普通哈希不是匿名化，低熵 key 可被枚举 | 有界异步日志、采样和限频，避免故障时日志风暴 |
 | 告警与处置 | 首个公开版本交付核心 Prometheus rules/runbook：不可用、slot、失败率、延迟、容量、池耗尽、重连、结果 UNKNOWN、审计失败；锁 LOST/续期失败、幂等 UNKNOWN、BF 构建失败等组件专属规则随对应组件版本交付 | 每条告警有阈值依据、影响、排查步骤与止血动作；不能只交付 Dashboard |
 | 服务端观测 | 推荐 `redis_exporter` 等外部采集服务端指标，避免每个应用 Pod 重复 INFO/CLUSTER/SENTINEL；客户端指标与本框架互补 | exporter 自身权限、可用性和采集成本独立管理，不纳入业务连接池 |
 
-**Actuator 暴露：** 示例显式配置 `management.endpoint.health.group.readiness.include=readinessState,easyRedis` 及对应 probes；生产可将 management server 放在独立端口/管理网络，但独立端口不等于鉴权，仍由 Spring Security 限制。健康输出不包含密码、完整 URI、用户名和节点敏感地址。
+**Actuator 暴露：** 示例显式配置 `management.endpoint.health.group.readiness.include=readinessState,easyRedis` 及对应 probes；Boot2/Boot3 的 `easyRedis` HealthIndicator 只在 actuator 位于 classpath 时装配（无 actuator 不报错），仅服务 readiness、永不自动加入 liveness，也不会替用户改 health group 配置。生产可将 management server 放在独立端口/管理网络，但独立端口不等于鉴权，仍由 Spring Security 限制。健康输出不包含密码、完整 URI、用户名和节点敏感地址。
 
 ---
 
@@ -627,7 +628,7 @@ public User getUser(Long id) { ... }
 | **恢复目标与故障矩阵** | 对 Standalone（进程/磁盘）、Sentinel（主故障、quorum 丢失）、Cluster（主/多主故障、多数派丢失、slot 未覆盖）、Master-Replica（主故障、复制 lag）定义探测、恢复动作、预期 RTO/RPO 边界和 runbook；只交付实测区间，不编造固定恢复秒数 | 异步复制可能丢数据；Sentinel/Cluster 需要法定多数；Master-Replica 不自动选主。边界外行为是 DEGRADED/DOWN，而非假装可服务 |
 | **Pub/Sub 回调线程隔离** | 订阅消息从 Netty IO 线程**投递到独立业务线程池**（有界队列 + 拒绝策略可观测），业务慢处理不阻塞 IO | Lettuce 默认在 IO 线程回调，用户回调里写慢逻辑会拖垮全部连接——封装层必须兜底 |
 
-**Admission/WorkScope 生命周期：** token 是进程内准入与引用计数句柄，不是分布式安全凭据。普通公开 API 在无 ambient scope 时自动创建短生命周期 root scope，有 scope 则加入当前工作；Web 拦截器、组件 AOP、监听容器和程序化 `EasyRedisWorkScope` 可建立覆盖整个请求/业务的 root。异步任务通过 `WorkToken token = scope.capture()` 显式增加引用并在 `finally close`，禁止 InheritableThreadLocal 隐式传播。LockHandle、看门狗、事务 afterCommit/afterCompletion、Pipeline/SCAN、阻塞调用和已入队监听任务都持有 capture 后的 token，内部 Redis 命令在 `CommandContext` 中携带它，因此脱离原线程后仍可识别为已接纳工作。`stopAccepting` 只关闭新 root，已持 token 工作可继续；drain 等引用归零，超时统一失效 token，后续内部命令失败并把相关锁标 LOST。Spring 适配由 `EasyRedisShutdownCoordinator` 与 Web graceful shutdown 明确排序：先停止 Web/调度器/监听入口，再 stopAccepting/drain；SmartLifecycle 只是无 Web 或兜底壳。框架无法自动停止用户任意 scheduler，部署 runbook 必须注册这些入口的停止器。
+**Admission/WorkScope 生命周期：** token 是进程内准入与引用计数句柄，不是分布式安全凭据。普通公开 API 在无 ambient scope 时自动创建短生命周期 root scope，有 scope 则加入当前工作；Web 拦截器、组件 AOP、监听容器和程序化 `EasyRedisWorkScope` 可建立覆盖整个请求/业务的 root。异步任务通过 `WorkToken token = scope.capture()` 显式增加引用并在 `finally close`，禁止 InheritableThreadLocal 隐式传播。LockHandle、看门狗、事务 afterCommit/afterCompletion、Pipeline/SCAN、阻塞调用和已入队监听任务都持有 capture 后的 token，内部 Redis 命令在 `CommandContext` 中携带它，因此脱离原线程后仍可识别为已接纳工作。`stopAccepting` 只关闭新 root，已持 token 工作可继续；drain 等引用归零，超时统一失效 token，后续内部命令失败并把相关锁标 LOST。Spring 适配由 `EasyRedisShutdownCoordinator` 与 Web graceful shutdown 明确排序：先停止 Web/调度器/监听入口，再 stopAccepting/drain；SmartLifecycle 只是无 Web 或兜底壳。Boot2/Boot3 的客户端 `SmartLifecycle` phase 取 `WebServerGracefulShutdownLifecycle.SMART_LIFECYCLE_PHASE - 1024`（Boot 2.7 该值为 `Integer.MAX_VALUE`，Boot 3.x 为 `Integer.MAX_VALUE - 1024`；Spring 按 phase 降序停机），保证 Web 优雅停机处理完在途请求后才关闭 Redis 客户端；关闭经 `EasyRedisShutdownCoordinator`（STOP_ACCEPTING→DRAIN→RELEASE），有界超时（drain 预算 + 余量），超时不阻塞容器关闭且 FactoryBean destroy 与 lifecycle stop 幂等。框架无法自动停止用户任意 scheduler，部署 runbook 必须注册这些入口的停止器。
 
 ### 14.2 安全
 

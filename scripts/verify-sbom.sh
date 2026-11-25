@@ -100,8 +100,12 @@ requireCondition(bom.bomFormat === 'CycloneDX', 'bomFormat must be CycloneDX.');
 requireCondition(bom.specVersion === '1.6', 'specVersion must be 1.6.');
 requireCondition(Number.isInteger(bom.version) && bom.version > 0,
   'the document version must be a positive integer.');
-requireCondition(/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bom.serialNumber || ''),
-  'serialNumber must be a UUID URN.');
+// serialNumber is optional: the build omits it (includeBomSerialNumber=false) so the
+// SBOM stays reproducible; when present it must be a valid UUID URN.
+if (bom.serialNumber !== undefined) {
+  requireCondition(/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(bom.serialNumber || ''),
+    'serialNumber must be a UUID URN when present.');
+}
 requireCondition(bom.metadata && typeof bom.metadata === 'object',
   'metadata must be an object.');
 requireCondition(bom.metadata.component && typeof bom.metadata.component === 'object',

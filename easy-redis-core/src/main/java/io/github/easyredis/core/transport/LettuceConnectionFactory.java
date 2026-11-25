@@ -1,0 +1,306 @@
+/*
+ * Copyright 2026 easy-redis contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.easyredis.core.transport;
+
+import java.util.List;
+
+import io.lettuce.core.AbstractRedisClient;
+import io.lettuce.core.ClientOptions;
+import io.lettuce.core.ReadFrom;
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
+import io.lettuce.core.api.StatefulConnection;
+import io.lettuce.core.cluster.ClusterClientOptions;
+import io.lettuce.core.cluster.ClusterTopologyRefreshOptions;
+import io.lettuce.core.cluster.RedisClusterClient;
+import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
+import io.lettuce.core.codec.ByteArrayCodec;
+import io.lettuce.core.masterreplica.MasterReplica;
+import io.lettuce.core.masterreplica.StatefulRedisMasterReplicaConnection;
+import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
+
+import io.github.easyredis.core.config.EasyRedisInstanceConfig;
+import io.github.easyredis.core.config.ReadPreference;
+import io.github.easyredis.core.config.RedisMode;
+
+/**
+ * Lettuce-backed {@link EasyRedisConnectionFactory} covering all four topology modes. One
+ * multiplexed master connection and one read-preference connection per factory;
+ * {@code REJECT_COMMANDS} disconnected behavior so commands fail fast during outages
+ * instead of queueing unboundedly. Cluster redirects and topology refresh follow
+ * {@link io.github.easyredis.core.config.ClusterSettings}.
+ *
+ * @author Easy Redis contributors
+ */
+public final class LettuceConnectionFactory implements EasyRedisConnectionFactory {
+
+	private final EasyRedisInstanceConfig config;
+
+	private final EasyRedisClientResources clientResources;
+
+	private final AbstractRedisClient client;
+
+	private final List<RedisURI> dataUris;
+
+	private final RedisURI sentinelUri;
+
+	private StatefulConnection<byte[], byte[]> masterConnection;
+
+	private StatefulConnection<byte[], byte[]> readConnection;
+
+	private StatefulRedisPubSubConnection<byte[], byte[]> pubSubConnection;
+
+	private BlockingCommandPool blockingCommandPool;
+
+	private BlockingCommandPool pipelinePool;
+
+	private boolean closed;
+
+	/**
+	 * Create a factory. Never connects to Redis.
+	 * @param config the validated instance configuration
+	 * @param clientResources the shared or dedicated resources holder; this factory
+	 * acquires one reference and releases it on {@link #close()}
+	 */
+	public LettuceConnectionFactory(EasyRedisInstanceConfig config, EasyRedisClientResources clientResources) {
+		this.config = config;
+		this.clientResources = clientResources;
+		this.dataUris = (config.getMode() != RedisMode.SENTINEL) ? RedisUris.dataUris(config) : null;
+		this.sentinelUri = (config.getMode() == RedisMode.SENTINEL) ? RedisUris.sentinelUri(config) : null;
+		this.client = createClient();
+	}
+
+	private AbstractRedisClient createClient() {
+		io.lettuce.core.resource.ClientResources resources = this.clientResources.acquire();
+		try {
+			ClientOptions base = baseOptions(this.config);
+			switch (this.config.getMode()) {
+				case CLUSTER:
+					RedisClusterClient clusterClient = RedisClusterClient.create(resources, this.dataUris);
+					ClusterTopologyRefreshOptions.Builder topology = ClusterTopologyRefreshOptions.builder()
+						.enablePeriodicRefresh(this.config.getCluster().getTopologyRefreshPeriod());
+					if (this.config.getCluster().isAdaptiveRefreshEnabled()) {
+						topology.enableAdaptiveRefreshTrigger(
+								ClusterTopologyRefreshOptions.RefreshTrigger.MOVED_REDIRECT,
+								ClusterTopologyRefreshOptions.RefreshTrigger.ASK_REDIRECT,
+								ClusterTopologyRefreshOptions.RefreshTrigger.PERSISTENT_RECONNECTS);
+					}
+					clusterClient.setOptions(ClusterClientOptions.builder(base)
+						.topologyRefreshOptions(topology.build())
+						.maxRedirects(this.config.getCluster().getMaxRedirects())
+						.build());
+					clusterClient.setDefaultTimeout(this.config.getCommandTimeout());
+					return clusterClient;
+				case SENTINEL: {
+					RedisClient redisClient = RedisClient.create(resources, this.sentinelUri);
+					redisClient.setOptions(base);
+					redisClient.setDefaultTimeout(this.config.getCommandTimeout());
+					return redisClient;
+				}
+				default: {
+					// STANDALONE and MASTER_REPLICA share a plain client; master-replica
+					// connections are established via MasterReplica with role discovery.
+					// The
+					// client is bound to the first data node so that pub/sub connections
+					// have
+					// a RedisURI to derive their target from.
+					RedisClient redisClient = RedisClient.create(resources, this.dataUris.get(0));
+					redisClient.setOptions(base);
+					redisClient.setDefaultTimeout(this.config.getCommandTimeout());
+					return redisClient;
+				}
+			}
+		}
+		catch (RuntimeException | Error ex) {
+			this.clientResources.release();
+			throw ex;
+		}
+	}
+
+	/**
+	 * Build the base {@link ClientOptions}: fast-fail disconnected behavior plus an
+	 * independent connect timeout (command timeouts live on the client default timeout
+	 * and per-{@link RedisURI} timeout). Visible for testing.
+	 * @param config the instance configuration
+	 * @return base client options
+	 */
+	static ClientOptions baseOptions(EasyRedisInstanceConfig config) {
+		return ClientOptions.builder()
+			.socketOptions(io.lettuce.core.SocketOptions.builder().connectTimeout(config.getConnectTimeout()).build())
+			.disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
+			.build();
+	}
+
+	/**
+	 * Expose the underlying client for wiring assertions in tests.
+	 * @return the Lettuce client
+	 */
+	AbstractRedisClient getClient() {
+		return this.client;
+	}
+
+	@Override
+	public String getInstanceName() {
+		return this.config.getName();
+	}
+
+	@Override
+	public RedisMode getMode() {
+		return this.config.getMode();
+	}
+
+	@Override
+	public synchronized StatefulConnection<byte[], byte[]> getConnection() {
+		checkOpen();
+		if (this.masterConnection == null) {
+			this.masterConnection = connect(ReadFrom.MASTER);
+		}
+		return this.masterConnection;
+	}
+
+	@Override
+	public synchronized StatefulConnection<byte[], byte[]> getReadConnection() {
+		checkOpen();
+		if (this.config.getMode() == RedisMode.STANDALONE) {
+			// standalone has no replicas; configuration already pins MASTER
+			return getConnection();
+		}
+		if (this.readConnection == null) {
+			this.readConnection = connect(toReadFrom(this.config.getReadPreference()));
+		}
+		return this.readConnection;
+	}
+
+	@Override
+	public synchronized StatefulRedisPubSubConnection<byte[], byte[]> getPubSubConnection() {
+		checkOpen();
+		if (this.pubSubConnection == null) {
+			this.pubSubConnection = (this.config.getMode() == RedisMode.CLUSTER)
+					? ((RedisClusterClient) this.client).connectPubSub(ByteArrayCodec.INSTANCE)
+					: ((RedisClient) this.client).connectPubSub(ByteArrayCodec.INSTANCE);
+		}
+		return this.pubSubConnection;
+	}
+
+	@Override
+	public synchronized BlockingCommandPool getBlockingCommandPool() {
+		checkOpen();
+		if (this.blockingCommandPool == null) {
+			this.blockingCommandPool = new BlockingCommandPool(() -> connect(ReadFrom.MASTER),
+					this.config.getCapacity().getMaxBlockingConnections(), this.config.getName());
+		}
+		return this.blockingCommandPool;
+	}
+
+	@Override
+	public synchronized BlockingCommandPool getPipelinePool() {
+		checkOpen();
+		if (this.pipelinePool == null) {
+			this.pipelinePool = new BlockingCommandPool(() -> connect(ReadFrom.MASTER),
+					this.config.getCapacity().getMaxPipelineConnections(), this.config.getName());
+		}
+		return this.pipelinePool;
+	}
+
+	private StatefulConnection<byte[], byte[]> connect(ReadFrom readFrom) {
+		switch (this.config.getMode()) {
+			case CLUSTER: {
+				StatefulRedisClusterConnection<byte[], byte[]> connection = ((RedisClusterClient) this.client)
+					.connect(ByteArrayCodec.INSTANCE);
+				connection.setReadFrom(readFrom);
+				return connection;
+			}
+			case SENTINEL: {
+				StatefulRedisMasterReplicaConnection<byte[], byte[]> connection = MasterReplica
+					.connect((RedisClient) this.client, ByteArrayCodec.INSTANCE, this.sentinelUri);
+				connection.setReadFrom(readFrom);
+				return connection;
+			}
+			case MASTER_REPLICA: {
+				StatefulRedisMasterReplicaConnection<byte[], byte[]> connection = MasterReplica
+					.connect((RedisClient) this.client, ByteArrayCodec.INSTANCE, this.dataUris);
+				connection.setReadFrom(readFrom);
+				return connection;
+			}
+			default:
+				return ((RedisClient) this.client).connect(ByteArrayCodec.INSTANCE, this.dataUris.get(0));
+		}
+	}
+
+	private static ReadFrom toReadFrom(ReadPreference preference) {
+		switch (preference) {
+			case REPLICA:
+				return ReadFrom.REPLICA;
+			case PREFER_REPLICA:
+				return ReadFrom.REPLICA_PREFERRED;
+			default:
+				return ReadFrom.MASTER;
+		}
+	}
+
+	@Override
+	public void validate() {
+		StatefulConnection<byte[], byte[]> connection = getConnection();
+		if (connection instanceof StatefulRedisClusterConnection) {
+			((StatefulRedisClusterConnection<byte[], byte[]>) connection).sync().ping();
+		}
+		else {
+			((io.lettuce.core.api.StatefulRedisConnection<byte[], byte[]>) connection).sync().ping();
+		}
+	}
+
+	private void checkOpen() {
+		if (this.closed) {
+			throw new IllegalStateException(
+					"Connection factory for instance '" + this.config.getName() + "' is closed");
+		}
+	}
+
+	@Override
+	public synchronized void close() {
+		if (this.closed) {
+			return;
+		}
+		this.closed = true;
+		closeQuietly(this.masterConnection);
+		closeQuietly(this.readConnection);
+		closeQuietly(this.pubSubConnection);
+		if (this.blockingCommandPool != null) {
+			this.blockingCommandPool.close();
+		}
+		if (this.pipelinePool != null) {
+			this.pipelinePool.close();
+		}
+		try {
+			this.client.shutdown();
+		}
+		finally {
+			this.clientResources.release();
+		}
+	}
+
+	private static void closeQuietly(StatefulConnection<byte[], byte[]> connection) {
+		if (connection != null) {
+			try {
+				connection.close();
+			}
+			catch (RuntimeException ex) {
+				// closing must never fail the caller; the socket is dead anyway
+			}
+		}
+	}
+
+}

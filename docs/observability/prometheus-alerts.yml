@@ -1,0 +1,98 @@
+# Copyright 2026 easy-redis contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Prometheus alerting rules for easy-redis.
+#
+# 真值来源：easy-redis-core EasyRedisMeters（CATALOG_VERSION=1）。
+# 指标名与标签白名单（instance / command / outcome）是稳定契约，
+# 由 Java 契约测试逐条校验 expr：禁止改名、禁止引入白名单之外的标签。
+# Micrometer 导出约定：Timer -> *_seconds_bucket/_count/_sum，Counter -> *_total。
+
+groups:
+  - name: easyredis.commands
+    rules:
+      # 失败占比 > 5% 持续 10m：warning，先排查再升级。
+      - alert: EasyRedisCommandFailureRateHigh
+        expr: |
+          sum by (instance, command) (rate(easyredis_command_duration_seconds_count{outcome="failure"}[5m]))
+            /
+          sum by (instance, command) (rate(easyredis_command_duration_seconds_count[5m]))
+            > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "easy-redis command failure rate above 5% on {{ $labels.instance }}/{{ $labels.command }}"
+          runbook_url: "docs/observability/runbook.md#easyrediscommandfailureratehigh"
+
+      # 失败占比 > 20% 持续 10m：critical，服务级故障，立即介入。
+      - alert: EasyRedisCommandFailureRateCritical
+        expr: |
+          sum by (instance, command) (rate(easyredis_command_duration_seconds_count{outcome="failure"}[5m]))
+            /
+          sum by (instance, command) (rate(easyredis_command_duration_seconds_count[5m]))
+            > 0.2
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "easy-redis command failure rate above 20% on {{ $labels.instance }}/{{ $labels.command }}"
+          runbook_url: "docs/observability/runbook.md#easyrediscommandfailureratecritical"
+
+      # 单命令 p99 > 0.5s 持续 10m：warning，尾延迟劣化。
+      - alert: EasyRedisCommandLatencyP99High
+        expr: |
+          histogram_quantile(0.99,
+            sum by (instance, command, le) (rate(easyredis_command_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "easy-redis command p99 latency above 0.5s on {{ $labels.instance }}/{{ $labels.command }}"
+          runbook_url: "docs/observability/runbook.md#easyrediscommandlatencyp99high"
+
+      # 慢命令速率 > 0.1 次/s 持续 10m：warning，可能存在大 key / O(n) 命令。
+      - alert: EasyRedisSlowCommandRateHigh
+        expr: |
+          sum by (instance, command) (rate(easyredis_command_slow_total[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "easy-redis slow command rate above 0.1 ops/s on {{ $labels.instance }}/{{ $labels.command }}"
+          runbook_url: "docs/observability/runbook.md#easyredisslowcommandratehigh"
+
+      # 结果 UNKNOWN 计数 10m 内出现增量：critical，成败未知必须人工介入，不等待 for。
+      - alert: EasyRedisCommandResultUnknown
+        expr: |
+          sum by (instance, command) (increase(easyredis_command_result_unknown_total[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "easy-redis commands with unknown result on {{ $labels.instance }}/{{ $labels.command }}"
+          runbook_url: "docs/observability/runbook.md#easyrediscommandresultunknown"
+
+  - name: easyredis.backpressure
+    rules:
+      # 等待许可的调用方 > 0 且持续 10m：warning，在途容量饱和。
+      - alert: EasyRedisBackpressureSaturated
+        expr: |
+          max_over_time(easyredis_backpressure_waiting[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "easy-redis backpressure saturated (callers waiting for permits) on {{ $labels.instance }}"
+          runbook_url: "docs/observability/runbook.md#easyredisbackpressuresaturated"

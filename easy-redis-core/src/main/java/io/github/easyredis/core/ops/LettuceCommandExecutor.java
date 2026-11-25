@@ -1,0 +1,342 @@
+/*
+ * Copyright 2026 easy-redis contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.easyredis.core.ops;
+
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+import io.lettuce.core.api.StatefulConnection;
+
+import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.exception.ConnectionAcquisitionException;
+import io.github.easyredis.core.exception.ResultUnknownException;
+import io.github.easyredis.core.metrics.CommandOutcome;
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.observability.SlowCommandLogger;
+import io.github.easyredis.core.retry.RetryExecutor;
+import io.github.easyredis.core.retry.RetryMatrix.CommandCategory;
+import io.github.easyredis.core.retry.RetrySettings;
+import io.github.easyredis.core.scope.CommandContext;
+import io.github.easyredis.core.scope.EasyRedisWorkScope;
+import io.github.easyredis.core.scope.WorkScopeManager;
+import io.github.easyredis.core.scope.WorkScopes;
+import io.github.easyredis.core.scope.WorkToken;
+import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
+
+/**
+ * Internal execution engine behind every operations group. It applies, in order:
+ * work-scope admission ({@link WorkScopes}), backpressure admission
+ * ({@link BackpressureGuard}), the retry matrix ({@link RetryExecutor}) and finally
+ * connection acquisition. Key material never reaches exception messages; the
+ * {@code operation} label is a short constant such as {@code "string.get"}.
+ *
+ * <p>
+ * Async operations never auto-retry: a dispatched asynchronous command cannot be
+ * distinguished from an executed one after the fact, so failures surface in the returned
+ * future and the caller decides. The permit and scope admission are held until the future
+ * completes — a caller-side timeout must never release server-side work early.
+ *
+ * @author Easy Redis contributors
+ */
+final class LettuceCommandExecutor {
+
+	private final EasyRedisConnectionFactory factory;
+
+	private final BackpressureGuard backpressure;
+
+	private final WorkScopeManager scopeManager;
+
+	private final RetryExecutor retryExecutor;
+
+	private final RetrySettings retrySettings;
+
+	private final Duration commandTimeout;
+
+	private final EasyRedisMetrics metrics;
+
+	private final SlowCommandLogger slowLog;
+
+	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
+			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout) {
+		this(factory, backpressure, scopeManager, retrySettings, commandTimeout, EasyRedisMetrics.noop(), null);
+	}
+
+	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
+			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout,
+			EasyRedisMetrics metrics, SlowCommandLogger slowLog) {
+		this.factory = factory;
+		this.backpressure = backpressure;
+		this.scopeManager = scopeManager;
+		this.retryExecutor = new RetryExecutor(factory.getInstanceName());
+		this.retrySettings = retrySettings;
+		this.commandTimeout = commandTimeout;
+		this.metrics = (metrics != null) ? metrics : EasyRedisMetrics.noop();
+		this.slowLog = slowLog;
+	}
+
+	/**
+	 * Run a synchronous command through admission, backpressure and the retry matrix.
+	 * @param operation short constant label (no key material)
+	 * @param category retry-matrix category
+	 * @param readOnly whether the read connection may serve this command
+	 * @param estimatedBytes estimated request size for the queued-bytes budget
+	 * @param command the actual command against the connection
+	 * @param <T> result type
+	 * @return the command result
+	 */
+	<T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
+			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		return execute(operation, category, readOnly, estimatedBytes, null, command);
+	}
+
+	/**
+	 * Run a synchronous command, attaching an opaque detail (e.g. a masked key
+	 * fingerprint) to the slow-command event. The detail never reaches metric tags.
+	 * @param operation short constant label (no key material)
+	 * @param category retry-matrix category
+	 * @param readOnly whether the read connection may serve this command
+	 * @param estimatedBytes estimated request size for the queued-bytes budget
+	 * @param detail opaque slow-log detail, {@code null} for none
+	 * @param command the actual command against the connection
+	 * @param <T> result type
+	 * @return the command result
+	 */
+	<T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes, String detail,
+			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		Supplier<T> admitted = () -> {
+			try (BackpressureGuard.Permit permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes)) {
+				long startNanos = System.nanoTime();
+				try {
+					T result = this.retryExecutor.execute(operation, category, this.retrySettings,
+							() -> command.apply(acquire(readOnly, operation)));
+					record(operation, CommandOutcome.SUCCESS, startNanos, detail);
+					return result;
+				}
+				catch (ResultUnknownException ex) {
+					record(operation, CommandOutcome.UNKNOWN, startNanos, detail);
+					throw ex;
+				}
+				catch (RuntimeException ex) {
+					record(operation, CommandOutcome.FAILURE, startNanos, detail);
+					throw ex;
+				}
+			}
+		};
+		return WorkScopes.execute(this.scopeManager, admitted);
+	}
+
+	/**
+	 * Run an asynchronous command. Admission (scope + permit) is synchronous and bounded;
+	 * the dispatch itself never blocks the caller. The permit is released when the
+	 * returned future completes, never earlier.
+	 * @param operation short constant label (no key material)
+	 * @param readOnly whether the read connection may serve this command
+	 * @param estimatedBytes estimated request size for the queued-bytes budget
+	 * @param command the async command against the connection
+	 * @param <T> result type
+	 * @return a future completing with the command result
+	 */
+	<T> CompletableFuture<T> executeAsync(String operation, boolean readOnly, long estimatedBytes,
+			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
+		return executeAsync(operation, readOnly, estimatedBytes, null, command);
+	}
+
+	/**
+	 * Run an asynchronous command, attaching an opaque detail (e.g. a masked key
+	 * fingerprint) to the slow-command event. The detail never reaches metric tags.
+	 * @param operation short constant label (no key material)
+	 * @param readOnly whether the read connection may serve this command
+	 * @param estimatedBytes estimated request size for the queued-bytes budget
+	 * @param detail opaque slow-log detail, {@code null} for none
+	 * @param command the async command against the connection
+	 * @param <T> result type
+	 * @return a future completing with the command result
+	 */
+	<T> CompletableFuture<T> executeAsync(String operation, boolean readOnly, long estimatedBytes, String detail,
+			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
+		CompletableFuture<T> result = new CompletableFuture<>();
+		Admission admission;
+		BackpressureGuard.Permit permit;
+		try {
+			admission = admit();
+			permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes);
+		}
+		catch (RuntimeException ex) {
+			result.completeExceptionally(ex);
+			return result;
+		}
+		try {
+			CompletionStage<T> stage = command.apply(acquire(readOnly, operation));
+			BackpressureGuard.Permit heldPermit = permit;
+			long startNanos = System.nanoTime();
+			stage.whenComplete((value, failure) -> {
+				heldPermit.close();
+				admission.release();
+				if (failure != null) {
+					record(operation, asyncOutcome(failure), startNanos, detail);
+					result.completeExceptionally(failure);
+				}
+				else {
+					record(operation, CommandOutcome.SUCCESS, startNanos, detail);
+					result.complete(value);
+				}
+			});
+		}
+		catch (RuntimeException ex) {
+			permit.close();
+			admission.release();
+			result.completeExceptionally(ex);
+		}
+		return result;
+	}
+
+	/**
+	 * Run a server-side blocking command on the dedicated blocking pool. The pool's own
+	 * bound replaces the backpressure permit; blocking commands never auto-retry and
+	 * never touch the multiplexed connection.
+	 * @param operation short constant label (no key material)
+	 * @param maxWait how long the command may block server-side plus pool wait
+	 * @param command the blocking command against a pooled connection
+	 * @param <T> result type
+	 * @return the command result
+	 */
+	<T> T executeBlocking(String operation, Duration maxWait, Function<StatefulConnection<byte[], byte[]>, T> command) {
+		return executeBlocking(operation, maxWait, null, command);
+	}
+
+	/**
+	 * Run a server-side blocking command, attaching an opaque detail (e.g. a masked key
+	 * fingerprint) to the slow-command event. The detail never reaches metric tags.
+	 * @param operation short constant label (no key material)
+	 * @param maxWait how long the command may block server-side plus pool wait
+	 * @param detail opaque slow-log detail, {@code null} for none
+	 * @param command the blocking command against a pooled connection
+	 * @param <T> result type
+	 * @return the command result
+	 */
+	<T> T executeBlocking(String operation, Duration maxWait, String detail,
+			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		Supplier<T> admitted = () -> {
+			long startNanos = System.nanoTime();
+			try {
+				T result = this.factory.getBlockingCommandPool().execute(maxWait, command);
+				record(operation, CommandOutcome.SUCCESS, startNanos, detail);
+				return result;
+			}
+			catch (RuntimeException ex) {
+				record(operation, CommandOutcome.FAILURE, startNanos, detail);
+				throw ex;
+			}
+		};
+		return WorkScopes.execute(this.scopeManager, admitted);
+	}
+
+	/**
+	 * Record one batch-level execution (a pipeline flush or a transaction {@code EXEC})
+	 * through the same metrics timer, outcome counters and slow-command logger used for
+	 * single commands. Keeps the batch paths visible without changing the per-command
+	 * contract.
+	 * @param operation short constant label, e.g. {@code "pipeline"} or
+	 * {@code "transaction"}
+	 * @param outcome the batch-level outcome
+	 * @param startNanos {@link System#nanoTime()} taken when the flush started
+	 */
+	void recordBatch(String operation, CommandOutcome outcome, long startNanos) {
+		recordBatch(operation, outcome, startNanos, null);
+	}
+
+	/**
+	 * Record one batch-level execution with an opaque slow-log detail attached.
+	 * @param operation short constant label, e.g. {@code "pipeline"} or
+	 * {@code "transaction"}
+	 * @param outcome the batch-level outcome
+	 * @param startNanos {@link System#nanoTime()} taken when the flush started
+	 * @param detail opaque slow-log detail, {@code null} for none
+	 */
+	void recordBatch(String operation, CommandOutcome outcome, long startNanos, String detail) {
+		record(operation, outcome, startNanos, detail);
+	}
+
+	private void record(String operation, CommandOutcome outcome, long startNanos, String detail) {
+		Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
+		try {
+			this.metrics.recordCommand(operation, outcome, elapsed);
+		}
+		catch (RuntimeException ex) {
+			// A metrics implementation must never break command execution.
+		}
+		if (this.slowLog != null && this.slowLog.maybeLog(operation, elapsed, detail)) {
+			this.metrics.recordSlowCommand(operation);
+		}
+	}
+
+	private static CommandOutcome asyncOutcome(Throwable failure) {
+		Throwable current = failure;
+		while (current instanceof CompletionException && current.getCause() != null) {
+			current = current.getCause();
+		}
+		return (current instanceof ResultUnknownException) ? CommandOutcome.UNKNOWN : CommandOutcome.FAILURE;
+	}
+
+	private StatefulConnection<byte[], byte[]> acquire(boolean readOnly, String operation) {
+		try {
+			return readOnly ? this.factory.getReadConnection() : this.factory.getConnection();
+		}
+		catch (RuntimeException ex) {
+			throw new ConnectionAcquisitionException(this.factory.getInstanceName(),
+					operation + " could not acquire a connection and was not executed", ex);
+		}
+	}
+
+	private Admission admit() {
+		if (CommandContext.current() != null) {
+			// The caller already holds a work token; join without owning one.
+			return Admission.NONE;
+		}
+		EasyRedisWorkScope scope = this.scopeManager.openScope();
+		WorkToken token;
+		try {
+			token = scope.capture();
+		}
+		catch (RuntimeException ex) {
+			scope.close();
+			throw ex;
+		}
+		return new Admission() {
+
+			@Override
+			public void release() {
+				token.close();
+				scope.close();
+			}
+
+		};
+	}
+
+	private interface Admission {
+
+		Admission NONE = () -> {
+		};
+
+		void release();
+
+	}
+
+}
