@@ -37,6 +37,13 @@ public class IdempotencyUnknownException extends EasyRedisIdempotencyException {
 		this(request, message, null);
 	}
 
+	public IdempotencyUnknownException(IdempotencyRecord record, String message) {
+		super(IdempotencyErrorCode.COMMIT_UNKNOWN, message);
+		this.key = record.getKey();
+		this.ownerToken = record.getOwnerToken();
+		this.generation = record.getGeneration();
+	}
+
 	/**
 	 * @return logical idempotency key, never the result payload
 	 */

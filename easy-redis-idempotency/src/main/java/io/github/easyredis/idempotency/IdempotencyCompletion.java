@@ -89,7 +89,7 @@ public final class IdempotencyCompletion {
 		return Optional.ofNullable(this.resultTtl);
 	}
 
-	boolean hasResult() {
+	public boolean hasResult() {
 		return this.result != null;
 	}
 

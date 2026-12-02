@@ -35,7 +35,7 @@ public final class IdempotencyRecord {
 
 	private final Instant updatedAt;
 
-	IdempotencyRecord(String key, IdempotencyState state, String ownerToken, long generation,
+	public IdempotencyRecord(String key, IdempotencyState state, String ownerToken, long generation,
 			IdempotencyFingerprint fingerprint, Instant processingUntil, Instant updatedAt) {
 		this.key = key;
 		this.state = state;

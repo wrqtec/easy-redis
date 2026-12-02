@@ -191,7 +191,11 @@ abstract class IdempotencyStoreContract {
 		assertThat(this.store.complete(completion).getState()).isEqualTo(IdempotencyState.SUCCESS_WITH_RESULT);
 		assertThat(this.store.find(key).orElseThrow(AssertionError::new).getState())
 			.isEqualTo(IdempotencyState.SUCCESS_WITH_RESULT);
+		IdempotencyResult stored = this.store.findResult(key).orElseThrow(AssertionError::new);
+		assertThat(stored.getSerializerId()).isEqualTo("text");
+		assertThat(stored.getPayload()).isEqualTo("result".getBytes(StandardCharsets.UTF_8));
 		Thread.sleep(180);
+		assertThat(this.store.findResult(key)).isEmpty();
 		assertThat(this.store.find(key).orElseThrow(AssertionError::new).getState())
 			.isEqualTo(IdempotencyState.SUCCESS_WITHOUT_RESULT);
 		assertThat(this.store.complete(completion).getState()).isEqualTo(IdempotencyState.SUCCESS_WITHOUT_RESULT);
@@ -233,6 +237,20 @@ abstract class IdempotencyStoreContract {
 		assertThat(this.client.hash().get(key + ":easyredis:idem:result", "payload", String.class)).isNull();
 		assertThatThrownBy(() -> this.store.complete(IdempotencyCompletion.withoutResult(first)))
 			.isInstanceOf(IdempotencyCompletionException.class);
+	}
+
+	@Test
+	void rollbackReleaseDeletesOnlyMatchingProcessingRecord() {
+		String key = "{idem:release}.order";
+		IdempotencyRequest request = request(key, Duration.ofSeconds(2), Duration.ofSeconds(5));
+		this.store.acquire(request);
+		IdempotencyRequest other = IdempotencyRequest.newRequest(key, fingerprint(key, "other"), Duration.ofSeconds(2),
+				Duration.ofSeconds(5));
+		assertThat(this.store.release(other)).isFalse();
+		assertThat(this.store.find(key)).isPresent();
+		assertThat(this.store.release(request)).isTrue();
+		assertThat(this.store.find(key)).isEmpty();
+		assertThat(this.store.findResult(key)).isEmpty();
 	}
 
 	@Test

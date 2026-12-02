@@ -34,7 +34,16 @@ public enum IdempotencyErrorCode {
 	COMPLETION_CONFLICT("ER-IDEM-005"),
 
 	/** The business transaction committed but the success transition is not confirmed. */
-	COMMIT_UNKNOWN("ER-IDEM-006");
+	COMMIT_UNKNOWN("ER-IDEM-006"),
+
+	/** A matching request is still being processed. */
+	PROCESSING("ER-IDEM-007"),
+
+	/** The operation completed but no result can be replayed. */
+	ALREADY_COMPLETED("ER-IDEM-008"),
+
+	/** A stored result or serializer does not match the replay contract. */
+	RESULT_INVALID("ER-IDEM-009");
 
 	private final String code;
 

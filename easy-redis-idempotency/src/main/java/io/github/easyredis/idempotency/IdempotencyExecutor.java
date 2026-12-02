@@ -43,17 +43,33 @@ public final class IdempotencyExecutor {
 	 */
 	public <T> IdempotencyExecution<T> execute(IdempotencyRequest request,
 			IdempotencyTransactionOperations transactions, IdempotencyBusinessOperation<T> business) throws Exception {
+		return execute(request, transactions, business,
+				(ignoredRequest, ignoredResult) -> IdempotencyCompletion.withoutResult(request));
+	}
+
+	/**
+	 * Execute with a result-aware completion factory. Serialization and storage both run
+	 * inside afterCommit and failures are reported as
+	 * {@link IdempotencyUnknownException}.
+	 */
+	public <T> IdempotencyExecution<T> execute(IdempotencyRequest request,
+			IdempotencyTransactionOperations transactions, IdempotencyBusinessOperation<T> business,
+			IdempotencyCompletionFactory<T> completionFactory) throws Exception {
 		Objects.requireNonNull(request, "request must not be null");
 		Objects.requireNonNull(transactions, "transactions must not be null");
 		Objects.requireNonNull(business, "business must not be null");
+		Objects.requireNonNull(completionFactory, "completionFactory must not be null");
 		IdempotencyClaim claim = this.store.acquire(request);
 		if (!claim.isAcquired()) {
 			return IdempotencyExecution.notExecuted(claim.getRecord());
 		}
 		AtomicReference<IdempotencyRecord> completed = new AtomicReference<>();
+		AtomicReference<Object> businessResult = new AtomicReference<>();
 		T result = transactions.execute(context -> {
-			context.afterCommit(() -> completeAfterCommit(request, completed));
-			return business.execute();
+			context.afterCommit(() -> completeAfterCommit(request, businessResult.get(), completed, completionFactory));
+			T value = business.execute();
+			businessResult.set(value);
+			return value;
 		});
 		IdempotencyRecord record = completed.get();
 		if (record == null) {
@@ -63,9 +79,12 @@ public final class IdempotencyExecutor {
 		return IdempotencyExecution.executed(result, record);
 	}
 
-	private void completeAfterCommit(IdempotencyRequest request, AtomicReference<IdempotencyRecord> completed) {
+	private <T> void completeAfterCommit(IdempotencyRequest request, Object businessResult,
+			AtomicReference<IdempotencyRecord> completed, IdempotencyCompletionFactory<T> completionFactory) {
 		try {
-			completed.set(this.store.complete(IdempotencyCompletion.withoutResult(request)));
+			@SuppressWarnings("unchecked")
+			T result = (T) businessResult;
+			completed.set(this.store.complete(completionFactory.create(request, result)));
 		}
 		catch (RuntimeException ex) {
 			throw new IdempotencyUnknownException(request,

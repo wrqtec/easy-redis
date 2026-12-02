@@ -26,6 +26,10 @@ final class IdempotencyScripts {
 
 	static final String COMPLETE_SCRIPT = "easyredis.idempotency.complete";
 
+	static final String RESULT_SCRIPT = "easyredis.idempotency.result";
+
+	static final String RELEASE_SCRIPT = "easyredis.idempotency.release";
+
 	private static final String MAX_EXACT = "9007199254740991";
 
 	private static final String HELPERS = "local MAX_EXACT = " + MAX_EXACT + "\n" + "local function millis()\n"
@@ -84,6 +88,86 @@ final class IdempotencyScripts {
 			+ "redis.call('HSET', KEYS[1], 'state', target, 'processingUntil', 0, 'updated', now)\n"
 			+ "redis.call('PEXPIRE', KEYS[1], redis.call('HGET', KEYS[1], 'retention'))\n" + "v[4] = 0\n"
 			+ "v[5] = now\n" + "return reply(withResult == '1' and 2 or 3, target, v)");
+
+	static final LuaScript RESULT = LuaScript.of(RESULT_SCRIPT, HELPERS + "local now = millis()\n"
+			+ "if redis.call('EXISTS', KEYS[1]) == 0 then return '0 - -' end\n"
+			+ "local current = redis.call('HGET', KEYS[1], 'state')\n" + "if current == 'PROCESSING' then\n"
+			+ "  local deadline = redis.call('HGET', KEYS[1], 'processingUntil')\n"
+			+ "  if tonumber(deadline) <= now then\n"
+			+ "    redis.call('HSET', KEYS[1], 'state', 'EXPIRED_UNKNOWN', 'updated', now)\n"
+			+ "    redis.call('PEXPIRE', KEYS[1], redis.call('HGET', KEYS[1], 'retention'))\n" + "    return '4 - -'\n"
+			+ "  end\n" + "  return '1 - -'\n" + "end\n" + "if current == 'EXPIRED_UNKNOWN' then return '4 - -' end\n"
+			+ "if current == 'SUCCESS_WITHOUT_RESULT' then return '2 - -' end\n"
+			+ "if current == 'SUCCESS_WITH_RESULT' and redis.call('EXISTS', KEYS[2]) == 0 then\n"
+			+ "  redis.call('HSET', KEYS[1], 'state', 'SUCCESS_WITHOUT_RESULT', 'updated', now)\n"
+			+ "  return '2 - -'\n" + "end\n" + "if current == 'SUCCESS_WITH_RESULT' then\n"
+			+ "  local result = redis.call('HMGET', KEYS[2], 'serializer', 'payload')\n"
+			+ "  if not result[1] or not result[2] then return redis.error_reply('corrupt idempotency result') end\n"
+			+ "  return '3 ' .. result[1] .. ' ' .. result[2]\n" + "end\n"
+			+ "return redis.error_reply('unsupported idempotency state')");
+
+	static final LuaScript RELEASE = LuaScript
+		.of(RELEASE_SCRIPT, "local owner, generation, fingerprint = ARGV[1], ARGV[2], ARGV[3]\n"
+				+ "if redis.call('EXISTS', KEYS[1]) == 0 then return '0' end\n"
+				+ "local current = redis.call('HGET', KEYS[1], 'state')\n"
+				+ "local ownerMatches = redis.call('HGET', KEYS[1], 'owner') == owner\n"
+				+ "local generationMatches = redis.call('HGET', KEYS[1], 'generation') == generation\n"
+				+ "local fingerprintMatches = redis.call('HGET', KEYS[1], 'fingerprint') == fingerprint\n"
+				+ "if current ~= 'PROCESSING' or not ownerMatches or not generationMatches or not fingerprintMatches then"
+				+ " return '0' end\n" + "redis.call('DEL', KEYS[2], KEYS[1])\n" + "return '1'");
+
+	/** Strict result-script reply; payload remains Base64 until the store decodes it. */
+	static final class ResultReply {
+
+		private final int code;
+
+		private final String serializerId;
+
+		private final String payload;
+
+		private ResultReply(int code, String serializerId, String payload) {
+			this.code = code;
+			this.serializerId = serializerId;
+			this.payload = payload;
+		}
+
+		static ResultReply parse(String raw) {
+			if (raw == null) {
+				throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
+						"idempotency result script returned null");
+			}
+			String[] parts = raw.split(" ", -1);
+			if (parts.length != 3) {
+				throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
+						"idempotency result script returned malformed reply");
+			}
+			try {
+				int code = Integer.parseInt(parts[0]);
+				if (code < 0 || code > 4 || (code == 3 && ("-".equals(parts[1]) || "-".equals(parts[2])))) {
+					throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
+							"idempotency result script returned unsupported reply");
+				}
+				return new ResultReply(code, parts[1], parts[2]);
+			}
+			catch (NumberFormatException ex) {
+				throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
+						"idempotency result script returned malformed status", ex);
+			}
+		}
+
+		int code() {
+			return this.code;
+		}
+
+		String serializerId() {
+			return this.serializerId;
+		}
+
+		String payload() {
+			return this.payload;
+		}
+
+	}
 
 	private IdempotencyScripts() {
 	}

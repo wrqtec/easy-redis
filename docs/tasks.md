@@ -367,7 +367,7 @@
   支持 SUCCESS_WITH_RESULT、SUCCESS_WITHOUT_RESULT、PROCESSING、EXPIRED_UNKNOWN；SUCCESS 只在事务 afterCommit 写入。  
   **验收**：回滚、外围事务、方法返回但提交失败、结果未知和保留期清理均有测试。
 
-- [ ] **ER-302 实现可选结果缓存与 @Idempotent**  
+- [x] **ER-302 实现可选结果缓存与 @Idempotent**  
   结果缓存可关闭，明确容量、大小、TTL 和序列化限制；默认失败保留占位，RELEASE 仅用于无副作用业务。  
   **验收**：PROCESSING 超时默认返回需对账，不自动重跑；主从切换丢状态仍要求业务唯一约束。
 

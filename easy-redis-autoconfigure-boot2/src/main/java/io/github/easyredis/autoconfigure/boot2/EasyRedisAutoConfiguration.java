@@ -264,6 +264,38 @@ public class EasyRedisAutoConfiguration {
 	}
 
 	/**
+	 * Assembles @Idempotent inside rate-limit/lock and outside the user transaction
+	 * advisor. HMAC secrets and payload canonicalization are explicit SPI beans.
+	 */
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnClass(name = { "io.github.easyredis.idempotency.IdempotencyStore",
+			"org.springframework.aop.framework.autoproxy.AbstractAutoProxyCreator",
+			"org.springframework.transaction.PlatformTransactionManager" })
+	@ConditionalOnProperty(name = "easy.redis.idempotency.enabled", havingValue = "true", matchIfMissing = true)
+	@EnableConfigurationProperties(EasyRedisIdempotencyProperties.class)
+	static class EasyRedisIdempotencyAspectConfiguration {
+
+		@Bean
+		static IdempotentAutoProxyRegistrar idempotentAutoProxyRegistrar() {
+			return new IdempotentAutoProxyRegistrar();
+		}
+
+		@Bean
+		IdempotentInterceptor idempotentInterceptor(EasyRedisRegistryConfig registryConfig,
+				EasyRedisIdempotencyProperties properties) {
+			return new IdempotentInterceptor(registryConfig, properties);
+		}
+
+		@Bean
+		@Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+		IdempotentAdvisor idempotentAdvisor(IdempotentInterceptor interceptor,
+				EasyRedisIdempotencyProperties properties) {
+			return new IdempotentAdvisor(interceptor, properties.getAspectOrder());
+		}
+
+	}
+
+	/**
 	 * Opt-in Resilience4j command decoration. No bean is created when Resilience4j is
 	 * absent, and a user-supplied {@link RedisCommandExecutor} takes precedence.
 	 */

@@ -22,7 +22,7 @@ public final class IdempotencyClaim {
 
 	private final IdempotencyRecord record;
 
-	IdempotencyClaim(boolean acquired, IdempotencyRecord record) {
+	public IdempotencyClaim(boolean acquired, IdempotencyRecord record) {
 		this.acquired = acquired;
 		this.record = record;
 	}

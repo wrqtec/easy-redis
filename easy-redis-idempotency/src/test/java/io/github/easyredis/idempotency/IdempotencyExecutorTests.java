@@ -17,6 +17,7 @@ package io.github.easyredis.idempotency;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -100,6 +101,36 @@ class IdempotencyExecutorTests {
 		assertThat(store.completions.get()).isZero();
 	}
 
+	@Test
+	void resultCompletionIsCreatedAfterBusinessReturns() throws Exception {
+		FakeStore store = new FakeStore(true);
+		IdempotencyRequest request = request();
+		IdempotencyExecution<String> execution = new IdempotencyExecutor(store).execute(request,
+				IdempotencyTransactions.direct(), () -> "value", (ignoredRequest, result) -> IdempotencyCompletion
+					.withResult(request, result.getBytes(StandardCharsets.UTF_8), "string", Duration.ofSeconds(1)));
+		assertThat(execution.getRecord().getState()).isEqualTo(IdempotencyState.SUCCESS_WITH_RESULT);
+		assertThat(store.lastCompletion.hasResult()).isTrue();
+		assertThat(store.lastCompletion.resultBytes()).isEqualTo("value".getBytes(StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void serializationFailureAfterCommitIsUnknown() {
+		FakeStore store = new FakeStore(true);
+		RuntimeException serialization = new IllegalStateException("cannot serialize");
+		AtomicInteger calls = new AtomicInteger();
+		assertThatThrownBy(
+				() -> new IdempotencyExecutor(store).execute(request(), IdempotencyTransactions.direct(), () -> {
+					calls.incrementAndGet();
+					return "value";
+				}, (request, result) -> {
+					throw serialization;
+				}))
+			.isInstanceOfSatisfying(IdempotencyUnknownException.class,
+					ex -> assertThat(ex.getCause()).isSameAs(serialization));
+		assertThat(calls.get()).isEqualTo(1);
+		assertThat(store.completions.get()).isZero();
+	}
+
 	static IdempotencyRequest request() {
 		return IdempotencyRequest.newRequest("order:1", FINGERPRINT, Duration.ofSeconds(1), Duration.ofSeconds(2));
 	}
@@ -111,6 +142,8 @@ class IdempotencyExecutorTests {
 		private final AtomicInteger completions = new AtomicInteger();
 
 		private RuntimeException completionFailure;
+
+		private IdempotencyCompletion lastCompletion;
 
 		private FakeStore(boolean acquired) {
 			this.acquired = acquired;
@@ -124,10 +157,22 @@ class IdempotencyExecutorTests {
 		@Override
 		public IdempotencyRecord complete(IdempotencyCompletion completion) {
 			this.completions.incrementAndGet();
+			this.lastCompletion = completion;
 			if (this.completionFailure != null) {
 				throw this.completionFailure;
 			}
-			return record(completion.getRequest(), IdempotencyState.SUCCESS_WITHOUT_RESULT);
+			return record(completion.getRequest(), completion.hasResult() ? IdempotencyState.SUCCESS_WITH_RESULT
+					: IdempotencyState.SUCCESS_WITHOUT_RESULT);
+		}
+
+		@Override
+		public Optional<IdempotencyResult> findResult(String key) {
+			return Optional.empty();
+		}
+
+		@Override
+		public boolean release(IdempotencyRequest request) {
+			return false;
 		}
 
 		@Override

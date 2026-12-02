@@ -33,12 +33,26 @@ public final class SpringIdempotencyTransactionOperations implements Idempotency
 
 	private final TransactionOperations transactions;
 
+	private final Runnable rollbackAction;
+
 	public SpringIdempotencyTransactionOperations(TransactionOperations transactions) {
+		this(transactions, () -> {
+		});
+	}
+
+	public SpringIdempotencyTransactionOperations(TransactionOperations transactions, Runnable rollbackAction) {
 		this.transactions = Objects.requireNonNull(transactions, "transactions must not be null");
+		this.rollbackAction = Objects.requireNonNull(rollbackAction, "rollbackAction must not be null");
 	}
 
 	public SpringIdempotencyTransactionOperations(PlatformTransactionManager transactionManager) {
-		this(new TransactionTemplate(transactionManager));
+		this(transactionManager, () -> {
+		});
+	}
+
+	public SpringIdempotencyTransactionOperations(PlatformTransactionManager transactionManager,
+			Runnable rollbackAction) {
+		this(new TransactionTemplate(transactionManager), rollbackAction);
 	}
 
 	@Override
@@ -52,6 +66,13 @@ public final class SpringIdempotencyTransactionOperations implements Idempotency
 					public void afterCommit() {
 						for (Runnable runnable : afterCommit) {
 							runnable.run();
+						}
+					}
+
+					@Override
+					public void afterCompletion(int status) {
+						if (status == TransactionSynchronization.STATUS_ROLLED_BACK) {
+							SpringIdempotencyTransactionOperations.this.rollbackAction.run();
 						}
 					}
 				});

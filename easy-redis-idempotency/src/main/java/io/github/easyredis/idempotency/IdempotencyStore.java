@@ -43,6 +43,19 @@ public interface IdempotencyStore extends AutoCloseable {
 	Optional<IdempotencyRecord> find(String key);
 
 	/**
+	 * Atomically read the current result, lazily degrading an expired result to
+	 * SUCCESS_WITHOUT_RESULT. Empty means there is no replayable payload.
+	 */
+	Optional<IdempotencyResult> findResult(String key);
+
+	/**
+	 * Delete a matching PROCESSING record and its result after a rollback. Terminal or
+	 * mismatched records are never deleted.
+	 * @return true only when this request's processing record was deleted
+	 */
+	boolean release(IdempotencyRequest request);
+
+	/**
 	 * @return the Easy Redis instance name
 	 */
 	String getInstanceName();

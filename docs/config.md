@@ -158,6 +158,32 @@
 |---|---|---|---|
 | `shutdown.drain-timeout` | Duration | `30s` | 优雅停机时等待已准入工作完成的最长时间；`0` 表示不等待，负值非法。超时未完成的工作被强制完成并释放资源。 |
 
+### 2.13 幂等注解（`easy.redis.idempotency.*`，M3）
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `easy.redis.idempotency.enabled` | Boolean | `true` | 是否装配 `@Idempotent` 切面；需要 `easy-redis-idempotency`、Spring AOP 与 Spring TX。 |
+| `easy.redis.idempotency.instance` | String | 空 | 注解未指定 `instance` 时使用的实例；空表示主实例。 |
+| `easy.redis.idempotency.aspect-order` | Integer | `-200` | 幂等切面顺序，位于限流/锁之后、缓存与默认事务之前。 |
+
+```java
+@Idempotent(key = "'order:' + #id", operation = "submitOrder",
+        tenant = "#tenant", subject = "#subject",
+        processingTimeout = "30s", recordRetention = "24h",
+        cacheResult = true, resultTtl = "5m", maxResultBytes = 1048576,
+        serializer = "order-json")
+public Order submit(String id, String tenant, String subject, OrderRequest request) {
+    return doSubmit(id, request);
+}
+```
+
+- `key`、`tenant`、`subject` 是显式 SpEL；支持 `method`、`target`、`args`、`pN`/`aN` 和参数名。常量字符串必须写成 SpEL 字符串字面量，例如 `"'fixed-key'"`。
+- 密钥由业务提供 `IdempotencySecretProvider` Bean；不提供或使用到幂等切面时启动失败。框架不内置、不配置、不打印 HMAC 密钥，也不隐式读取认证上下文。
+- `IdempotencyPayloadCanonicalizer` 默认产生空 payload；多字段或结构化参数必须提供规范化实现。HMAC 覆盖 operation、key、tenant、subject 和 canonical payload。
+- `cacheResult=false` 默认不写结果。成功后重复调用抛 `AlreadyCompletedException`；处理中抛 `IdempotencyProcessingException`；UNKNOWN 抛 `IdempotencyUnknownException`。结果过期或 serializer 不匹配只按无结果失败，绝不重新执行业务。
+- `maxResultBytes` 默认 1 MiB，只限制可选结果载荷；序列化后超限会在提交后暴露 UNKNOWN，不会静默改成“无结果成功”。记录总容量由 recordRetention、Redis 内存与 noeviction 运维约束，不维护第二个本地结果缓存。
+- `failurePolicy=RETAIN` 默认在回滚后保留 PROCESSING 至 EXPIRED_UNKNOWN；`RELEASE` 仅用于业务确认无副作用的场景。提交后序列化/Redis 完成失败始终暴露 UNKNOWN 对账。
+
 ## 3. Readiness 接线（`management.*`，Spring Boot 原生属性）
 
 easy-redis **不会**把自己注册进任何 health group；是否参与 readiness 由部署方决定：

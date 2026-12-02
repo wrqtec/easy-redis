@@ -17,6 +17,7 @@ package io.github.easyredis.idempotency;
 
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -42,6 +43,8 @@ final class RedisIdempotencyStore implements IdempotencyStore {
 		this.scope = client.openScope();
 		client.script().register(IdempotencyScripts.ACQUIRE);
 		client.script().register(IdempotencyScripts.COMPLETE);
+		client.script().register(IdempotencyScripts.RESULT);
+		client.script().register(IdempotencyScripts.RELEASE);
 	}
 
 	@Override
@@ -112,11 +115,53 @@ final class RedisIdempotencyStore implements IdempotencyStore {
 		return Optional.of(reply.record(key));
 	}
 
-	private IdempotencyScripts.Reply execute(String script, List<String> keys, List<Object> args) {
+	@Override
+	public Optional<IdempotencyResult> findResult(String key) {
+		if (key == null || key.trim().isEmpty()) {
+			throw new IdempotencyUsageException("key must not be blank");
+		}
+		requireOpen();
+		String raw = executeRaw(IdempotencyScripts.RESULT_SCRIPT, keys(key), Collections.emptyList());
+		IdempotencyScripts.ResultReply reply = IdempotencyScripts.ResultReply.parse(raw);
+		if (reply.code() != 3) {
+			return Optional.empty();
+		}
 		try {
-			String raw = this.scope.capture()
-				.call(() -> this.client.script().execute(script, keys, args, String.class));
-			return IdempotencyScripts.Reply.parse(raw);
+			return Optional
+				.of(new IdempotencyResult(reply.serializerId(), Base64.getDecoder().decode(reply.payload())));
+		}
+		catch (IllegalArgumentException ex) {
+			throw new EasyRedisIdempotencyException(IdempotencyErrorCode.RESULT_INVALID,
+					"stored idempotency result is not valid Base64", ex);
+		}
+	}
+
+	@Override
+	public boolean release(IdempotencyRequest request) {
+		if (request == null) {
+			throw new IdempotencyUsageException("request must not be null");
+		}
+		requireOpen();
+		List<Object> args = Arrays.<Object>asList(request.getOwnerToken(), request.getGeneration(),
+				request.getFingerprint().getValue());
+		String raw = executeRaw(IdempotencyScripts.RELEASE_SCRIPT, keys(request.getKey()), args);
+		if ("1".equals(raw)) {
+			return true;
+		}
+		if ("0".equals(raw)) {
+			return false;
+		}
+		throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
+				"idempotency release script returned unsupported reply");
+	}
+
+	private IdempotencyScripts.Reply execute(String script, List<String> keys, List<Object> args) {
+		return IdempotencyScripts.Reply.parse(executeRaw(script, keys, args));
+	}
+
+	private String executeRaw(String script, List<String> keys, List<Object> args) {
+		try {
+			return this.scope.capture().call(() -> this.client.script().execute(script, keys, args, String.class));
 		}
 		catch (RuntimeException ex) {
 			throw ex;

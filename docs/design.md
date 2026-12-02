@@ -575,6 +575,7 @@ public OrderResponse submit(OrderRequest request) { ... }
 - 独立 `easy-redis-idempotency` 模块承载程序化存储 API；事务同步和注解 AOP 分别由 ER-301/302 接入。请求指纹使用带密钥 HMAC-SHA-256，对操作、幂等 key、租户、主体和调用方已规范化的 payload 做长度前缀编码，避免分隔符歧义；模块不记录密钥或原始 payload。
 - 主记录 Hash 与同 slot 的结果 Hash 分开设置 TTL：主记录保存状态、owner token、generation、指纹和 Redis TIME 计算的 processingUntil，recordRetention 只控制主记录；resultTtl 只控制可选结果。结果先过期时，后续原子检查将 SUCCESS_WITH_RESULT 迁移为 SUCCESS_WITHOUT_RESULT，而不是重新执行业务。新占位会清理可能残留的旧结果，防止前一代结果串用。
 - ER-301 在幂等模块内保持框架中立：`IdempotencyExecutor` 先获取占位，再通过 `IdempotencyTransactionOperations` 执行业务，并向回调上下文注册一次 afterCommit。Boot2/Boot3 分别提供 Spring `TransactionOperations` 适配；业务回滚不写成功，保留原租约直至 UNKNOWN。afterCommit 的存储失败向调用方抛 `IdempotencyUnknownException`，明确业务可能已经提交，禁止把它当可重试异常自动重放。结果载荷写入留到 ER-302，ER-301 只写 `SUCCESS_WITHOUT_RESULT`。
+- ER-302 使用注解既定的 `processingTimeout`、`recordRetention`、`cacheResult` 与独立 `resultTtl`（默认 5m）；只有 `cacheResult=true` 才在 afterCommit 内通过 `IdempotencyCompletionFactory` 序列化并写结果，序列化/存储失败同样暴露 UNKNOWN。单个结果由 `maxResultBytes` 限制（默认 1 MiB），超限在提交后暴露 UNKNOWN，不静默降级为无结果；记录总容量由 recordRetention、Redis 内存和 noeviction 运维约束，不引入第二个本地缓存。重放按方法的实际返回 `Type` 和匹配的 `EasyRedisSerializer.serializerId()` 解码；serializer 不匹配或结果 TTL 已到期按 SUCCESS_WITHOUT_RESULT 处理并抛 `AlreadyCompletedException`，不得重新执行业务。PROCESSING 抛 `IdempotencyProcessingException`，EXPIRED_UNKNOWN 继续要求对账。key、tenant、subject 由 Boot 侧显式 SpEL 求值，不隐式读取认证上下文，不内置或记录 HMAC 密钥。
 
 
 ### 11.4 布隆过滤器
