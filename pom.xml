@@ -103,6 +103,7 @@
         <module>easy-redis-spring-boot2-starter</module>
         <module>easy-redis-lock</module>
         <module>easy-redis-ratelimit</module>
+        <module>easy-redis-idempotency</module>
         <module>easy-redis-resilience4j</module>
         <module>easy-redis-cache</module>
         <module>easy-redis-monitor</module>

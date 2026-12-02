@@ -570,6 +570,13 @@ public OrderResponse submit(OrderRequest request) { ... }
 
 **边界：** EXPIRED_UNKNOWN 默认要求查询/对账，不自动重跑；只有业务唯一约束保障时才显式允许新 generation 重试。Redis 故障切换可能丢记录，因此不承诺绝对 Exactly-Once。失败默认保留记录并由后续请求惰性迁移为 UNKNOWN，或由 reconciler 主动迁移；只有确认无副作用时才 `failurePolicy=RELEASE`。Redis 无法证明唯一性时默认 fail-closed。
 
+**实现注记（ER-300，M3）：**
+
+- 独立 `easy-redis-idempotency` 模块承载程序化存储 API；事务同步和注解 AOP 分别由 ER-301/302 接入。请求指纹使用带密钥 HMAC-SHA-256，对操作、幂等 key、租户、主体和调用方已规范化的 payload 做长度前缀编码，避免分隔符歧义；模块不记录密钥或原始 payload。
+- 主记录 Hash 与同 slot 的结果 Hash 分开设置 TTL：主记录保存状态、owner token、generation、指纹和 Redis TIME 计算的 processingUntil，recordRetention 只控制主记录；resultTtl 只控制可选结果。结果先过期时，后续原子检查将 SUCCESS_WITH_RESULT 迁移为 SUCCESS_WITHOUT_RESULT，而不是重新执行业务。新占位会清理可能残留的旧结果，防止前一代结果串用。
+- ER-301 在幂等模块内保持框架中立：`IdempotencyExecutor` 先获取占位，再通过 `IdempotencyTransactionOperations` 执行业务，并向回调上下文注册一次 afterCommit。Boot2/Boot3 分别提供 Spring `TransactionOperations` 适配；业务回滚不写成功，保留原租约直至 UNKNOWN。afterCommit 的存储失败向调用方抛 `IdempotencyUnknownException`，明确业务可能已经提交，禁止把它当可重试异常自动重放。结果载荷写入留到 ER-302，ER-301 只写 `SUCCESS_WITHOUT_RESULT`。
+
+
 ### 11.4 布隆过滤器
 
 **参数与持久化：** 位数组 + 多重哈希，按 `m = -n·lnp/(ln2)²` 计算位数，基于 Bitmap + Lua 自主实现；元数据持久化预期容量、误判率、hash 算法、参数版本和 generation。Java 位运算使用无符号/溢出安全计算并做边界测试，禁止用不同参数解释旧位图。BF 无绝对否定保证，但“可能存在”的误判率必须在目标容量内有测试依据；元数据 key 要求 noeviction。

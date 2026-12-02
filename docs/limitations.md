@@ -65,6 +65,13 @@
 - 参数或外部 `generation` 变化使用新的派生状态 key，旧状态按 TTL 回收而不是混用；派生 key 保留原 key 的 Cluster hash tag，脚本始终单 key。限流状态所在实例/所有相关 Cluster master 必须为 `noeviction`，预检未通过时组件 admission 按统一组件契约关闭。
 - `RedisRateLimitIT` 覆盖真实 Lua、并发、SCRIPT FLUSH 后重载、Sentinel 切换和进程故障，仅由 `-Pdocker-verify` 触发；Docker 不可用时不得把未运行宣称为已通过。
 
+## 幂等（M3 进行中）
+
+- Redis 状态保证的是**条件 at-most-once + UNKNOWN 对账**，不保证幂等记录与外部数据库原子提交。业务提交后只有 afterCommit 才写 SUCCESS；回滚保留 PROCESSING，处理租约到期后原子转 EXPIRED_UNKNOWN。提交成功但 Redis 完成回调失败会抛 `IdempotencyUnknownException`，调用方必须对账，不能自动重放业务。
+- `processingTimeout`、`recordRetention` 和 `resultTtl` 是三个不同约束：前者决定未确认处理租约，record retention 决定状态记录寿命，result TTL 只决定可重放载荷寿命。结果先过期只降级为 SUCCESS_WITHOUT_RESULT，不能重新执行；record 删除后的新占位会清理孤儿结果。
+- `IdempotencyTransactions.direct()` 不提供外部数据库事务，只保证业务正常返回后执行完成回调；需要真实提交/回滚边界时使用 Boot2/Boot3 的 `SpringIdempotencyTransactionOperations`。结果重放与 `@Idempotent` 注解属于后续 ER-302，目前不能据此宣称已有注解级幂等。
+- 状态 record/result 所在实例与相关 Cluster master 必须 `noeviction`，Cluster key 必须同 slot。异步主从切换可能回滚幂等记录；这与锁一样属于 Redis 异步复制的已知边界，不能宣称故障期绝对不重复。
+
 ## 组件与功能边界
 
 - `easy-redis-cache`、`easy-redis-monitor` 在 v0.1 **只有模块骨架（package-info），无任何实现**；缓存、审计告警等仍为后续交付。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。

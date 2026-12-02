@@ -111,6 +111,13 @@
             <version>${revision}</version>
             <optional>true</optional>
         </dependency>
+        <!-- optional: idempotency transaction synchronization is used only when the module is present -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-idempotency</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
         <!-- optional: circuit breaking is enabled explicitly and only when Resilience4j is present -->
         <dependency>
             <groupId>io.github.easyredis</groupId>
@@ -150,7 +157,7 @@
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-tx</artifactId>
-            <scope>test</scope>
+            <optional>true</optional>
         </dependency>
         <!-- test scope: the lock module's package-private stubs drive the @EasyLock aspect tests -->
         <dependency>
