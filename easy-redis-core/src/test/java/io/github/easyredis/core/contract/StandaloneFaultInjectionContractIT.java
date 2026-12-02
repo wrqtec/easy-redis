@@ -121,15 +121,23 @@ class StandaloneFaultInjectionContractIT {
 	}
 
 	@Test
-	void midCommandDisconnectSurfacesResultUnknownWithoutReplay() {
+	void midCommandDisconnectSurfacesResultUnknownWithoutReplay() throws Exception {
 		String key = "fault:disconnect";
 		this.client.string().set(key, "before");
+		// Hold the response at the proxy so the disconnect cannot win the race against
+		// an already completed local future.
+		this.environment.faults().addLatency(this.masterId, Duration.ofSeconds(5));
 		CompletableFuture<Void> command = CompletableFuture.runAsync(() -> this.client.string().set(key, "during"));
-		// sever the proxy mid-flight; the write may or may not have been applied
-		this.environment.faults().partition(this.masterId);
-		assertThatThrownBy(() -> command.join()).hasRootCauseInstanceOf(ResultUnknownException.class)
-			.hasStackTraceContaining(EasyRedisErrorCode.RESULT_UNKNOWN.code());
-		this.environment.faults().reconnect(this.masterId);
+		try {
+			Thread.sleep(100);
+			this.environment.faults().partition(this.masterId);
+			assertThatThrownBy(() -> command.join()).hasCauseInstanceOf(ResultUnknownException.class)
+				.hasStackTraceContaining(EasyRedisErrorCode.RESULT_UNKNOWN.code());
+		}
+		finally {
+			this.environment.faults().reconnect(this.masterId);
+			this.environment.faults().clearLatency(this.masterId);
+		}
 		awaitRecovered();
 		// no blind retry: after the partition heals the client settles on a coherent
 		// value

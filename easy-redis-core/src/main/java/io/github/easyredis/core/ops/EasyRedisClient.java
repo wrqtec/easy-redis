@@ -16,6 +16,7 @@
 package io.github.easyredis.core.ops;
 
 import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 
 /**
@@ -159,6 +160,16 @@ public interface EasyRedisClient extends AutoCloseable {
 	 * @return the instance name
 	 */
 	String getInstanceName();
+
+	/**
+	 * Metrics facade of this instance, used by optional components for bounded
+	 * operational counters. Implementations that do not expose metrics return a no-op
+	 * facade.
+	 * @return the metrics facade, never {@code null}
+	 */
+	default EasyRedisMetrics metrics() {
+		return EasyRedisMetrics.noop();
+	}
 
 	/**
 	 * Release resources held by this client. The client is unusable afterwards;

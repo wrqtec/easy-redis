@@ -46,6 +46,11 @@ public class EasyRedisSpec extends RedisSpec {
 	private String primaryInstance;
 
 	/**
+	 * Shared Lettuce resource settings, independent of the named instances.
+	 */
+	private ClientResourcesSpec clientResources = new ClientResourcesSpec();
+
+	/**
 	 * @return the named instances, or {@code null} when none are configured
 	 */
 	public Map<String, RedisSpec> getInstances() {
@@ -71,6 +76,20 @@ public class EasyRedisSpec extends RedisSpec {
 	 */
 	public void setPrimaryInstance(String primaryInstance) {
 		this.primaryInstance = primaryInstance;
+	}
+
+	/**
+	 * @return shared client resource settings
+	 */
+	public ClientResourcesSpec getClientResources() {
+		return this.clientResources;
+	}
+
+	/**
+	 * @param clientResources shared client resource settings
+	 */
+	public void setClientResources(ClientResourcesSpec clientResources) {
+		this.clientResources = clientResources;
 	}
 
 }

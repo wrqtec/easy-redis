@@ -88,6 +88,13 @@ final class RedisUris {
 		return uri;
 	}
 
+	/** Build a direct data-node URI with the instance's normal data credentials. */
+	static RedisURI directUri(EasyRedisInstanceConfig config, String host, int port) {
+		RedisURI uri = RedisURI.create(host, port);
+		applyCommon(uri, config);
+		return uri;
+	}
+
 	private static void applyCommon(RedisURI uri, EasyRedisInstanceConfig config) {
 		Credentials credentials = config.getCredentials();
 		if (credentials.getUsername() != null) {

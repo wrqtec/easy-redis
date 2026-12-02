@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 
+import com.github.dockerjava.api.model.ContainerNetwork;
 import eu.rekawek.toxiproxy.Proxy;
 import eu.rekawek.toxiproxy.ToxiproxyClient;
 import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
@@ -144,7 +145,8 @@ public final class DockerTopologyFactory {
 	}
 
 	private void startToxiproxy() {
-		this.toxiproxy = new ToxiproxyContainer(DockerImageName.parse(this.config.getToxiproxyImage()))
+		this.toxiproxy = new ToxiproxyContainer(
+				DockerImageName.parse(this.config.getToxiproxyImage()).asCompatibleSubstituteFor("shopify/toxiproxy"))
 			.withNetwork(this.network)
 			.withNetworkAliases(this.prefix + "-toxiproxy")
 			.withStartupTimeout(this.config.getStartupTimeout());
@@ -203,13 +205,15 @@ public final class DockerTopologyFactory {
 		if (this.config.getMode() != RedisDeploymentMode.SENTINEL) {
 			return;
 		}
+		RedisEndpoint monitoredMaster = containerIp(this.containers.get("master-0"), REDIS_PORT);
 		for (int index = 0; index < this.config.getMode().getSentinelCount(); index++) {
 			String id = "sentinel-" + index;
 			List<String> lines = new ArrayList<>();
 			Collections.addAll(lines, "port " + SENTINEL_PORT, "bind 0.0.0.0", "protected-mode no",
 					"sentinel resolve-hostnames yes", "sentinel announce-hostnames yes",
 					"sentinel announce-ip " + alias(id), "sentinel announce-port " + SENTINEL_PORT,
-					"sentinel monitor " + MASTER_NAME + ' ' + alias("master-0") + ' ' + REDIS_PORT + " 2",
+					"sentinel monitor " + MASTER_NAME + ' ' + monitoredMaster.getHost() + ' '
+							+ monitoredMaster.getPort() + " 2",
 					"sentinel down-after-milliseconds " + MASTER_NAME + " 3000",
 					"sentinel failover-timeout " + MASTER_NAME + " 15000",
 					"sentinel parallel-syncs " + MASTER_NAME + " 1");
@@ -251,9 +255,22 @@ public final class DockerTopologyFactory {
 			int internalPort = role == RedisNodeRole.SENTINEL ? SENTINEL_PORT : REDIS_PORT;
 			GenericContainer<?> container = entry.getValue();
 			RedisEndpoint direct = new RedisEndpoint(container.getHost(), container.getMappedPort(internalPort));
-			result.add(new RedisNode(id, role, new RedisEndpoint(alias(id), internalPort), direct, direct));
+			RedisEndpoint containerIp = containerIp(container, internalPort);
+			result.add(new RedisNode(id, role, new RedisEndpoint(alias(id), internalPort), direct, direct,
+					Collections.singletonList(containerIp)));
 		}
 		return result;
+	}
+
+	private RedisEndpoint containerIp(GenericContainer<?> container, int port) {
+		for (ContainerNetwork network : container.getContainerInfo().getNetworkSettings().getNetworks().values()) {
+			String ipAddress = network.getIpAddress();
+			if (ipAddress != null && !ipAddress.trim().isEmpty()) {
+				return new RedisEndpoint(ipAddress, port);
+			}
+		}
+		throw new IllegalStateException(
+				"Started container has no verified Docker network address: " + container.getDockerImageName());
 	}
 
 	private void createProxies() {
@@ -279,7 +296,7 @@ public final class DockerTopologyFactory {
 			RedisEndpoint clientEndpoint = new RedisEndpoint(this.toxiproxy.getHost(),
 					this.toxiproxy.getMappedPort(listenPort));
 			proxied.add(new RedisNode(node.getId(), node.getRole(), node.getInternalEndpoint(),
-					node.getDirectEndpoint(), clientEndpoint));
+					node.getDirectEndpoint(), clientEndpoint, node.getAnnouncedEndpoints()));
 		}
 		this.topology = RedisTopology.of(this.topology.getMode(), this.topology.getMasterName(), proxied);
 	}

@@ -33,7 +33,7 @@ import java.util.Set;
  * {@link RedisHealthStatus#DEGRADED};</li>
  * <li>otherwise the aggregate is {@link RedisHealthStatus#UP}.</li>
  * </ul>
- *
+ * <p>
  * An empty health map aggregates to {@link RedisHealthStatus#UNKNOWN}.
  *
  * @author Easy Redis contributors

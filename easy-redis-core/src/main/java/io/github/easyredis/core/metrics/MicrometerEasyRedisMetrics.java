@@ -56,6 +56,8 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 
 	private final ConcurrentMap<String, Counter> unknownCounters = new ConcurrentHashMap<>();
 
+	private final ConcurrentMap<String, Counter> rateLimitCounters = new ConcurrentHashMap<>();
+
 	/**
 	 * Create the binding for one instance.
 	 * @param registry the meter registry, never {@code null}
@@ -153,6 +155,41 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Currently active pub/sub subscriptions")
 			.register(this.registry);
+	}
+
+	@Override
+	public void recordRateLimitRejection() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_REJECTED, "Definitive rate-limit rejections");
+	}
+
+	@Override
+	public void recordRateLimitFailure() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_FAILURES, "Rate-limit Redis and script failures");
+	}
+
+	@Override
+	public void recordRateLimitFailOpen() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_FAIL_OPEN,
+				"Invocations admitted without a rate-limit decision by fail-open");
+	}
+
+	@Override
+	public void recordRateLimitClockRollback() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_CLOCK_ROLLBACK,
+				"Redis server-clock rollbacks observed by rate limiting");
+	}
+
+	private void incrementRateLimit(String name, String description) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		this.rateLimitCounters
+			.computeIfAbsent(name,
+					(key) -> Counter.builder(key)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName)
+						.description(description)
+						.register(this.registry))
+			.increment();
 	}
 
 	private Timer timer(String command, CommandOutcome outcome) {

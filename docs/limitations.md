@@ -1,4 +1,4 @@
-# 限制说明（v0.1 / M1 真实状态）
+# 限制说明（v0.2 / M2 真实状态）
 
 本页只写代码与设计核对过的真实限制，不夸大也不隐瞒。每条尽量给出处。配置全集见 [config.md](config.md)。
 
@@ -15,6 +15,7 @@
 
 - **Redis 永不回滚**：`EXEC` 后逐命令结算，`MultiResult` 给出每个命令的真实 outcome（含 `UNKNOWN`），这是诚实契约而非缺陷（`LettuceRedisTransaction` 类 Javadoc）。
 - **Cluster 事务限单 slot**：事务借用 dedicated master-pinned 连接，`MULTI`/`EXEC` 只在单个节点上执行，同一事务内所有 key 必须哈希到同一 slot；跨 slot 立即 fail fast 抛 `CrossSlotException`，不会静默降级（`LettuceRedisTransaction.enforceSlot`）。
+- callback 先在本地缓冲命令，成功返回后才建立/借用 direct master 连接并发送 `MULTI` 与业务命令；callback 抛异常或 Cluster 跨槽校验失败时不发送业务命令。
 - 事务连接来自有界 dedicated 连接池，容量由 `easy.redis.capacity.max-blocking-connections`（默认 4）等约束；借连接超时/队列满会失败而不是无限等待。
 
 ## SCAN（键空间枚举）
@@ -50,14 +51,35 @@
 - Kryo 序列化器**必须显式注册类**（`KryoEasyRedisSerializer.builder().register(...)`），不存在「零配置通用 Kryo」。
 - **任意 EVAL 默认关闭**（`scripting.allow-arbitrary-eval=false`）：业务连接只执行预注册审核脚本的 `EVALSHA`；部署方不给运行时脚本管理权限时 `NOSCRIPT` 直接抛 `ScriptUnavailableException`，不会用业务连接偷偷回退任意 EVAL（design.md 13 / ADR-24）。
 
+## 分布式锁
+
+- `LOST` 是协作式失效通知，不能强行中断仍在执行的业务线程；收到告警后业务必须停止访问被保护资源。固定租约不会续期，看门狗续期失败、续期发现服务端不再持有、管理器关闭或停机 drain 超时后的 scope 失效都会使会话进入 `LOST`。
+- **fencing 必须由被保护资源验证**：资源需要以原子操作拒绝小于等于已见最大代次的请求；仅记录 token、日志或监控不算防护。Redis 异步故障切换可能同时回滚锁与 fencing counter，因此 token **不是跨故障的绝对单调保证**；需要跨故障强互斥时应使用数据库、ZooKeeper、etcd 等资源侧方案。锁与启用中的 fencing keyspace 要求 `noeviction`（design.md 11.1）。
+- 真实 Sentinel 主从切换、Redis 进程崩溃和真实操作系统多进程竞争由 `easy-redis-lock` 的 `RedisLockFailureIT` 覆盖，仅在 `-Pdocker-verify` 下运行；Docker 不可用时测试 fail closed，绝不以 skip 或 mock 替代。这些用例不证明异步故障切换下 fencing 永不回滚。
+
+## 限流
+
+- **Redis 作用域而非全局强一致限流**：同一命名 Redis 内共享计数；每次获取是单 key Lua 原子操作。Sentinel/Cluster 异步主从切换可能丢失令牌桶或滑窗状态，新主上可能重新出现容量，也可能保留旧状态；客户端无法可靠判定一次切换究竟丢了多少记录，因此不承诺故障期绝对精确，也不伪造“丢窗口次数”指标。`easyredis.ratelimit.failures` 与既有命令 `unknown` 指标用于暴露故障路径。
+- **FAIL_OPEN 是有意的准入风险**：仅在 `@RateLimiter.failurePolicy=FAIL_OPEN` 时，Redis/脚本运行故障会 WARN 并执行业务，期间没有有效限流决策；必须监控 `easyredis.ratelimit.failopen`，安全/支付场景使用默认 FAIL_CLOSED。明确拒绝由 `RateLimitRejectHandler` 处理，非法参数、未知实例、manager 关闭和滑窗 `maxWindowEntries` 超支（`ER-RATE-005`）不因 FAIL_OPEN 静默放行。
+- **时钟不是单调时钟**：Redis TIME 回拨时令牌补充按 0 elapsed 处理，桶的 updated 不回退，滑窗中的未来记录仍保守计入；`easyredis.ratelimit.clock.rollback` 与 `RateLimitEventListener` 提供告警。令牌桶采用 10^6 整数刻度与余数累计，数值/中间乘积限制为 Lua 精确整数 `2^53-1`，越界 fail fast；滑窗时间精度为微秒，窗口边界为 `(now-window, now]`。
+- 参数或外部 `generation` 变化使用新的派生状态 key，旧状态按 TTL 回收而不是混用；派生 key 保留原 key 的 Cluster hash tag，脚本始终单 key。限流状态所在实例/所有相关 Cluster master 必须为 `noeviction`，预检未通过时组件 admission 按统一组件契约关闭。
+- `RedisRateLimitIT` 覆盖真实 Lua、并发、SCRIPT FLUSH 后重载、Sentinel 切换和进程故障，仅由 `-Pdocker-verify` 触发；Docker 不可用时不得把未运行宣称为已通过。
+
 ## 组件与功能边界
 
-- `easy-redis-lock`、`easy-redis-cache`、`easy-redis-monitor` 在 v0.1 **只有模块骨架（package-info），无任何实现**——锁、幂等、缓存、限流、审计告警均为 M2+ 交付，引用这些模块不会得到任何 bean。
+- `easy-redis-cache`、`easy-redis-monitor` 在 v0.1 **只有模块骨架（package-info），无任何实现**；缓存、审计告警等仍为后续交付。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。
 - 管理面（`EasyRedisAdminClient`）默认关闭（未启用时抛 `AdminOperationDisabledException`）；危险操作有独立护栏（`DangerousOperationException`）。
 - 示例模块（`examples/boot2-smoke`、`boot3-smoke`）只是装配烟雾测试；含真实 Redis 的多实例/Cluster/PubSub/Pipeline/优雅停机示例是 ER-150 的交付物。
 - TLS 的 keystore/truststore 四个 `easy.redis.tls.*-path` 属性 v0.1 为保留位：core 只消费 `enabled`/`verify-peer`，信任材料经 customizer SPI 注入（`RedisTls` / `LettuceConnectionFactory`）。
 
+## 配置热更新
+
+- 热更新只允许 [config.md §5](config.md) 列出的命令超时、连接池、慢日志和共享资源字段；其他字段 default-deny。非法候选返回 `FAILED` 并保留旧快照，不能通过一次刷新增删实例或改变 `primary-instance`。
+- M2 的共享资源切换只替换 `ClientResources` 管理代次，并按 lease 延迟释放旧资源；**不会**替换既有 Redis client 或连接 generation，也不宣称所有运行时对象已迁移到新资源。client/connection generation 路由属于 M3 ER-330/331。
+- Boot 层每次刷新都从 Environment 完整重绑定并校验，而不是合并局部变更。Spring Cloud `EnvironmentChangeEvent` 桥接是可选的；没有 Spring Cloud 时需显式调用 `EasyRedisRefreshTrigger.refresh()`。
+
 ## 指标与观测边界
 
-- 指标目录 v2 的标签白名单只有 `instance` / `command` / `outcome`（直方图再加 `le`），无 per-key、无 node 标签——cardinality 是有意的安全边界（[meter-catalog.md](meter-catalog.md)）。
+- 指标目录 v3 的标签白名单只有 `instance` / `command` / `outcome`（直方图再加 `le`），无 per-key、无 node 标签——cardinality 是有意的安全边界（[meter-catalog.md](meter-catalog.md)）。
+- Observation/Brave span 只导出白名单低基数属性。错误 span 的 `error` 仅保留异常类型名；原异常消息、key/value/channel 和原因链不会进入 Observation 或 span tag，抛给业务调用的原始异常不受此脱敏影响。
 - `read-preference` 的 `replica` / `prefer-replica` 在 standalone 模式被拒绝（`RedisSpec` Javadoc）。

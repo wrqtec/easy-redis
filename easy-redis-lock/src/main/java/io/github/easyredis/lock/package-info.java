@@ -13,4 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/**
+ * Distributed lock component: reentrant Redis-backed locks with fencing tokens, a bounded
+ * shared watchdog, and subscribe-first wakeup (design section 11.1).
+ */
 package io.github.easyredis.lock;

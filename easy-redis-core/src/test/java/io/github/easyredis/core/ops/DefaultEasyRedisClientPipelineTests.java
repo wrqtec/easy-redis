@@ -96,7 +96,7 @@ class DefaultEasyRedisClientPipelineTests {
 	}
 
 	@Test
-	void transactionConnectionIsReleasedWhenTheCallbackThrows() {
+	void transactionCallbackFailureSendsNoCommandsAndReleasesAdmission() {
 		AtomicInteger created = new AtomicInteger();
 		LettuceRedisPipelineTests.FakeConnection connection = new LettuceRedisPipelineTests.FakeConnection()
 			.respond("multi", CompletableFuture.completedFuture("OK"))
@@ -111,10 +111,11 @@ class DefaultEasyRedisClientPipelineTests {
 			throw new IllegalStateException("boom");
 		})).isInstanceOf(IllegalStateException.class);
 
-		assertThat(connection.invocations).contains("discard");
+		assertThat(connection.invocations).isEmpty();
+		assertThat(created.get()).isZero();
 		MultiResult result = client.transaction(TransactionCommands::ping);
 		assertThat(result.isFullyResolved()).isTrue();
-		// DISCARD succeeded, so the connection went back to the pool and is reused
+		// Only the successful callback acquires a connection and enters MULTI.
 		assertThat(created.get()).isEqualTo(1);
 	}
 

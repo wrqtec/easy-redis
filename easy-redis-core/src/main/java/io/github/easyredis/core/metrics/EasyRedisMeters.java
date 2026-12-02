@@ -35,7 +35,7 @@ public final class EasyRedisMeters {
 	/**
 	 * Catalog version, bumped when meters are added or change semantics.
 	 */
-	public static final String CATALOG_VERSION = "2";
+	public static final String CATALOG_VERSION = "3";
 
 	/**
 	 * Tag key for the logical instance name.
@@ -99,6 +99,22 @@ public final class EasyRedisMeters {
 	 * Gauge: currently active pub/sub subscriptions. Tags: instance.
 	 */
 	public static final String PUBSUB_SUBSCRIPTIONS = "easyredis.pubsub.subscriptions";
+
+	/** Counter: definitive rate-limit rejections. Tags: instance. */
+	public static final String RATELIMIT_REJECTED = "easyredis.ratelimit.rejected";
+
+	/**
+	 * Counter: rate-limit Redis/script failures before failure policy. Tags: instance.
+	 */
+	public static final String RATELIMIT_FAILURES = "easyredis.ratelimit.failures";
+
+	/** Counter: invocations admitted without a decision by fail-open. Tags: instance. */
+	public static final String RATELIMIT_FAIL_OPEN = "easyredis.ratelimit.failopen";
+
+	/**
+	 * Counter: Redis server-clock rollbacks observed by rate limiting. Tags: instance.
+	 */
+	public static final String RATELIMIT_CLOCK_ROLLBACK = "easyredis.ratelimit.clock.rollback";
 
 	private EasyRedisMeters() {
 	}

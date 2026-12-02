@@ -1,4 +1,4 @@
-# 配置参考（v0.1 / M1）
+# 配置参考（v0.2 / M2）
 
 本文档是 `easy.redis.*` 配置全集的权威参考，与代码逐项核对：
 
@@ -23,6 +23,20 @@
 | `easy.redis.legacy-warn` | Boolean | `true` | 当类路径同时存在 `spring-boot-starter-data-redis`（`RedisOperations`）时启动告警，提示只用一套客户端。`false` 静默。仅 Boot 层消费。 |
 | `easy.redis.instances` | `Map<String, RedisSpec>` | 空 | 命名实例。实例名必须匹配 `[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。**命名实例不继承顶层任何值**——每个实例完全由自己的键定义。 |
 | `easy.redis.primary-instance` | String | 无（回退 `default`） | 未限定符注入时使用的实例名；必须指向 `default` 实例或某个已配置的命名实例，否则启动失败。 |
+| `easy.redis.refresh.enabled` | Boolean | `true` | 是否装配配置刷新端口与触发器。Spring Cloud Context 存在时自动桥接 `EnvironmentChangeEvent`，也可调用 `EasyRedisRefreshTrigger.refresh()`。 |
+| `easy.redis.ratelimit.enabled` | Boolean | `true` | 是否装配 `@RateLimiter` 切面；仅在 `easy-redis-ratelimit` 与 Spring AOP 存在时生效。 |
+| `easy.redis.ratelimit.aspect-order` | Integer | `-400` | 限流切面顺序，默认位于 `@EasyLock (-300)`、幂等、缓存与事务外层。 |
+
+### 1.1 全局共享资源
+
+这些键只定义在顶层，由所有实例共享，不属于单个 `RedisSpec`。
+
+| 键 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `easy.redis.client-resources.io-threads` | Integer | `4` | Lettuce 共享 I/O 线程数，必须 `>= 1`。 |
+| `easy.redis.client-resources.computation-threads` | Integer | `4` | Lettuce 共享计算线程数，必须 `>= 1`。 |
+| `easy.redis.client-resources.shutdown-quiet-period` | Duration | `0s` | 关闭共享线程前的静默期，必须 `>= 0`。 |
+| `easy.redis.client-resources.shutdown-timeout` | Duration | `5s` | 关闭共享线程的最长等待，必须 `> 0`。 |
 
 ## 2. 实例属性（顶层与 `instances.<name>` 共用）
 
@@ -83,7 +97,7 @@
 | `capacity.max-in-flight` | Integer | `1024` | 同时在途命令许可上限；必须为正。 |
 | `capacity.max-waiting-callers` | Integer | `1024` | 等待许可的调用方上限；必须为正。超限立即拒绝。 |
 | `capacity.max-queued-bytes` | Long | `67108864`（64 MiB） | 排队命令预留字节上限；必须为正。 |
-| `capacity.max-blocking-connections` | Integer | `4` | 阻塞命令专用连接并发上限；必须为正。 |
+| `capacity.max-blocking-connections` | Integer | `4` | 阻塞命令专用连接并发上限；事务 direct master 连接池也使用该上限（两类池独立计算）；必须为正。 |
 | `capacity.max-pipeline-commands` | Integer | `1000` | 单批 pipeline 命令数上限；必须为正。 |
 | `capacity.max-pipeline-bytes` | Long | `8388608`（8 MiB） | 单批 pipeline 估算字节上限；必须为正。 |
 | `capacity.max-pipeline-connections` | Integer | `8` | pipeline 独占连接并发上限；必须为正。 |
@@ -185,7 +199,22 @@ easy:
 
 实例名规则：`[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。命名实例不继承顶层值——`session` 不会拿到顶层的 `nodes`。
 
-## 5. 序列化器选择
+## 5. 配置热更新
+
+刷新会重新绑定并校验完整 `easy.redis` 配置；它不接受局部补丁。只有以下字段允许在运行中变化：
+
+| 范围 | 可更新字段 |
+| --- | --- |
+| 每个既有实例 | `command-timeout`；`pool.max-active`、`pool.max-idle`、`pool.min-idle`、`pool.max-wait`；`slow-log.enabled`、`slow-log.threshold`、`slow-log.sample-rate`、`slow-log.min-interval-per-command` |
+| 全局共享资源 | `client-resources.io-threads`、`client-resources.computation-threads`、`client-resources.shutdown-quiet-period`、`client-resources.shutdown-timeout` |
+
+其他字段采用 default-deny，必须重启。不能新增或删除实例，也不能更改 `primary-instance`。URI、密码、拓扑、序列化器等不可热更新字段发生变化时，刷新返回 `FAILED`（配置错误码 `ER-CFG-014`）并保留当前快照。
+
+刷新事务按实例串行执行，任一步失败都会逆序回滚；事件观察者异常不会回滚配置。共享资源先构造候选再原子切换，旧引用延迟到 lease 释放后关闭。当前 M2 只重建共享资源管理器，不替换 Redis client 或连接 generation，后者属于 M3。
+
+Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTrigger`；存在 Spring Cloud Context 时，`EnvironmentChangeEvent` 自动触发同样的完整重绑定流程。未启用时不能依赖热更新生效。
+
+## 6. 序列化器选择
 
 序列化器**不是配置属性**，由类路径决定：`EasyRedisClientFactoryBean` 通过 `InstanceSpiResolver` 解析 `EasyRedisSerializer` bean，不存在时启动 fail fast 并提示添加序列化模块：
 

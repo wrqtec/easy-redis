@@ -31,9 +31,9 @@ import io.lettuce.core.TransactionResult;
 import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.api.async.RedisAsyncCommands;
 import io.lettuce.core.cluster.SlotHash;
-import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
 
 import io.github.easyredis.core.config.CapacitySettings;
+import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.exception.CrossSlotException;
 import io.github.easyredis.core.exception.QueueFullException;
 import io.github.easyredis.core.metrics.CommandOutcome;
@@ -41,18 +41,19 @@ import io.github.easyredis.core.scope.CommandContext;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.scope.WorkToken;
-import io.github.easyredis.core.transport.BlockingCommandPool.PooledConnection;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
+import io.github.easyredis.core.transport.EasyRedisConnectionFactory.TransactionConnection;
 
 /**
  * Lettuce-backed {@code MULTI}/{@code EXEC} transaction owned by
- * {@link EasyRedisClient#transaction(TransactionCallback)}. Borrows one dedicated
- * master-pinned connection from the bounded dedicated-connection pool, issues
- * {@code MULTI} up front, queues the callback's commands through the constrained
- * {@link TransactionCommands} view and settles each of them individually on {@code EXEC}.
- * Redis never rolls back; per-command outcomes are the honest contract. A connection is
- * returned to the pool only when every queued command resolved cleanly; in cluster mode
- * every key of the transaction must hash to the same slot.
+ * {@link EasyRedisClient#transaction(TransactionCallback)}. Buffers the callback's
+ * commands locally, then borrows one dedicated master-pinned connection from the bounded
+ * dedicated-connection pool, issues {@code MULTI} and queues the commands through the
+ * constrained {@link TransactionCommands} view. It settles each command individually on
+ * {@code EXEC}. A failed callback sends no Redis command. Redis never rolls back;
+ * per-command outcomes are the honest contract. A connection is returned to the pool only
+ * when every queued command resolved cleanly; in cluster mode every key of the
+ * transaction must hash to the same slot before any connection is acquired.
  *
  * @since 1.0.0
  */
@@ -66,11 +67,17 @@ final class LettuceRedisTransaction {
 
 	private final LettuceCommandExecutor executor;
 
-	private final PooledConnection pooled;
+	private final EasyRedisConnectionFactory factory;
 
-	private final StatefulConnection<byte[], byte[]> connection;
+	private final Duration borrowWait;
 
-	private final RedisAsyncCommands<byte[], byte[]> async;
+	private final RedisMode mode;
+
+	private TransactionConnection pooled;
+
+	private StatefulConnection<byte[], byte[]> connection;
+
+	private RedisAsyncCommands<byte[], byte[]> async;
 
 	private final List<Entry<?>> entries = new ArrayList<>();
 
@@ -81,6 +88,8 @@ final class LettuceRedisTransaction {
 	private Integer transactionSlot;
 
 	private State state = State.OPEN;
+
+	private boolean released;
 
 	private enum State {
 
@@ -94,35 +103,10 @@ final class LettuceRedisTransaction {
 		this.scopeManager = scopeManager;
 		this.capacity = capacity;
 		this.executor = executor;
+		this.factory = factory;
+		this.borrowWait = borrowWait;
+		this.mode = factory.getMode();
 		this.admission = admit(scopeManager);
-		boolean admissionHeld = true;
-		PooledConnection borrowed = null;
-		try {
-			borrowed = factory.getPipelinePool().acquire(borrowWait);
-			this.pooled = borrowed;
-			this.connection = borrowed.connection();
-			this.async = OpsSupport.asyncCommands(this.connection);
-			// MULTI must be accepted before any queued command is sent
-			this.async.multi().toCompletableFuture().get(borrowWait.toNanos(), TimeUnit.NANOSECONDS);
-			admissionHeld = false;
-		}
-		catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException("interrupted while starting MULTI for instance '" + this.instanceName + "'",
-					ex);
-		}
-		catch (ExecutionException | TimeoutException ex) {
-			throw new IllegalStateException(
-					"could not start MULTI for instance '" + this.instanceName + "': " + ex.getMessage(), ex);
-		}
-		finally {
-			if (admissionHeld) {
-				if (borrowed != null) {
-					borrowed.release(false);
-				}
-				this.admission.release();
-			}
-		}
 	}
 
 	/**
@@ -150,8 +134,7 @@ final class LettuceRedisTransaction {
 					+ this.capacity.getMaxPipelineBytes() + " is exhausted; split the batch");
 		}
 		enforceSlot(keys);
-		CompletionStage<T> stage = command.apply(this.async);
-		Entry<T> entry = new Entry<>(this.entries.size(), operation, stage);
+		Entry<T> entry = new Entry<>(this.entries.size(), operation, command);
 		this.entries.add(entry);
 		this.queuedBytes += estimatedBytes;
 		return entry;
@@ -173,6 +156,7 @@ final class LettuceRedisTransaction {
 					"transaction for instance '" + this.instanceName + "' was already executed");
 		}
 		this.state = State.EXECUTED;
+		start();
 		Duration deadline = this.capacity.getPipelineDeadline();
 		long deadlineNanos = System.nanoTime() + deadline.toNanos();
 		long startNanos = System.nanoTime();
@@ -217,27 +201,15 @@ final class LettuceRedisTransaction {
 			return;
 		}
 		this.state = State.DISCARDED;
-		boolean clean;
-		try {
-			this.async.discard()
-				.toCompletableFuture()
-				.get(this.capacity.getPipelineDeadline().toNanos(), TimeUnit.NANOSECONDS);
-			clean = true;
-		}
-		catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			clean = false;
-		}
-		catch (ExecutionException | TimeoutException ex) {
-			clean = false;
-		}
 		try {
 			for (Entry<?> entry : this.entries) {
 				entry.resolve(PipelineOutcome.NOT_SENT, null, null);
 			}
 		}
 		finally {
-			release(clean);
+			// Commands are buffered until EXEC, so callback failure requires no network
+			// I/O.
+			release(true);
 		}
 	}
 
@@ -263,7 +235,7 @@ final class LettuceRedisTransaction {
 	 * @param keys the encoded keys of the command being queued
 	 */
 	private void enforceSlot(byte[][] keys) {
-		if (!(this.connection instanceof StatefulRedisClusterConnection) || keys.length == 0) {
+		if (this.mode != RedisMode.CLUSTER || keys.length == 0) {
 			return;
 		}
 		for (byte[] key : keys) {
@@ -296,6 +268,40 @@ final class LettuceRedisTransaction {
 			}
 		}
 		return failure ? CommandOutcome.FAILURE : CommandOutcome.SUCCESS;
+	}
+
+	private void start() {
+		try {
+			this.pooled = this.factory.acquireTransactionConnection(this.borrowWait, this.transactionSlot);
+			this.connection = this.pooled.connection();
+			this.async = OpsSupport.asyncCommands(this.connection);
+			this.async.multi().toCompletableFuture().get(this.borrowWait.toNanos(), TimeUnit.NANOSECONDS);
+			for (Entry<?> entry : this.entries) {
+				entry.dispatch(this.async);
+			}
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			startFailed(ex);
+		}
+		catch (ExecutionException | TimeoutException ex) {
+			startFailed(ex);
+		}
+		catch (RuntimeException | Error ex) {
+			for (Entry<?> entry : this.entries) {
+				entry.resolve(PipelineOutcome.NOT_SENT, null, ex);
+			}
+			release(false);
+			throw ex;
+		}
+	}
+
+	private void startFailed(Exception ex) {
+		for (Entry<?> entry : this.entries) {
+			entry.resolve(PipelineOutcome.NOT_SENT, null, ex);
+		}
+		release(false);
+		throw new IllegalStateException("could not start MULTI for instance '" + this.instanceName + "'", ex);
 	}
 
 	private boolean awaitAll(long deadlineNanos) {
@@ -354,8 +360,14 @@ final class LettuceRedisTransaction {
 	}
 
 	private void release(boolean reusable) {
+		if (this.released) {
+			return;
+		}
+		this.released = true;
 		try {
-			this.pooled.release(reusable);
+			if (this.pooled != null) {
+				this.pooled.release(reusable);
+			}
 		}
 		finally {
 			this.admission.release();
@@ -394,7 +406,9 @@ final class LettuceRedisTransaction {
 
 		private final String operation;
 
-		private final CompletionStage<T> stage;
+		private final Function<RedisAsyncCommands<byte[], byte[]>, CompletionStage<T>> command;
+
+		private CompletionStage<T> stage;
 
 		private PipelineOutcome outcome;
 
@@ -402,10 +416,14 @@ final class LettuceRedisTransaction {
 
 		private Throwable error;
 
-		Entry(int index, String operation, CompletionStage<T> stage) {
+		Entry(int index, String operation, Function<RedisAsyncCommands<byte[], byte[]>, CompletionStage<T>> command) {
 			this.index = index;
 			this.operation = operation;
-			this.stage = stage;
+			this.command = command;
+		}
+
+		void dispatch(RedisAsyncCommands<byte[], byte[]> async) {
+			this.stage = this.command.apply(async);
 		}
 
 		@Override

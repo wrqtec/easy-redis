@@ -16,7 +16,8 @@
     limitations under the License.
 
 -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>io.github.easyredis</groupId>
@@ -29,23 +30,78 @@
     <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection combine.self="override">scm:git:https://github.com/${owner}/easy-redis.git</connection>
-        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git</developerConnection>
+        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git
+        </developerConnection>
         <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     </scm>
     <description>Manages only Easy Redis module versions.</description>
     <dependencyManagement>
         <dependencies>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-core</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-serializer-jackson</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-serializer-fastjson2</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-serializer-kryo</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-autoconfigure-boot2</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-spring-boot2-starter</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-autoconfigure-boot3</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-spring-boot3-starter</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-lock</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-cache</artifactId><version>${revision}</version></dependency>
-            <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-monitor</artifactId><version>${revision}</version></dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-core</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-serializer-jackson</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-serializer-fastjson2</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-serializer-kryo</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-autoconfigure-boot2</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-spring-boot2-starter</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-autoconfigure-boot3</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-spring-boot3-starter</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-lock</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-ratelimit</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-resilience4j</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-cache</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-monitor</artifactId>
+                <version>${revision}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
     <build>
@@ -53,7 +109,9 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
-                <configuration><flattenMode>bom</flattenMode></configuration>
+                <configuration>
+                    <flattenMode>bom</flattenMode>
+                </configuration>
             </plugin>
         </plugins>
     </build>

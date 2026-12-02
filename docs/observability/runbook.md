@@ -196,16 +196,42 @@
 
 ---
 
-## 路线图（后续里程碑补充的告警）
+## ER-224 Grafana 与 Prometheus 部署
 
-指标目录当前为 v2（新增 `easyredis_pool_active`、`easyredis_pool_idle`、`easyredis_pubsub_subscriptions` 三个 gauge）；告警规则仍停留在 CATALOG_VERSION=1，是有意收敛——**本节仅作规划记录，告警规则中不得引用尚未接入告警的指标**：
+ER-224 提供独立的 meter-catalog v3 看板与组件告警，不改变本文件前面针对
+`docs/observability/prometheus-alerts.yml` 既有告警的处置说明：
 
-- **连接池**：v2 已有活跃/空闲连接 gauge；"池耗尽/获取超时"告警先由 `EasyRedisBackpressureSaturated` 间接覆盖，后续评估是否基于 v2 gauge 增列直接告警（增列时同步提升告警 CATALOG_VERSION、补 promtool 测试）。
-- **Pub/Sub**：v2 已有订阅数 gauge；后续评估"订阅数异常下跌=监听掉线"告警。
-- **重连**：重连次数与重连状态指标上线后，补充"频繁重连/重连失败"告警。
-- **健康**：实例健康检查指标上线后，补充"实例不健康"告警，并与流量切换流程联动；当前实例健康由 readiness（上节）承载。
-- **锁 LOST**：分布式锁丢失指标上线后，补充 critical 级"锁丢失"告警（与 UNKNOWN 同级的强介入语义）。
-- **幂等 UNKNOWN**：幂等重放框架的未决命令指标上线后，细化 `EasyRedisCommandResultUnknown` 的按幂等性分级。
-- **审计失败**：审计日志写入失败指标上线后，补充"审计失败"告警（合规类，需独立通知渠道）。
+- Grafana 看板：`deploy/grafana/easy-redis-dashboard.json`。
+- Prometheus 告警：`deploy/prometheus/easy-redis-alerts.yml`。
+- 样本序列与触发/非触发表达式测试：`deploy/prometheus/easy-redis-alerts.tests.yml`。
+- 完整 panel、规则清单和校验结果：`deploy/README.md`。
 
-上述告警在对应评估完成、规则进入 `prometheus-alerts.yml` 后，再补充本 runbook 与 promtool 测试。
+部署步骤：
+
+1. 在 Grafana 选择 **Dashboards → New → Import**，导入 JSON，选择 Prometheus 数据源。看板的
+   `DS_PROMETHEUS` 变量用于切换数据源，`instance` 变量支持单选、多选与 All；查询只按
+   `instance`、`command`、`outcome` 聚合，不提供 key 或通道筛选。
+2. 将 `easy-redis-alerts.yml` 复制到 Prometheus 规则目录，并加入主配置的 `rule_files`。例如
+   `/etc/prometheus/rules/easy-redis-alerts.yml`。告警阈值是初始基线，应结合业务容量与 SLO 评审，
+   不要把限流拒绝速率当作总请求拒绝百分比。
+3. 在仓库根目录执行 `node scripts/verify-dashboard.js --promtool /path/to/promtool`，分别校验
+   Dashboard JSON、指标/标签白名单、告警 YAML/PromQL、全部看板查询语法与样本测试。仅执行
+   `node scripts/verify-dashboard.js` 时仍做 JSON 和指标一致性检查，但完整 YAML/PromQL 校验需要 promtool。
+4. 发布前再运行 `promtool check rules deploy/prometheus/easy-redis-alerts.yml` 与
+   `promtool test rules deploy/prometheus/easy-redis-alerts.tests.yml`，然后按 Prometheus 的
+   配置重载流程加载规则并确认 Alertmanager 路由。
+
+新增告警处置补充：
+
+- `EasyRedisPoolExhaustionRisk`：`active > 0` 且 `idle == 0` 持续 10 分钟，只是池耗尽风险代理，
+  不是配置最大连接数的精确利用率。先查等待者、延迟和连接泄漏，不要直接扩大连接池。
+- `EasyRedisRateLimitRejectionRateHigh`：按绝对拒绝 ops/s 告警，v3 没有总决策数分母；确认流量与限额是否符合预期。
+- `EasyRedisRateLimitFailureRateHigh` / `EasyRedisRateLimitFailOpen`：对照 Redis/脚本故障与命令失败率；
+  fail-open 一旦出现即为 critical，表示存在未限流窗口，恢复后检查该窗口内是否发生超限流量。
+- `EasyRedisRateLimitClockRollback`：检查 Redis 主机时钟同步与主从切换，不得通过静默放行来消除告警。
+- `EasyRedisBackpressureSaturated`：按前文背压条目排查；新规则使用 `for: 5m`，其余证据链不变。
+
+**v3 覆盖边界**：当前目录没有连接专属失败/重连 Counter、锁获取/等待/丢失/超时指标，也没有背压拒绝或
+准入超时 Counter。看板以命令失败率作为连接/命令路径代理，并对锁及背压拒绝/超时显示明确的缺口说明；
+不会把通用 `script:evalsha`、普通命令失败或水位 Gauge 冒充这些事件。对应专用 meter 进入目录和运行时后，
+才能增加真实 lock、连接与背压拒绝/超时查询及告警。

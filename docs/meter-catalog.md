@@ -1,7 +1,11 @@
 # 指标目录（Meter Catalog）
 
-**目录版本：v2**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
+**目录版本：v3**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
 `easy-redis-core/src/main/java/io/github/easyredis/core/metrics/EasyRedisMeters.java`）
+
+> v3 变更：新增限流 `easyredis.ratelimit.rejected`、`easyredis.ratelimit.failures`、
+> `easyredis.ratelimit.failopen`、`easyredis.ratelimit.clock.rollback` 四个 Counter（均仅
+> `instance` 标签）；既有指标名称、标签与语义不变。
 
 > v2 变更：新增资源水位指标 `easyredis.pool.active`、`easyredis.pool.idle`、
 > `easyredis.pubsub.subscriptions`（均 Gauge、仅 `instance` 标签）；v1 指标的名称、标签与
@@ -41,6 +45,7 @@
 - `io.github.easyredis.core.backpressure.BackpressureGuard` —— 背压指标的取值来源
 - `io.github.easyredis.core.transport.BlockingCommandPool` —— 阻塞连接池水位的取值来源
 - `io.github.easyredis.core.ops.LettucePubSubOps` —— 发布订阅活跃订阅数的取值来源
+- `io.github.easyredis.ratelimit.DefaultEasyRedisRateLimiter` 与 Boot 的 `RateLimiterInterceptor` —— 限流拒绝、运行失败、fail-open 和时钟回拨 Counter 的记录点（来源模块 `easy-redis-ratelimit`）
 
 | 名称 | 类型 | 标签 | 单位 | 语义 |
 | --- | --- | --- | --- | --- |
@@ -53,6 +58,10 @@
 | `easyredis.pool.active`（v2 新增） | Gauge | `instance` | 个（连接数） | 阻塞命令专用连接池（`BlockingCommandPool`）当前被调用方借出的连接数（`maxConnections - availablePermits`）。持续贴近池上限说明阻塞命令正在耗尽独立小池。 |
 | `easyredis.pool.idle`（v2 新增） | Gauge | `instance` | 个（连接数） | 阻塞命令专用连接池中已建立且空闲的连接数。`active + idle` 即池当前持有的物理连接总数。 |
 | `easyredis.pubsub.subscriptions`（v2 新增） | Gauge | `instance` | 个（订阅数） | 当前活跃的发布订阅订阅数（通道与模式订阅合计，`LettucePubSubOps` 的活跃订阅表大小）。 |
+| `easyredis.ratelimit.rejected`（v3 新增） | Counter | `instance` | 次 | 服务端明确返回不允许的限流请求数；不含 Redis/脚本运行失败。 |
+| `easyredis.ratelimit.failures`（v3 新增） | Counter | `instance` | 次 | 限流 Redis/脚本/准入失败数，在应用 FAIL_OPEN/FAIL_CLOSED 之前记录；两种策略共享同一失败信号。 |
+| `easyredis.ratelimit.failopen`（v3 新增） | Counter | `instance` | 次 | 运行故障后经显式 FAIL_OPEN 放行、但没有有效限流决策的业务调用数。该指标非零即表示存在未限流窗口。 |
+| `easyredis.ratelimit.clock.rollback`（v3 新增） | Counter | `instance` | 次 | 限流脚本发现 Redis TIME 早于既有状态的次数；负 elapsed 按 0 处理。异步主从切换是否丢状态无法可靠识别，不单列伪精确计数。 |
 
 ## Prometheus 导出形态
 
@@ -68,6 +77,9 @@
 - Gauge 不加后缀：`easyredis_backpressure_inflight`、
   `easyredis_backpressure_waiting`、`easyredis_backpressure_queued_bytes`、
   `easyredis_pool_active`、`easyredis_pool_idle`、`easyredis_pubsub_subscriptions`。
+- v3 限流 Counter 导出为 `easyredis_ratelimit_rejected_total`、
+  `easyredis_ratelimit_failures_total`、`easyredis_ratelimit_failopen_total`、
+  `easyredis_ratelimit_clock_rollback_total`。
 
 ## 变更规则
 

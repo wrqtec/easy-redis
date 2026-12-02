@@ -67,8 +67,11 @@
         <junit.version>5.12.2</junit.version>
         <assertj.version>3.27.6</assertj.version>
         <testcontainers.version>1.21.4</testcontainers.version>
+        <docker-java.version>3.4.2</docker-java.version>
         <toxiproxy.version>2.1.7</toxiproxy.version>
         <archunit.version>1.4.1</archunit.version>
+        <!-- Resilience4j 1.7.x is Java 8 compatible; Boot BOMs override this with their managed line. -->
+        <resilience4j.version>1.7.0</resilience4j.version>
 
         <maven-compiler-plugin.version>3.14.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.3</maven-surefire-plugin.version>
@@ -99,6 +102,8 @@
         <module>easy-redis-autoconfigure-boot2</module>
         <module>easy-redis-spring-boot2-starter</module>
         <module>easy-redis-lock</module>
+        <module>easy-redis-ratelimit</module>
+        <module>easy-redis-resilience4j</module>
         <module>easy-redis-cache</module>
         <module>easy-redis-monitor</module>
         <module>easy-redis-build-tests</module>
@@ -108,6 +113,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-circuitbreaker</artifactId>
+                <version>${resilience4j.version}</version>
+            </dependency>
             <dependency>
                 <groupId>io.lettuce</groupId>
                 <artifactId>lettuce-core</artifactId>

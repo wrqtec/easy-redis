@@ -99,6 +99,19 @@ class RedisSupportUnitTests {
 	}
 
 	@Test
+	void topologyResolvesVerifiedContainerIpAddresses() {
+		RedisNode node = node("master-0", RedisNodeRole.MASTER, 16379, 26379);
+		RedisNode withContainerIp = new RedisNode(node.getId(), node.getRole(), node.getInternalEndpoint(),
+				node.getDirectEndpoint(), node.getClientEndpoint(),
+				Collections.singletonList(new RedisEndpoint("172.18.0.2", 6379)));
+		RedisTopology topology = RedisTopology.of(RedisDeploymentMode.STANDALONE, null,
+				Collections.singletonList(withContainerIp));
+		assertThat(topology.addressResolver().resolve("172.18.0.2", 6379)).isEqualTo(node.getClientEndpoint());
+		assertThat(withContainerIp.getAnnouncedEndpoints()).containsExactly(node.getInternalEndpoint(),
+				new RedisEndpoint("172.18.0.2", 6379));
+	}
+
+	@Test
 	void diagnosticSnapshotRetainsFailuresLogsAndAddressMappings(@TempDir Path directory) throws Exception {
 		RedisNode node = node("master-0", RedisNodeRole.MASTER, 16379, 26379);
 		RedisProbeResult failed = new RedisProbeResult(node.getClientEndpoint(), false, null, "probe failed", 1234,
@@ -140,17 +153,20 @@ class RedisSupportUnitTests {
 	@Test
 	void clusterNodesParsingKeepsRealEndpointsAndSkipsHandshakes() {
 		String nodes = "id1 redis-master-0:6379@16379 myself,master - 0 16383\r\n"
-				+ "id2 redis-master-1:6379@16379 master - - 16384 32767\n" + "bad :6379@16379 handshake - - 0 0\r\n";
+				+ "id2 redis-master-1:6379@16379 master - - 16384 32767\n"
+				+ "id3 172.18.0.2:6379@16379,redis-master-2 master - - 32768 49151\n"
+				+ "bad :6379@16379 handshake - - 0 0\r\n";
 		assertThat(RedisProbes.parseClusterNodes(nodes)).containsExactly(new RedisEndpoint("redis-master-0", 6379),
-				new RedisEndpoint("redis-master-1", 6379));
+				new RedisEndpoint("redis-master-1", 6379), new RedisEndpoint("redis-master-2", 6379));
 	}
 
 	@Test
-	void reshardFailureStabilizesEveryNodeAndPropagatesTheOriginalError() {
+	void reshardFailureStabilizesEveryMasterAndPropagatesTheOriginalError() {
 		RedisNode source = node("master-0", RedisNodeRole.MASTER, 16379, 26379);
 		RedisNode target = node("master-1", RedisNodeRole.MASTER, 16380, 26380);
+		RedisNode replica = node("replica-0", RedisNodeRole.REPLICA, 16381, 26381);
 		RedisTopology topology = RedisTopology.of(RedisDeploymentMode.CLUSTER, null,
-				new ArrayList<>(Arrays.asList(source, target)));
+				new ArrayList<>(Arrays.asList(source, target, replica)));
 		final List<String> calls = new ArrayList<>();
 		RedisProbes.ReshardControl control = new RedisProbes.ReshardControl() {
 			@Override
@@ -188,8 +204,10 @@ class RedisSupportUnitTests {
 		assertThatIllegalStateException()
 			.isThrownBy(() -> RedisProbes.reshardEmptySlot(topology, 0, source, target, control))
 			.withMessageContaining("boom");
-		assertThat(calls).contains("stable-master-0", "stable-master-1", "owner-master-0->id-master-0",
-				"owner-master-1->id-master-0");
+		assertThat(calls)
+			.contains("stable-master-0", "stable-master-1", "owner-master-0->id-master-0",
+					"owner-master-1->id-master-0")
+			.doesNotContain("stable-replica-0", "owner-replica-0->id-master-0");
 	}
 
 	@Test
@@ -252,7 +270,7 @@ class RedisSupportUnitTests {
 	}
 
 	static boolean dockerUnavailable() {
-		return !BoundedExecutor.call("unit-test Docker availability", Duration.ofSeconds(5), new Callable<Boolean>() {
+		return !BoundedExecutor.call("unit-test Docker availability", Duration.ofSeconds(30), new Callable<Boolean>() {
 			@Override
 			public Boolean call() {
 				return DockerClientFactory.instance().isDockerAvailable();

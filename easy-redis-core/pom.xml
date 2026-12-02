@@ -16,33 +16,75 @@
     limitations under the License.
 
 -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <parent><groupId>io.github.easyredis</groupId><artifactId>easy-redis-parent</artifactId><version>${revision}</version></parent>
+    <parent>
+        <groupId>io.github.easyredis</groupId>
+        <artifactId>easy-redis-parent</artifactId>
+        <version>${revision}</version>
+    </parent>
     <artifactId>easy-redis-core</artifactId>
     <name>Easy Redis Core</name>
     <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection combine.self="override">scm:git:https://github.com/${owner}/easy-redis.git</connection>
-        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git</developerConnection>
+        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git
+        </developerConnection>
         <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     </scm>
-    <properties><automatic.module.name>io.github.easyredis.core</automatic.module.name></properties>
+    <properties>
+        <automatic.module.name>io.github.easyredis.core</automatic.module.name>
+    </properties>
     <dependencies>
-        <dependency><groupId>io.lettuce</groupId><artifactId>lettuce-core</artifactId></dependency>
-        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
         <!-- optional: when a MeterRegistry is supplied the metrics facade binds real meters;
              without it every recording is a no-op and core never requires micrometer -->
-        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId><optional>true</optional></dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <optional>true</optional>
+        </dependency>
         <!-- test-only: percentile-histogram buckets are only observable on a registry
              that publishes them (SimpleMeterRegistry reports no buckets by design) -->
-        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>io.netty</groupId><artifactId>netty-common</artifactId></dependency>
-        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- test-only: four-topology Testcontainers fixtures for the core client TCK -->
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-test-support</artifactId><version>${revision}</version><scope>test</scope></dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-test-support</artifactId>
+            <version>${revision}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>

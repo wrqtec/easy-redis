@@ -106,6 +106,10 @@ class MicrometerEasyRedisMetricsTests {
 				MetricsSettings.builder().enabled(false).build());
 		metrics.recordCommand("string.get", CommandOutcome.SUCCESS, Duration.ofMillis(3));
 		metrics.recordSlowCommand("string.get");
+		metrics.recordRateLimitRejection();
+		metrics.recordRateLimitFailure();
+		metrics.recordRateLimitFailOpen();
+		metrics.recordRateLimitClockRollback();
 		assertThat(this.registry.getMeters()).isEmpty();
 	}
 
@@ -166,6 +170,22 @@ class MicrometerEasyRedisMetricsTests {
 			.tags(EasyRedisMeters.TAG_INSTANCE, "orders")
 			.gauge()
 			.value()).isEqualTo(2.0d);
+	}
+
+	@Test
+	void rateLimitCountersUseOnlyTheInstanceTag() {
+		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
+				MetricsSettings.defaults());
+		metrics.recordRateLimitRejection();
+		metrics.recordRateLimitFailure();
+		metrics.recordRateLimitFailOpen();
+		metrics.recordRateLimitClockRollback();
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_REJECTED).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAILURES).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAIL_OPEN).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_CLOCK_ROLLBACK).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAIL_OPEN).counter().getId().getTags())
+			.containsExactly(io.micrometer.core.instrument.Tag.of(EasyRedisMeters.TAG_INSTANCE, "orders"));
 	}
 
 	@Test

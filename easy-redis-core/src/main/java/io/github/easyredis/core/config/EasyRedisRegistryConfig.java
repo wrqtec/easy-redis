@@ -40,11 +40,14 @@ public final class EasyRedisRegistryConfig {
 
 	private final String explicitPrimaryName;
 
+	private final ClientResourcesSettings clientResources;
+
 	private EasyRedisRegistryConfig(Map<String, EasyRedisInstanceConfig> instances, String primaryName,
-			String explicitPrimaryName) {
+			String explicitPrimaryName, ClientResourcesSettings clientResources) {
 		this.instances = Collections.unmodifiableMap(new LinkedHashMap<>(instances));
 		this.primaryName = primaryName;
 		this.explicitPrimaryName = explicitPrimaryName;
+		this.clientResources = clientResources;
 	}
 
 	/**
@@ -55,6 +58,22 @@ public final class EasyRedisRegistryConfig {
 	 * @return validated registry configuration
 	 */
 	public static EasyRedisRegistryConfig of(List<EasyRedisInstanceConfig> instances, String explicitPrimary) {
+		return of(instances, explicitPrimary, ClientResourcesSettings.defaults());
+	}
+
+	/**
+	 * Build and validate a registry configuration with shared client resource settings.
+	 * @param instances the instance configurations, at least one
+	 * @param explicitPrimary the explicitly configured primary instance name, or
+	 * {@code null}
+	 * @param clientResources shared managed resource settings
+	 * @return validated registry configuration
+	 */
+	public static EasyRedisRegistryConfig of(List<EasyRedisInstanceConfig> instances, String explicitPrimary,
+			ClientResourcesSettings clientResources) {
+		if (clientResources == null) {
+			throw new NullPointerException("clientResources");
+		}
 		if (instances == null || instances.isEmpty()) {
 			throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_NO_NODES,
 					"At least one redis instance must be configured — easy-redis never starts with zero instances");
@@ -68,7 +87,7 @@ public final class EasyRedisRegistryConfig {
 			}
 		}
 		String primary = resolvePrimary(byName, explicitPrimary);
-		return new EasyRedisRegistryConfig(byName, primary, explicitPrimary);
+		return new EasyRedisRegistryConfig(byName, primary, explicitPrimary, clientResources);
 	}
 
 	private static String resolvePrimary(Map<String, EasyRedisInstanceConfig> byName, String explicitPrimary) {
@@ -116,6 +135,14 @@ public final class EasyRedisRegistryConfig {
 	 */
 	public String getPrimaryName() {
 		return this.primaryName;
+	}
+
+	/**
+	 * Return the settings used to create shared, framework-owned client resources.
+	 * @return immutable client resource settings
+	 */
+	public ClientResourcesSettings getClientResources() {
+		return this.clientResources;
 	}
 
 	/**

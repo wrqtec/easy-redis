@@ -388,14 +388,14 @@ public abstract class CoreClientContract {
 	@Test
 	@Order(9)
 	void hyperLogLogSemantics() {
-		String key = "contract:hll:visitors";
+		String key = "{contract:hll}.visitors";
 		for (int i = 0; i < 100; i++) {
 			client().hyperLogLog().add(key, "user-" + i);
 		}
 		assertThat(client().hyperLogLog().count(key)).isBetween(90L, 110L);
-		String other = "contract:hll:other";
+		String other = "{contract:hll}.other";
 		client().hyperLogLog().add(other, "user-50", "user-500");
-		String merged = "contract:hll:merged";
+		String merged = "{contract:hll}.merged";
 		client().hyperLogLog().merge(merged, key, other);
 		assertThat(client().hyperLogLog().count(merged)).isBetween(95L, 115L);
 	}

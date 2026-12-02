@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.core.transport;
 
+import java.time.Duration;
+
 import io.lettuce.core.api.StatefulConnection;
 
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
@@ -50,6 +52,15 @@ public interface EasyRedisConnectionFactory extends AutoCloseable {
 	 * @return the mode
 	 */
 	RedisMode getMode();
+
+	/**
+	 * Update the command timeout without replacing the client or its connections. Custom
+	 * factories that do not support runtime updates reject the refresh transaction.
+	 * @param timeout validated command timeout
+	 */
+	default void updateCommandTimeout(Duration timeout) {
+		throw new UnsupportedOperationException("This connection factory does not support command-timeout refresh");
+	}
 
 	/**
 	 * Return the master-pinned multiplexed connection, creating it on first use.
@@ -89,6 +100,49 @@ public interface EasyRedisConnectionFactory extends AutoCloseable {
 	 * @return the pipeline connection pool
 	 */
 	BlockingCommandPool getPipelinePool();
+
+	/**
+	 * Borrow a connection on which MULTI, all queued commands and EXEC are guaranteed to
+	 * use the same physical master. Cluster callers provide the first command's hash
+	 * slot; key-less transactions pass {@code null}. The default preserves source
+	 * compatibility for custom factories, while the Lettuce factory overrides this with
+	 * master-pinned direct connections rather than routing proxies.
+	 * @param maxWait bounded pool wait
+	 * @param slot Cluster hash slot, or {@code null} outside Cluster/for key-less
+	 * commands
+	 * @return exclusive transaction connection lease
+	 */
+	default TransactionConnection acquireTransactionConnection(Duration maxWait, Integer slot) {
+		BlockingCommandPool.PooledConnection pooled = getPipelinePool().acquire(maxWait);
+		return new TransactionConnection() {
+			@Override
+			public StatefulConnection<byte[], byte[]> connection() {
+				return pooled.connection();
+			}
+
+			@Override
+			public void release(boolean reusable) {
+				pooled.release(reusable);
+			}
+		};
+	}
+
+	/**
+	 * Exclusive transaction connection. Ambiguous protocol outcomes must be released with
+	 * {@code reusable=false}; this both closes the socket and returns the pool permit.
+	 */
+	interface TransactionConnection extends AutoCloseable {
+
+		StatefulConnection<byte[], byte[]> connection();
+
+		void release(boolean reusable);
+
+		@Override
+		default void close() {
+			release(true);
+		}
+
+	}
 
 	/**
 	 * Synchronously verify reachability (PING on the master connection). Used by the

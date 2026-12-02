@@ -77,6 +77,22 @@ public interface EasyRedisMetrics {
 	default void bindPubSubSubscriptionGauge(String instanceName, IntSupplier activeSubscriptionCount) {
 	}
 
+	/** Record one definitive rate-limit rejection. */
+	default void recordRateLimitRejection() {
+	}
+
+	/** Record one rate-limit Redis/script failure, before applying failure policy. */
+	default void recordRateLimitFailure() {
+	}
+
+	/** Record one invocation allowed by fail-open after a rate-limit failure. */
+	default void recordRateLimitFailOpen() {
+	}
+
+	/** Record one Redis server-clock rollback observed by a rate-limit script. */
+	default void recordRateLimitClockRollback() {
+	}
+
 	/**
 	 * @return a metrics facade that records nothing
 	 */

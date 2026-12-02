@@ -29,7 +29,12 @@ import io.github.easyredis.core.exception.ConnectionAcquisitionException;
 import io.github.easyredis.core.exception.ResultUnknownException;
 import io.github.easyredis.core.metrics.CommandOutcome;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.observability.EasyRedisObservation;
+import io.github.easyredis.core.observability.EasyRedisObservation.CommandObservation;
+import io.github.easyredis.core.observability.EasyRedisObservation.Scope;
 import io.github.easyredis.core.observability.SlowCommandLogger;
+import io.github.easyredis.core.resilience.RedisCommandContext;
+import io.github.easyredis.core.resilience.RedisCommandExecutor;
 import io.github.easyredis.core.retry.RetryExecutor;
 import io.github.easyredis.core.retry.RetryMatrix.CommandCategory;
 import io.github.easyredis.core.retry.RetrySettings;
@@ -67,11 +72,15 @@ final class LettuceCommandExecutor {
 
 	private final RetrySettings retrySettings;
 
-	private final Duration commandTimeout;
+	private volatile Duration commandTimeout;
 
 	private final EasyRedisMetrics metrics;
 
 	private final SlowCommandLogger slowLog;
+
+	private final RedisCommandExecutor commandExecutor;
+
+	private final EasyRedisObservation observation;
 
 	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
 			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout) {
@@ -81,6 +90,20 @@ final class LettuceCommandExecutor {
 	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
 			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout,
 			EasyRedisMetrics metrics, SlowCommandLogger slowLog) {
+		this(factory, backpressure, scopeManager, retrySettings, commandTimeout, metrics, slowLog, null);
+	}
+
+	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
+			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout,
+			EasyRedisMetrics metrics, SlowCommandLogger slowLog, RedisCommandExecutor commandExecutor) {
+		this(factory, backpressure, scopeManager, retrySettings, commandTimeout, metrics, slowLog, commandExecutor,
+				EasyRedisObservation.noop());
+	}
+
+	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
+			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout,
+			EasyRedisMetrics metrics, SlowCommandLogger slowLog, RedisCommandExecutor commandExecutor,
+			EasyRedisObservation observation) {
 		this.factory = factory;
 		this.backpressure = backpressure;
 		this.scopeManager = scopeManager;
@@ -89,6 +112,12 @@ final class LettuceCommandExecutor {
 		this.commandTimeout = commandTimeout;
 		this.metrics = (metrics != null) ? metrics : EasyRedisMetrics.noop();
 		this.slowLog = slowLog;
+		this.commandExecutor = (commandExecutor != null) ? commandExecutor : RedisCommandExecutor.direct();
+		this.observation = (observation != null) ? observation : EasyRedisObservation.noop();
+	}
+
+	void updateCommandTimeout(Duration commandTimeout) {
+		this.commandTimeout = commandTimeout;
 	}
 
 	/**
@@ -120,6 +149,13 @@ final class LettuceCommandExecutor {
 	 */
 	<T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes, String detail,
 			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
+		return this.commandExecutor.execute(context, () -> observeSync(operation,
+				() -> executeSync(operation, category, readOnly, estimatedBytes, detail, command)));
+	}
+
+	private <T> T executeSync(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
+			String detail, Function<StatefulConnection<byte[], byte[]>, T> command) {
 		Supplier<T> admitted = () -> {
 			try (BackpressureGuard.Permit permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes)) {
 				long startNanos = System.nanoTime();
@@ -171,39 +207,66 @@ final class LettuceCommandExecutor {
 	 */
 	<T> CompletableFuture<T> executeAsync(String operation, boolean readOnly, long estimatedBytes, String detail,
 			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
+		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
+		return this.commandExecutor.executeAsync(context,
+				() -> executeAsyncInternal(operation, readOnly, estimatedBytes, detail, command));
+	}
+
+	private <T> CompletableFuture<T> executeAsyncInternal(String operation, boolean readOnly, long estimatedBytes,
+			String detail, Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
 		CompletableFuture<T> result = new CompletableFuture<>();
+		CommandObservation observed = startObservation(operation);
 		Admission admission;
 		BackpressureGuard.Permit permit;
+		Scope admissionScope = observed.openScope();
 		try {
 			admission = admit();
 			permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes);
 		}
 		catch (RuntimeException ex) {
+			admissionScope.close();
+			observed.error(ex);
+			observed.stop();
 			result.completeExceptionally(ex);
 			return result;
 		}
+		admissionScope.close();
+		Scope dispatchScope = observed.openScope();
 		try {
 			CompletionStage<T> stage = command.apply(acquire(readOnly, operation));
 			BackpressureGuard.Permit heldPermit = permit;
 			long startNanos = System.nanoTime();
 			stage.whenComplete((value, failure) -> {
-				heldPermit.close();
-				admission.release();
-				if (failure != null) {
-					record(operation, asyncOutcome(failure), startNanos, detail);
-					result.completeExceptionally(failure);
+				Scope completionScope = observed.openScope();
+				try {
+					heldPermit.close();
+					admission.release();
+					if (failure != null) {
+						observed.error(failure);
+						record(operation, asyncOutcome(failure), startNanos, detail);
+						result.completeExceptionally(failure);
+					}
+					else {
+						record(operation, CommandOutcome.SUCCESS, startNanos, detail);
+						result.complete(value);
+					}
 				}
-				else {
-					record(operation, CommandOutcome.SUCCESS, startNanos, detail);
-					result.complete(value);
+				finally {
+					completionScope.close();
+					observed.stop();
 				}
 			});
 		}
 		catch (RuntimeException ex) {
 			permit.close();
 			admission.release();
+			dispatchScope.close();
+			observed.error(ex);
+			observed.stop();
 			result.completeExceptionally(ex);
+			return result;
 		}
+		dispatchScope.close();
 		return result;
 	}
 
@@ -233,6 +296,13 @@ final class LettuceCommandExecutor {
 	 */
 	<T> T executeBlocking(String operation, Duration maxWait, String detail,
 			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
+		return this.commandExecutor.execute(context,
+				() -> observeSync(operation, () -> executeBlockingInternal(operation, maxWait, detail, command)));
+	}
+
+	private <T> T executeBlockingInternal(String operation, Duration maxWait, String detail,
+			Function<StatefulConnection<byte[], byte[]>, T> command) {
 		Supplier<T> admitted = () -> {
 			long startNanos = System.nanoTime();
 			try {
@@ -246,6 +316,26 @@ final class LettuceCommandExecutor {
 			}
 		};
 		return WorkScopes.execute(this.scopeManager, admitted);
+	}
+
+	private <T> T observeSync(String operation, Supplier<T> action) {
+		CommandObservation observed = startObservation(operation);
+		Scope scope = observed.openScope();
+		try {
+			return action.get();
+		}
+		catch (RuntimeException | Error ex) {
+			observed.error(ex);
+			throw ex;
+		}
+		finally {
+			scope.close();
+			observed.stop();
+		}
+	}
+
+	private CommandObservation startObservation(String operation) {
+		return this.observation.start(this.factory.getInstanceName(), operation);
 	}
 
 	/**

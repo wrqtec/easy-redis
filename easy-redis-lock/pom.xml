@@ -16,19 +16,76 @@
     limitations under the License.
 
 -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <parent><groupId>io.github.easyredis</groupId><artifactId>easy-redis-parent</artifactId><version>${revision}</version></parent>
+    <parent>
+        <groupId>io.github.easyredis</groupId>
+        <artifactId>easy-redis-parent</artifactId>
+        <version>${revision}</version>
+    </parent>
     <artifactId>easy-redis-lock</artifactId>
     <name>Easy Redis Lock</name>
     <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection combine.self="override">scm:git:https://github.com/${owner}/easy-redis.git</connection>
-        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git</developerConnection>
+        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git
+        </developerConnection>
         <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     </scm>
-    <properties><automatic.module.name>io.github.easyredis.lock</automatic.module.name></properties>
+    <properties>
+        <automatic.module.name>io.github.easyredis.lock</automatic.module.name>
+    </properties>
     <dependencies>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-core</artifactId><version>${revision}</version></dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-core</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <!-- test scope: SlotHash powers the Cluster same-slot assertions (ER-200) -->
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- DefaultClientResources exposes Netty Future in the real-client shutdown signature. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- test scope: real-Redis fault-injection ITs under -Pdocker-verify (ER-205) -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-test-support</artifactId>
+            <version>${revision}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <!-- exposes the package-private lock test stubs to the Boot aspect tests (ER-204) -->
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

@@ -47,9 +47,11 @@ public final class RedisAddressResolver {
 		this.preferProxy = preferProxy;
 		this.byInternalEndpoint = new LinkedHashMap<>();
 		for (RedisNode node : topology.getNodes()) {
-			RedisNode previous = this.byInternalEndpoint.put(node.getInternalEndpoint(), node);
-			if (previous != null) {
-				throw new IllegalArgumentException("Duplicate internal endpoint: " + node.getInternalEndpoint());
+			for (RedisEndpoint announced : node.getAnnouncedEndpoints()) {
+				RedisNode previous = this.byInternalEndpoint.put(announced, node);
+				if (previous != null) {
+					throw new IllegalArgumentException("Duplicate internal endpoint: " + announced);
+				}
 			}
 		}
 	}

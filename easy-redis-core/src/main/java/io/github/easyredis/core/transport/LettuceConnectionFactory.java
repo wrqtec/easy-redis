@@ -15,6 +15,7 @@
  */
 package io.github.easyredis.core.transport;
 
+import java.time.Duration;
 import java.util.List;
 
 import io.lettuce.core.AbstractRedisClient;
@@ -51,6 +52,8 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 
 	private final EasyRedisClientResources clientResources;
 
+	private final SharedClientResources.Lease resourcesLease;
+
 	private final AbstractRedisClient client;
 
 	private final List<RedisURI> dataUris;
@@ -67,6 +70,8 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 
 	private BlockingCommandPool pipelinePool;
 
+	private MasterPinnedTransactionPool transactionPool;
+
 	private boolean closed;
 
 	/**
@@ -78,13 +83,27 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 	public LettuceConnectionFactory(EasyRedisInstanceConfig config, EasyRedisClientResources clientResources) {
 		this.config = config;
 		this.clientResources = clientResources;
+		this.resourcesLease = null;
 		this.dataUris = (config.getMode() != RedisMode.SENTINEL) ? RedisUris.dataUris(config) : null;
 		this.sentinelUri = (config.getMode() == RedisMode.SENTINEL) ? RedisUris.sentinelUri(config) : null;
-		this.client = createClient();
+		this.client = createClient(clientResources.acquire());
 	}
 
-	private AbstractRedisClient createClient() {
-		io.lettuce.core.resource.ClientResources resources = this.clientResources.acquire();
+	/**
+	 * Create a factory from an already-acquired shared resource lease.
+	 * @param config the validated instance configuration
+	 * @param resourcesLease lease pinned before a possible concurrent resource rebuild
+	 */
+	public LettuceConnectionFactory(EasyRedisInstanceConfig config, SharedClientResources.Lease resourcesLease) {
+		this.config = config;
+		this.clientResources = resourcesLease.getResources();
+		this.resourcesLease = resourcesLease;
+		this.dataUris = (config.getMode() != RedisMode.SENTINEL) ? RedisUris.dataUris(config) : null;
+		this.sentinelUri = (config.getMode() == RedisMode.SENTINEL) ? RedisUris.sentinelUri(config) : null;
+		this.client = createClient(resourcesLease.getDelegate());
+	}
+
+	private AbstractRedisClient createClient(io.lettuce.core.resource.ClientResources resources) {
 		try {
 			ClientOptions base = baseOptions(this.config);
 			switch (this.config.getMode()) {
@@ -125,8 +144,17 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 			}
 		}
 		catch (RuntimeException | Error ex) {
-			this.clientResources.release();
+			releaseResources();
 			throw ex;
+		}
+	}
+
+	private void releaseResources() {
+		if (this.resourcesLease != null) {
+			this.resourcesLease.close();
+		}
+		else {
+			this.clientResources.release();
 		}
 	}
 
@@ -215,6 +243,17 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 		return this.pipelinePool;
 	}
 
+	@Override
+	public synchronized EasyRedisConnectionFactory.TransactionConnection acquireTransactionConnection(Duration maxWait,
+			Integer slot) {
+		checkOpen();
+		if (this.transactionPool == null) {
+			this.transactionPool = new MasterPinnedTransactionPool(this.config, this.client.getResources(),
+					this::getConnection);
+		}
+		return this.transactionPool.acquire(maxWait, slot);
+	}
+
 	private StatefulConnection<byte[], byte[]> connect(ReadFrom readFrom) {
 		switch (this.config.getMode()) {
 			case CLUSTER: {
@@ -269,6 +308,18 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 		}
 	}
 
+	/**
+	 * Apply a command-timeout-only runtime update without replacing any connection.
+	 * @param timeout validated command timeout
+	 */
+	public synchronized void updateCommandTimeout(Duration timeout) {
+		checkOpen();
+		this.client.setDefaultTimeout(timeout);
+		if (this.transactionPool != null) {
+			this.transactionPool.updateCommandTimeout(timeout);
+		}
+	}
+
 	@Override
 	public synchronized void close() {
 		if (this.closed) {
@@ -284,11 +335,14 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 		if (this.pipelinePool != null) {
 			this.pipelinePool.close();
 		}
+		if (this.transactionPool != null) {
+			this.transactionPool.close();
+		}
 		try {
 			this.client.shutdown();
 		}
 		finally {
-			this.clientResources.release();
+			releaseResources();
 		}
 	}
 

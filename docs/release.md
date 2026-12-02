@@ -145,3 +145,20 @@ Windows 注意：javadoc 编码已固化在根 pom（`<encoding>UTF-8</encoding>
 - 2026-11-23：主构建失败根因定位（javadoc `{@link}` 缺陷 + GBK 编码）；可复现构建失败证据留存 `.reproducible-build/`；check-release-environment 5 用例干跑；prepare-release dry-run（70+4 处改写，21 POMs）。
 - 2026-11-24：`-Dencoding=UTF-8 -Dmaven.javadoc.skip=true` 全量构建 BUILD SUCCESS（17 模块，core/boot2/boot3/序列化契约测试全绿）产出 SBOM；CycloneDX 1.6 官方 schema 校验通过（96 components）；发现 serialNumber 门禁冲突；`verify-sbom.sh` 端到端受本机网络限制未跑通（schema 手工补齐后同等校验通过）。
 - 2026-11-25：javadoc `{@link}` 缺陷修复（`RedisSerializationException`）+ 根 pom javadoc 显式 UTF-8 编码；`verify-sbom.sh` serialNumber 不变量放宽（缺席合法，裁决=可复现构建优先）；boot2/boot3 配置元数据 hints 修正（mode `master-replica`、read-preference `master/replica/prefer-replica`）；`-Pquality,release-artifacts clean verify` 复验 BUILD SUCCESS（23 模块，17:58 min，门禁 1/2 转"通过"）；`verify-sbom.sh` 端到端跑通（门禁 6 转"通过"）；`verify-reproducible.sh` 复验 PASS（87 产物字节级一致，门禁 8 转"通过"，证据留存 `.reproducible-build/`）；ER-150 四模式 TCK+六示例交付（587 测试基线）；ER-151 故障与安全验收 28 项新单测全绿。
+
+## 3. v0.2 M2 本机验收记录
+
+2026-12-02 在 Windows 11、JDK 17、Docker 29.2.1 上完成以下补充验收。Redis 使用固定 digest 的 `7.4.2-alpine` 镜像，Toxiproxy 使用 `2.12.0`；为避免外网镜像仓库超时，本机将已按 digest 拉取的镜像映射为测试参数中的本地引用。所有 Redis/Lua/故障测试均启动真实容器，没有 mock、embedded Redis 或条件跳过。
+
+| 范围 | 实际结果 |
+| --- | --- |
+| `easy-redis-test-support` | 单元测试 17 项（仅“Docker 不可用”用例因本机 Docker 可用而条件跳过）；真实 IT 16 项通过，覆盖 Cluster、MasterReplica、Sentinel、Standalone、Toxiproxy、Prometheus |
+| `easy-redis-core` | 单元测试 409 项通过；真实 IT 73 项通过：Cluster 20、MasterReplica 17、Sentinel 17、Standalone 16、StandaloneFaultInjection 3 |
+| `easy-redis-lock` | 单元测试 90 项通过；真实 IT 3 项通过：真实 Lua/锁等待、Sentinel failover/fencing、Redis kill fail-closed，以及真实 OS 多进程互斥 |
+| `easy-redis-ratelimit` | 单元测试 12 项通过；真实 IT 3 项通过：真实 Lua burst/并发/script reload、Sentinel failover 窗口、Redis kill 异常传播 |
+| Grafana/Prometheus | 22 panels、19 个查询、11 条告警、22 个固定规则样例通过；规则由 Prometheus `v2.53.0` 的 promtool 验证 |
+| M2 质量门禁 | JDK 17 下 format/license/Checkstyle/dependency analysis 通过；相关 core、lock、ratelimit、resilience4j、Boot2、Boot3 测试全部通过 |
+
+事务修复已覆盖四种拓扑的同一合同：Cluster 跨槽在发送任何 Redis 命令前失败，其余事务使用按拓扑发现的独立 master 连接。`MULTI`、业务命令、`EXEC` 固定在同一物理连接；Sentinel 每次借用重新发现 master。故障注入用例验证命令在途断链返回 `ResultUnknownException`，不自动重放。
+
+上述数字是 M2 验收记录，不替代第 1 节正式发布前的跨 Boot/JDK、Revapi、SBOM/Trivy、可复现构建和外部消费端检查。M3 的连接 generation、外部配置源、审计持久化等仍未包含在 v0.2 中。

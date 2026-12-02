@@ -22,6 +22,7 @@ import java.util.Map;
 
 import io.github.easyredis.core.config.CapacitySettings;
 import io.github.easyredis.core.config.ClusterSettings;
+import io.github.easyredis.core.config.ClientResourcesSettings;
 import io.github.easyredis.core.config.Credentials;
 import io.github.easyredis.core.config.CrossSlotPolicy;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
@@ -116,7 +117,28 @@ public final class SpecConverter {
 				configs.add(toInstanceConfig(name, instanceSpec, PREFIX + ".instances." + name));
 			}
 		}
-		return EasyRedisRegistryConfig.of(configs, spec.getPrimaryInstance());
+		return EasyRedisRegistryConfig.of(configs, spec.getPrimaryInstance(),
+				toClientResourcesSettings(spec.getClientResources()));
+	}
+
+	private static ClientResourcesSettings toClientResourcesSettings(ClientResourcesSpec spec) {
+		ClientResourcesSettings.Builder builder = ClientResourcesSettings.builder();
+		if (spec == null) {
+			return builder.build();
+		}
+		if (spec.getIoThreads() != null) {
+			builder.ioThreads(spec.getIoThreads());
+		}
+		if (spec.getComputationThreads() != null) {
+			builder.computationThreads(spec.getComputationThreads());
+		}
+		if (spec.getShutdownQuietPeriod() != null) {
+			builder.shutdownQuietPeriod(spec.getShutdownQuietPeriod());
+		}
+		if (spec.getShutdownTimeout() != null) {
+			builder.shutdownTimeout(spec.getShutdownTimeout());
+		}
+		return builder.build();
 	}
 
 	private static boolean hasTopLevelInstance(EasyRedisSpec spec) {

@@ -289,67 +289,67 @@
 
 ### 5.1 分布式锁
 
-- [ ] **ER-200 实现锁存储与原子 Lua**  
+- [x] **ER-200 实现锁存储与原子 Lua**  
   单锁使用单 Hash，owner token、重入计数、租约和可选 fencing 同事务处理；重入不重复 INCR fencing。  
   **验收**：首次获取/重入/续期/解锁脚本通过原子性与 Cluster 同 slot 测试。
 
-- [ ] **ER-201 实现锁会话状态机**  
+- [x] **ER-201 实现锁会话状态机**  
   实现 ACQUIRING/HELD/LOST/RELEASE_UNKNOWN/RELEASED；固定租约按 Redis 时间和本地单调 deadline 到期转 LOST。  
   **验收**：超时、GC 停顿、误释放、重入顺序和 RELEASE_UNKNOWN 对账路径有对抗性测试。
 
-- [ ] **ER-202 实现有界共享 watchdog**  
+- [x] **ER-202 实现有界共享 watchdog**  
   单 scheduler 按到期时间管理全部锁，支持取消、失续通知和停机归属；不得每锁创建线程。  
   **验收**：大量锁下线程数稳定；Redis TIME 漂移、失续和任务未结束均有测试。
 
-- [ ] **ER-203 实现等待与唤醒**  
+- [x] **ER-203 实现等待与唤醒**  
   先订阅再尝试获取，Pub/Sub 丢消息时有定时复查；共享订阅连接和有界等待者，不每 waiter 建连接。  
   **验收**：高竞争下无惊群、订阅泄漏和永久等待；等待超时可取消并释放资源。
 
-- [ ] **ER-204 实现锁程序化 API 与 @EasyLock**  
+- [x] **ER-204 实现锁程序化 API 与 @EasyLock**  
   提供 `Optional<LockHandle>`、显式 fencing 配置、LockFailureHandler 和 AOP order；fail-closed 为默认。  
   **验收**：try-with-resources 无未持锁执行窗口；自调用、事务顺序、SpEL 和命名实例有测试。
 
-- [ ] **ER-205 执行锁专项故障套件**  
+- [x] **ER-205 执行锁专项故障套件**  
   覆盖互斥、固定租约自然到期、续期失败、停机超时、主从切换、进程崩溃、长 GC 和多进程竞争。  
   **验收**：不能保证互斥的路径进入 LOST/告警；文档明确 fencing 必须由被保护资源验证。
 
 ### 5.2 限流
 
-- [ ] **ER-210 实现定点数令牌桶与可选精确滑窗**  
+- [x] **ER-210 实现定点数令牌桶与可选精确滑窗**  
   使用 Redis TIME、Lua 原子计算、capacity/burst、参数 generation；不用未经论证的近似算法冒充精确窗口。  
   **验收**：定点运算边界、并发精度、时钟和 Cluster 单 key 测试通过。
 
-- [ ] **ER-211 实现 @RateLimiter 与故障策略**  
+- [x] **ER-211 实现 @RateLimiter 与故障策略**  
   支持 SpEL、命名实例、fail-open/fail-closed、RateLimitRejectHandler 和固定 AOP 顺序。  
   **验收**：Redis 作用域内共享计数；故障切换丢窗口和 fail-open 风险有显式文档与指标。
 
-- [ ] **ER-212 执行限流精度与故障测试**  
+- [x] **ER-212 执行限流精度与故障测试**  
   覆盖 burst、时间回拨、主从切换、脚本重载、参数变更和高并发。  
   **验收**：算法结果与模型误差在声明范围内；失败路径不静默放行。
 
 ### 5.3 热更新、追踪与降级
 
-- [ ] **ER-220 实现参数热更新端口**  
+- [x] **ER-220 实现参数热更新端口**  
   仅白名单参数允许热更新；通过不可变 InstanceRegistry 替换、listener 通知和失败回滚。  
   **验收**：更新顺序、并发更新、非法值、回滚和事件丢失有测试；不支持动态增删实例。
 
-- [ ] **ER-221 实现共享 ClientResources 动态重建**  
+- [x] **ER-221 实现共享 ClientResources 动态重建**  
   参数更新影响共享资源时先构建候选资源，成功后原子替换，失败保留旧资源。  
   **验收**：部分实例更新失败不会留下半套共享 EventLoop；引用计数无泄漏。
 
-- [ ] **ER-222 实现 Boot2/Boot3 Observation/Brave 适配**  
+- [x] **ER-222 实现 Boot2/Boot3 Observation/Brave 适配**  
   分版本接入链路追踪，span 属性采用低基数白名单。  
   **验收**：同步、异步、监听和组件调用的上下文传播正确；无 key/value 高基数标签。
 
-- [ ] **ER-223 实现可选 Resilience4j 与降级 SPI**  
+- [x] **ER-223 实现可选 Resilience4j 与降级 SPI**  
   熔断器独立模块，RedisFallbackHandler 不默认返回 null 或伪装成功。  
   **验收**：降级是显式业务选择；配置和测试覆盖 fail-open/fail-closed 与恢复路径。
 
-- [ ] **ER-224 提供 Grafana Dashboard 和组件告警**  
+- [x] **ER-224 提供 Grafana Dashboard 和组件告警**  
   建立连接、延迟、慢命令、池、锁、限流和背压看板；组件告警随对应组件交付。  
   **验收**：看板查询与实际指标目录一致，使用测试数据验证。
 
-- [ ] **ER-225 执行 v0.2 发布验收**  
+- [x] **ER-225 执行 v0.2 发布验收**  
   汇总锁/限流报告、热更新、追踪、看板、资源泄漏和文档。  
   **验收**：锁和限流故障套件全部通过，新增能力在 Boot2/Boot3 均验证。
 

@@ -16,8 +16,13 @@
 package io.github.easyredis.autoconfigure.boot2;
 
 import java.lang.reflect.Type;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
+import io.github.easyredis.core.refresh.EasyRedisRefreshPort;
+import io.github.easyredis.core.refresh.EasyRedisRefreshResult;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
 import io.github.easyredis.core.serializer.EasyRedisSerializer;
@@ -31,6 +36,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.MapPropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,8 +49,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EasyRedisAutoConfigurationTests {
 
-	private final ApplicationContextRunner runner = new ApplicationContextRunner().withConfiguration(
-			AutoConfigurations.of(EasyRedisAutoConfiguration.class, EasyRedisJacksonConfiguration.class));
+	private final ApplicationContextRunner runner = new ApplicationContextRunner()
+		.withConfiguration(AutoConfigurations.of(EasyRedisAutoConfiguration.class,
+				EasyRedisRefreshAutoConfiguration.class, EasyRedisJacksonConfiguration.class));
 
 	@Test
 	void disabledWhenEnabledFalse() {
@@ -188,6 +195,30 @@ class EasyRedisAutoConfigurationTests {
 				// again lazy, so no client is materialized
 				assertThat(context).hasNotFailed();
 				assertThat(context.getBean(QualifiedConsumerConfiguration.class).client).isNotNull();
+			});
+	}
+
+	@Test
+	void refreshRebindsEnvironmentAndRejectsForbiddenChangesAtomically() {
+		this.runner
+			.withPropertyValues("easy.redis.mode=standalone", "easy.redis.nodes=127.0.0.1:6379",
+					"easy.redis.command-timeout=2s", "easy.redis.client-resources.io-threads=2")
+			.run(context -> {
+				EasyRedisRefreshPort port = context.getBean(EasyRedisRefreshPort.class);
+				Map<String, Object> values = new HashMap<>();
+				values.put("easy.redis.command-timeout", "3s");
+				values.put("easy.redis.client-resources.io-threads", "6");
+				context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("runtime", values));
+				EasyRedisRefreshResult updated = port.refresh();
+				assertThat(updated.isSuccess()).isTrue();
+				assertThat(port.getRegistryConfig().getInstance("default").getCommandTimeout())
+					.isEqualTo(Duration.ofSeconds(3));
+				assertThat(port.getRegistryConfig().getClientResources().getIoThreads()).isEqualTo(6);
+				EasyRedisRegistryConfig published = port.getRegistryConfig();
+				values.put("easy.redis.key-prefix", "forbidden:");
+				EasyRedisRefreshResult rejected = port.refresh();
+				assertThat(rejected.isSuccess()).isFalse();
+				assertThat(port.getRegistryConfig()).isSameAs(published);
 			});
 	}
 

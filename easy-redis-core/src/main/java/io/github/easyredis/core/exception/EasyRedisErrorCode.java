@@ -215,7 +215,12 @@ public enum EasyRedisErrorCode {
 	/**
 	 * No serializer can handle the requested type or payload.
 	 */
-	SERIALIZATION_UNSUPPORTED("ER-SER-002", "Unsupported serialization");
+	SERIALIZATION_UNSUPPORTED("ER-SER-002", "Unsupported serialization"),
+
+	/**
+	 * Fail-open was configured without an explicit business fallback handler.
+	 */
+	FALLBACK_REQUIRED("ER-CMD-016", "Explicit Redis fallback handler required");
 
 	private final String code;
 

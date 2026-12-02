@@ -101,7 +101,8 @@ easy-redis-parent                        # 构建、插件与本项目模块版�
 ├── easy-redis-spring-boot-starter       # Boot 3 用户入口（仅传递依赖 + 元数据）
 ├── easy-redis-spring-boot2-autoconfigure# Boot 2.7 / JDK 8 装配（复用 core）
 ├── easy-redis-spring-boot2-starter      # Boot 2 用户入口
-├── easy-redis-lock                      # 可选：锁 / 限流算法与状态机（零 Spring）
+├── easy-redis-lock                      # 可选：分布式锁算法与状态机（零 Spring）
+├── easy-redis-ratelimit                 # 可选：定点令牌桶 / 精确滑窗（零 Spring）
 ├── easy-redis-cache                     # 可选：幂等 / BF / 缓存引擎（零 Spring）
 ├── easy-redis-monitor                   # 可选：只读监控控制台及独立 Web 适配
 ├── easy-redis-bom                       # 仅约束本项目模块及序列化器版本
@@ -435,7 +436,7 @@ public void onOrderPaid(OrderEvent event) { ... }
 - **Pipeline 只是批量发送，不是事务、不保证原子性**。使用独占连接，回调只收集带类型异步句柄，关闭 autoFlush 后统一 flush，在一个总 deadline 内等待。每条命令统一返回 `SUCCESS/FAILED/NOT_SENT/UNKNOWN`，所有模式都携带部分结果，Cluster 另带节点分组；达到 deadline 后停止新增并收集全部句柄终态。只有 autoFlush 已恢复、协议状态正常且所有句柄终态明确时才归还连接，否则关闭/废弃；本地取消 Future 不是服务端未执行证明。批量受 `maxCommands/maxBytes` 双上限约束；
 - **Lua** 的所有 `KEYS` 必须同 slot，由 `KeyCodec` 加前缀，字面 key 禁止。业务连接只执行预注册审核脚本的 `EVALSHA`；独立 `ScriptManager` 使用受控管理连接/凭据在当前目标节点 SCRIPT LOAD，处理扩容、新节点、SCRIPT FLUSH 和 NOSCRIPT，加载成功前业务请求显式失败并告警，**不用业务连接偷偷回退任意 EVAL**。若部署方明确不给运行时脚本管理权限，则 NOSCRIPT 直接抛 `ScriptUnavailableException`。安全边界是可信脚本、参数校验和服务端账号授权，不宣称 Redis 5/6/7 ACL 都能沙箱化 `redis.call()`；EVALSHA 缓存按节点维护；
 - **SCAN** 的 `ScanCursor` 实现 `AutoCloseable`，提前终止必须释放 generation 引用。单机封装原生游标；Cluster 逐 master 扫描，复合游标包含节点集合、位置、拓扑 epoch 与 generation。epoch 不兼容时抛 `StaleScanCursorException`，只有显式 restart API 才从头扫描，不能无提示拼接两代游标。SCAN 允许重复，resharding 不保证恰好一次；只扫 master。固定前缀写入 MATCH 前按 Redis glob 规则转义，返回结果默认剥离物理前缀、还原逻辑 key；
-- **原生 MULTI/EXEC** 若后续开放，只允许独占连接且 Cluster 全部 key 同 slot，明确无回滚、无跨 slot、无自动重试；v0.1 不提供以"分布式事务"命名的 API；
+- **原生 MULTI/EXEC** 使用有界 direct master 连接，不复用 Cluster/MasterReplica 顶层路由连接。callback 先在本地缓冲命令并校验 Cluster 单 slot，成功返回后才借连接、发送 MULTI 与业务命令；callback 或跨槽校验失败不发送业务命令。EXEC 后逐命令返回真实 outcome，明确无回滚、无跨 slot、无自动重试，也不提供以"分布式事务"命名的 API；
 - **同步优先**：v0.1 只承诺同步 API，内部可使用 Lettuce async 实现；异步/响应式 API 在同步契约稳定后单独评审，避免过早暴露 Lettuce Future 导致封装泄漏。
 
 ### 8.7 Key 与 Channel 编码的统一入口
@@ -523,6 +524,13 @@ try (LockHandle lock = redisLock.tryAcquire("order:123", Duration.ofSeconds(3))
 
 **优缺点：** 统一 Lettuce 连接、超时和观测，无第二客户端；代价是必须长期维护上述状态机、故障注入和兼容性测试。默认看门狗（30s 租约、10s 续期），显式固定 lease 不续期；获取失败和 Redis 异常均 fail-closed。
 
+**实现注记（ER-200～203，M2）：**
+
+- fencing counter 的物理 key 由获取 Lua 在服务端从锁物理 key 推导：取锁 key 第一个非空 `{...}` hash tag（无 tag 则用整个 key），拼成 `{tag}:easyredis:fence`，与锁 key 必然同 slot，且不受实例 key prefix 影响（prefix 对锁模块不可见）。
+- 解锁唤醒通知由 Java 侧在解锁 Lua 返回“已删除”后通过 `PubSubOps.publish` 立即发布（channel `easyredis:lock:notify:<锁名>`，与订阅侧同走实例 channel prefix）；这是对本节“DEL 时发布解锁通知”的等价实现：Pub/Sub 本身 at-most-once，订阅先于获取、定时复查兜底，通知经 Lua 内 PUBLISH 或紧随其后的 Java 发布对等待者无语义差别，而后者避免了脚本 ARGV 携带原始 channel 名绕过序列化器的问题。
+- 锁脚本固定注册进 ScriptRegistry（`easyredis.lock.acquire/renew/release/cleanup`），禁止任意 EVAL；脚本返回单一 bulk 字符串协议（`status [fence] <TIME 秒> <TIME 微秒>`），Java 侧据此同时维护 fencing token 与服务器时间观测（后向跳变超过容忍阈值产生 clock drift 告警，但绝不修改本地单调 deadline）。
+- 锁组件错误码族 `ER-LOCK-001`（LOCK_LOST）～`ER-LOCK-008`（CLOCK_DRIFT_DETECTED），消息前缀与 core 的 `ER-xxx` 体系一致；获取结果未知沿用 core 的 `ER-CMD-002`（RESULT_UNKNOWN）。
+
 ### 11.2 限流（@RateLimiter）
 
 **算法契约：** 默认 `TOKEN_BUCKET`，注解显式提供 capacity、refill rate/per、单次 cost；初始满桶，采用整数定点刻度避免 Lua 浮点累计误差，所有算术限制在 Lua/RESP 可精确表达的整数范围并做溢出校验。`SLIDING_WINDOW_LOG` 为可选精确算法：ZSET 保存带唯一 request ID 的请求时间，Lua 原子清理窗口外记录、检查并写入，设置每 key 最大记录数，超限 fail-closed，避免以近似计数冒充精确窗口。两种算法返回统一 `RateLimitDecision`（allowed、remaining、retryAfter、resetAt、algorithm）。
@@ -536,6 +544,15 @@ try (LockHandle lock = redisLock.tryAcquire("order:123", Duration.ofSeconds(3))
 **时钟与变更：** 使用 Redis 服务端 TIME 统一各节点时钟，但它不是单调时钟；负 elapsed 按 0 处理并输出时钟回拨指标/告警。参数变更引入 algorithm/parameter generation，旧状态不得按新参数直接解释；状态 TTL 由算法窗口和最大闲置时间计算。测试覆盖突发、边界时刻、并发、cost>capacity、时钟回拨/跳变、参数变更、溢出和故障切换。
 
 **优缺点：** 单 key Lua 原子执行，同命名 Redis 的应用实例共享计数，是 Redis 作用域限流而非单机限流。主从异步切换可能丢状态，不能承诺故障期绝对精确。`failurePolicy` 必须显式或继承全局显式值：普通业务可默认 FAIL_OPEN 并告警，安全/支付建议 FAIL_CLOSED；不得静默忽略异常。
+
+**实现注记（ER-210～212，M2）：**
+
+- `easy-redis-ratelimit` 独立承载 API 与算法。令牌桶以 `10^6` 定点刻度保存 tokens，并保存 `[0, periodMicros)` 的整数 refill remainder；每次补充按 `whole periods + remainder` 计算，不会因请求边界的向下取整丢失分数速率。Lua 数值与中间乘积均限制在 `2^53-1` 内；整数除法用乘积回验修正 double 商，越界规则或响应直接失败。模型结果只有微秒时间粒度与定点粒度的声明误差，不使用近似滑窗计数。
+- 两种算法各注册一个命名脚本：`easyredis.ratelimit.token-bucket` / `easyredis.ratelimit.sliding-window`，进入既有 ScriptRegistry/admin 脚本清单。每次调用仅一个 Redis key。状态 key 由原 key 与算法、全部参数、外部 generation 的 SHA-256 摘要派生；参数变化使用新状态，旧状态由 TTL 回收。Cluster 下原 key 的 hash tag 保留在派生 key 中。
+- `SLIDING_WINDOW_LOG` 以每单位 cost 一个唯一 member 保存精确日志，窗口边界按 `(now-window, now]`；retryAfter 按恰好需要过期的第 N 条记录计算。ZSET score 使用 Redis TIME 微秒并受 `2^53-1` 精确整数保护。`maxWindowEntries` 超限是 `ER-RATE-005` 且始终 fail-closed，即使注解声明 FAIL_OPEN 也不放行。
+- 时钟回拨时令牌桶负 elapsed 按 0 且不把 updated 回写为较早时间；滑窗保留未来时间记录并保守计数。两者均计数 `easyredis.ratelimit.clock.rollback` 并通知 `RateLimitEventListener`。拒绝、脚本/Redis 失败、AOP fail-open 分别计入 `easyredis.ratelimit.rejected/failures/failopen`；异步切换本身不可被客户端可靠探测，因此不伪造“丢窗口次数”指标。
+- `@RateLimiter` 的 Boot2/Boot3 装配复用 Infrastructure APC + infrastructure advisor 模式，默认顺序为统一契约既定的 `-400`，由 `easy.redis.ratelimit.aspect-order` 配置。明确拒绝始终走 `RateLimitRejectHandler`；`failurePolicy` 只作用于 Redis/脚本等运行故障，FAIL_OPEN 打 WARN、计数并通知监听器，非法参数、未知实例与窗口预算超支永不借 fail-open 放行。
+- 限流错误码族为 `ER-RATE-001`（RATE_LIMITED）～`ER-RATE-005`（WINDOW_BUDGET_EXCEEDED）。
 
 ### 11.3 幂等（@Idempotent）
 
@@ -606,7 +623,7 @@ public User getUser(Long id) { ... }
 5. `LockFailureHandler` / `RateLimitRejectHandler` —— 组件拒绝时的行为（抛异常/返回默认值/降级）；任何 Handler 都不得把"未获得锁"改成"已持锁成功"，限流降级必须受显式 fail-open/fail-closed 策略约束；
 6. `VersionExtractor` / `MutationVersionProvider` —— 读取侧与写侧提供同一数据源的单调版本，覆盖更新、删除、空值和重建；语义不一致时拒绝启用 versioned 模式；
 7. `CacheReconciler` / `IdempotencyReconciler` —— 版本失效、结果未知等异常路径的对账接口，默认记录并告警，不擅自删除业务数据；
-8. `MeterRegistry` / `ObservationRegistry` / `AuditEventSink` / `LockStateListener` —— 可观测性与锁状态通知扩展；审计 Sink 失败时管理操作按策略 fail-closed。
+8. `MeterRegistry` / `ObservationRegistry` / `AuditEventSink` / `LockStateListener` / `RateLimitEventListener` —— 可观测性、锁状态与限流拒绝/失败/fail-open/时钟回拨通知扩展；审计 Sink 失败时管理操作按策略 fail-closed。`RateLimitSettings` 提供实例级窗口容量与状态保留护栏。
 
 设计原则：**扩展点数量克制**，每个 SPI 都对应一个真实用户故事，不为"看起来可扩展"而抽象。`EasyRedisClient` 与 Ops 是调用 API，不鼓励用户自行实现；1.x 新增能力优先通过独立子接口/default 方法演进，并用 Revapi/Japicmp 做二进制兼容门禁。
 
@@ -643,7 +660,7 @@ public User getUser(Long id) { ... }
 
 ### 14.3 动态配置与多环境
 
-- **运行时可调参数热更新**：仅白名单参数允许热更新。通过独立 `EasyRedisRefreshPort` 从当前 Environment/配置中心**重新读取并完整绑定、构造不可变候选配置、交叉校验、diff** 后原子发布；校验/生成资源失败保留旧配置并发布失败事件，不把半份变更推给运行实例。命令超时、慢命令阈值、降级开关和池上限等不重建连接（v0.2）；key 前缀、序列化器、部署模式等禁止热改。部分 Lettuce 客户端参数只能在重建时生效，不得标成热更新；
+- **运行时可调参数热更新**：仅白名单参数允许热更新。通过独立 `EasyRedisRefreshPort` 从当前 Environment/配置中心**重新读取并完整绑定、构造不可变候选配置、交叉校验、diff** 后原子发布；校验/生成资源失败保留旧配置并发布失败事件，不把半份变更推给运行实例。命令超时、慢命令采样与阈值、池参数和共享 `ClientResources` 参数可在不重建 Redis client/连接的边界内更新（v0.2）；key 前缀、序列化器、部署模式、降级策略等禁止热改。部分 Lettuce 客户端参数只能在重建时生效，不得标成热更新；
 - **连接级变更平滑重建**：节点地址、密码轮换等必须重建 client 的变更，每个对外 `EasyRedisClient` 是生命周期稳定的**路由门面**，内部按 generation 切换真实 client；Ops 同样只做路由，每次操作取得当前 generation，并以引用计数 drain 旧 generation。新 client 通过拓扑、读写就绪和组件所需 `noeviction` 校验后再接流量，密码轮换依赖服务端新旧凭据重叠窗口。普通命令切新 client；正在执行的 Pipeline/SCAN/阻塞调用固定旧 generation 直至结束。复合 SCAN 游标携带 generation 标识与对应引用，并设置空闲过期和绝对过期；旧 client 到达最大保留时间时显式使未完游标失效、要求重新 SCAN，绝不静默切到新 generation。旧锁及看门狗暂时仍绑定旧 client，但旧 generation 必须有最大保留时间，超期将未结束锁标记 LOST 并按租约语义处理，不能为等待一个业务任务永久保留旧连接与旧凭据。Pub/Sub 重建订阅期间仍可能丢消息。不能安全迁移的操作必须明确失败/重建，不能承诺绝对"业务无感知"或网络故障下零失败（v0.3）；
 - **多环境隔离**：`key-prefix` 按环境区分（`myapp:prod:` / `myapp:staging:`），配合 Spring profile 配置示例；
 - **多租户**：`KeyPrefixStrategy` SPI 按租户上下文（如 `TenantContext`）动态生成前缀，文档提供完整示例；不同租户强隔离场景建议直接走多实例（物理隔离 > 逻辑隔离）。
@@ -652,7 +669,7 @@ public User getUser(Long id) { ... }
 
 - **热 key 探测**：客户端有界采样 + TopN，输出 key 静态模式或带密钥 HMAC（普通哈希不是匿名化）及实例/namespace 聚合指标，key 不作为 metric tag；提供本地缓存/拆 key runbook（v0.3）；
 - **BigKey 治理**：写入侧大 value 警告（§10）+ 采样 `MEMORY USAGE` 报表指引；
-- **链路追踪**：Boot 3 基于 Micrometer Observation API 产出命令级 span（operation + db.system=redis，**key 不进 span attribute**，防高基数与敏感泄露）；Boot 2 提供 Brave 兼容适配（v0.2）；
+- **链路追踪**：Boot 3 基于 Micrometer Observation API 产出命令级 span（operation + db.system=redis，**key 不进 span attribute**，防高基数与敏感泄露；错误信号只导出异常类型名，原异常消息与原因链不进入 Observation/span tag，业务调用仍收到原始异常）；Boot 2 提供 Brave 兼容适配（v0.2）；
 - **告警对接**：文档附 Prometheus 告警规则样例——连接失败率、慢命令速率、池耗尽、重连次数突增。
 
 ### 14.5 内置监控控制台（Druid 风格，独立可选模块）
