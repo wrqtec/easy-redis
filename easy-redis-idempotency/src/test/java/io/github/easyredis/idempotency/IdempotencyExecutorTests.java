@@ -181,6 +181,16 @@ class IdempotencyExecutorTests {
 		}
 
 		@Override
+		public boolean reconcileSuccess(IdempotencyRecord expected) {
+			return false;
+		}
+
+		@Override
+		public boolean discardUnknown(IdempotencyRecord expected) {
+			return false;
+		}
+
+		@Override
 		public String getInstanceName() {
 			return "fake";
 		}

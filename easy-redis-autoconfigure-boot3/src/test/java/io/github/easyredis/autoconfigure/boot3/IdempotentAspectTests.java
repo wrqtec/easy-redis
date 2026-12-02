@@ -361,6 +361,16 @@ class IdempotentAspectTests {
 		}
 
 		@Override
+		public boolean reconcileSuccess(IdempotencyRecord expected) {
+			return false;
+		}
+
+		@Override
+		public boolean discardUnknown(IdempotencyRecord expected) {
+			return false;
+		}
+
+		@Override
 		public String getInstanceName() {
 			return "default";
 		}

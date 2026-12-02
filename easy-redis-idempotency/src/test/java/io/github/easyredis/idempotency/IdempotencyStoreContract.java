@@ -278,6 +278,45 @@ abstract class IdempotencyStoreContract {
 		assertThat(this.store.find(key).get().getState()).isEqualTo(IdempotencyState.PROCESSING);
 	}
 
+	@Test
+	void unknownCanBeQueriedAndReconciledOnlyWithExactRecord() throws Exception {
+		String key = "{idem:reconcile}.order";
+		IdempotencyRequest request = request(key, Duration.ofMillis(100), Duration.ofSeconds(3));
+		this.store.acquire(request);
+		Thread.sleep(150);
+		IdempotencyRecord unknown = this.store.find(key).orElseThrow(AssertionError::new);
+		assertThat(unknown.getState()).isEqualTo(IdempotencyState.EXPIRED_UNKNOWN);
+		IdempotencyRecord stale = new IdempotencyRecord(key, IdempotencyState.EXPIRED_UNKNOWN, "another-owner",
+				request.getGeneration() + 1, request.getFingerprint(), unknown.getProcessingUntil().orElse(null),
+				unknown.getUpdatedAt());
+		assertThat(this.store.reconcileSuccess(stale)).isFalse();
+		assertThat(this.store.discardUnknown(stale)).isFalse();
+		assertThat(this.store.reconcileSuccess(unknown)).isTrue();
+		assertThat(this.store.find(key).get().getState()).isEqualTo(IdempotencyState.SUCCESS_WITHOUT_RESULT);
+		assertThat(this.store.discardUnknown(unknown)).isFalse();
+
+		String discardKey = "{idem:discard}.order";
+		IdempotencyRequest discard = request(discardKey, Duration.ofMillis(100), Duration.ofSeconds(3));
+		this.store.acquire(discard);
+		Thread.sleep(150);
+		IdempotencyRecord discardedUnknown = this.store.find(discardKey).orElseThrow(AssertionError::new);
+		assertThat(this.store.discardUnknown(discardedUnknown)).isTrue();
+		assertThat(this.store.find(discardKey)).isEmpty();
+		assertThat(this.store.acquire(discard).isAcquired()).isTrue();
+	}
+
+	@Test
+	void lostStateDoesNotProveExactlyOnceAndBusinessUniquenessIsRequired() {
+		String key = "{idem:lost}.order";
+		IdempotencyRequest first = request(key, Duration.ofSeconds(1), Duration.ofSeconds(3));
+		assertThat(this.store.acquire(first).isAcquired()).isTrue();
+		this.client.keys().delete(key + ":easyredis:idem:record");
+		IdempotencyRequest second = request(key, Duration.ofSeconds(1), Duration.ofSeconds(3));
+		assertThat(this.store.acquire(second).isAcquired()).isTrue();
+		assertThatThrownBy(() -> this.store.complete(IdempotencyCompletion.withoutResult(first)))
+			.isInstanceOf(IdempotencyCompletionException.class);
+	}
+
 	private static IdempotencyRequest request(String key, Duration processing, Duration retention) {
 		return IdempotencyRequest.newRequest(key, fingerprint(key, "payload"), processing, retention);
 	}

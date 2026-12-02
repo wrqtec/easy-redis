@@ -129,6 +129,16 @@
   - 对幂等命令：确认客户端幂等重放策略生效后按既定流程补偿。
   - 若 UNKNOWN 持续出现且伴随失败率上升：按 `EasyRedisCommandFailureRateCritical` 流程升级处置。
 
+### 幂等 EXPIRED_UNKNOWN 的人工对账
+
+`IdempotencyUnknownException` 或处理租约到期只表示结果未决，不能据此自动重放业务。处置顺序如下：
+
+1. 使用业务方登记的幂等 key 调用 `IdempotencyStore.find(key)`，取得当前 `IdempotencyRecord`。告警标签只有 instance/command/outcome，不包含 key；应用必须把异常中的 key 登记到受限的对账工单，日志不得记录 HMAC 密钥、请求指纹明文载荷或结果载荷。
+2. 若查询到 `EXPIRED_UNKNOWN`，先查业务数据库、消息或外部系统，确认该 owner/generation 对应的业务是否已提交。状态为 PROCESSING 或 SUCCESS 时不要执行 UNKNOWN 对账动作。
+3. **已确认业务提交**：以刚查询的完整 record 调用 `reconcileSuccess(expected)`，Lua 仅在 state、owner、generation、fingerprint 全部匹配时转为 SUCCESS_WITHOUT_RESULT。返回 false 表示记录已变化，必须重新查询，不得强行覆盖。
+4. **已确认业务未提交且允许重新申请**：调用 `discardUnknown(expected)` 删除该精确 UNKNOWN 记录和结果，再由新请求重新 acquire。无法确认业务未提交时禁止 discard。
+5. 结果 TTL 过期、serializer 不匹配或 SUCCESS_WITHOUT_RESULT 都不能重新执行业务；对账只恢复明确状态，不伪造结果重放。
+
 ## EasyRedisBackpressureSaturated
 
 - **级别**：warning

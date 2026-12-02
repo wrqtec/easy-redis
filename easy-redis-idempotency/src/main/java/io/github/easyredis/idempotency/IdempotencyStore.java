@@ -56,6 +56,20 @@ public interface IdempotencyStore extends AutoCloseable {
 	boolean release(IdempotencyRequest request);
 
 	/**
+	 * Reconcile an externally verified committed business transaction. Only the exact
+	 * EXPIRED_UNKNOWN record can become SUCCESS_WITHOUT_RESULT.
+	 * @return true only when the expected UNKNOWN record was transitioned
+	 */
+	boolean reconcileSuccess(IdempotencyRecord expected);
+
+	/**
+	 * Discard an externally verified uncommitted UNKNOWN record so a new request may be
+	 * admitted. Other states and stale records are never deleted.
+	 * @return true only when the expected UNKNOWN record was deleted
+	 */
+	boolean discardUnknown(IdempotencyRecord expected);
+
+	/**
 	 * @return the Easy Redis instance name
 	 */
 	String getInstanceName();

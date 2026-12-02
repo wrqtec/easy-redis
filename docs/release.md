@@ -162,3 +162,11 @@ Windows 注意：javadoc 编码已固化在根 pom（`<encoding>UTF-8</encoding>
 事务修复已覆盖四种拓扑的同一合同：Cluster 跨槽在发送任何 Redis 命令前失败，其余事务使用按拓扑发现的独立 master 连接。`MULTI`、业务命令、`EXEC` 固定在同一物理连接；Sentinel 每次借用重新发现 master。故障注入用例验证命令在途断链返回 `ResultUnknownException`，不自动重放。
 
 上述数字是 M2 验收记录，不替代第 1 节正式发布前的跨 Boot/JDK、Revapi、SBOM/Trivy、可复现构建和外部消费端检查。M3 的连接 generation、外部配置源、审计持久化等仍未包含在 v0.2 中。
+
+## 4. v0.3 M3 幂等阶段验收记录（进行中）
+
+2026-12-02 完成 ER-300～303，尚不代表整个 M3 已达到发布候选。`easy-redis-idempotency` 单元测试 18 项通过；真实 Redis IT 22 项通过，其中 Cluster/Standalone 状态合同各 10 项、Toxiproxy/Redis kill 故障合同 2 项，均非 skip。
+
+Boot2/Boot3 分别通过 4 项真实 Spring 代理幂等测试和 4 项事务同步测试，覆盖普通/null 结果重放、不同指纹拒绝、PROCESSING 并发、无结果失败、超限 UNKNOWN、rollback RETAIN/RELEASE。全反应堆 18 个模块的 format、license、Checkstyle、dependency analysis 与测试通过。
+
+故障验收包含 12 方并发仅一个 owner、处理租约到期 UNKNOWN、afterCommit 失败、精确 owner/generation/fingerprint 对账、状态丢失后允许新占位但旧 owner 完成失败、Redis kill 和脚本在途 partition 的 `ResultUnknownException`。人工对账流程见 `docs/observability/runbook.md`。这些证据不构成绝对 Exactly-Once 承诺，业务数据库仍需唯一约束。

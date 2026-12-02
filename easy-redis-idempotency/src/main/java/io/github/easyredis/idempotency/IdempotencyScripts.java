@@ -30,6 +30,8 @@ final class IdempotencyScripts {
 
 	static final String RELEASE_SCRIPT = "easyredis.idempotency.release";
 
+	static final String RECONCILE_SCRIPT = "easyredis.idempotency.reconcile";
+
 	private static final String MAX_EXACT = "9007199254740991";
 
 	private static final String HELPERS = "local MAX_EXACT = " + MAX_EXACT + "\n" + "local function millis()\n"
@@ -115,6 +117,18 @@ final class IdempotencyScripts {
 				+ "local fingerprintMatches = redis.call('HGET', KEYS[1], 'fingerprint') == fingerprint\n"
 				+ "if current ~= 'PROCESSING' or not ownerMatches or not generationMatches or not fingerprintMatches then"
 				+ " return '0' end\n" + "redis.call('DEL', KEYS[2], KEYS[1])\n" + "return '1'");
+
+	static final LuaScript RECONCILE = LuaScript
+		.of(RECONCILE_SCRIPT, "local action, owner, generation, fingerprint = ARGV[1], ARGV[2], ARGV[3], ARGV[4]\n"
+				+ "if redis.call('EXISTS', KEYS[1]) == 0 then return '0' end\n"
+				+ "local v = redis.call('HMGET', KEYS[1], 'state', 'owner', 'generation', 'fingerprint')\n"
+				+ "if v[1] ~= 'EXPIRED_UNKNOWN' or v[2] ~= owner or v[3] ~= generation or v[4] ~= fingerprint then"
+				+ " return '0' end\n" + "if action == 'success' then\n" + "  local t = redis.call('TIME')\n"
+				+ "  local now = t[1] * 1000 + math.floor(t[2] / 1000)\n" + "  redis.call('DEL', KEYS[2])\n"
+				+ "  redis.call('HSET', KEYS[1], 'state', 'SUCCESS_WITHOUT_RESULT', 'processingUntil', 0, 'updated', now)\n"
+				+ "  redis.call('PEXPIRE', KEYS[1], redis.call('HGET', KEYS[1], 'retention'))\n" + "  return '1'\n"
+				+ "end\n" + "if action == 'discard' then redis.call('DEL', KEYS[2], KEYS[1]) return '1' end\n"
+				+ "return redis.error_reply('unsupported reconciliation action')");
 
 	/** Strict result-script reply; payload remains Base64 until the store decodes it. */
 	static final class ResultReply {

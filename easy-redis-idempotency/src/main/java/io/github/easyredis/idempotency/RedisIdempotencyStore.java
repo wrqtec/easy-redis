@@ -45,6 +45,7 @@ final class RedisIdempotencyStore implements IdempotencyStore {
 		client.script().register(IdempotencyScripts.COMPLETE);
 		client.script().register(IdempotencyScripts.RESULT);
 		client.script().register(IdempotencyScripts.RELEASE);
+		client.script().register(IdempotencyScripts.RECONCILE);
 	}
 
 	@Override
@@ -153,6 +154,34 @@ final class RedisIdempotencyStore implements IdempotencyStore {
 		}
 		throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
 				"idempotency release script returned unsupported reply");
+	}
+
+	@Override
+	public boolean reconcileSuccess(IdempotencyRecord expected) {
+		return reconcile("success", expected);
+	}
+
+	@Override
+	public boolean discardUnknown(IdempotencyRecord expected) {
+		return reconcile("discard", expected);
+	}
+
+	private boolean reconcile(String action, IdempotencyRecord expected) {
+		if (expected == null) {
+			throw new IdempotencyUsageException("expected reconciliation record must not be null");
+		}
+		requireOpen();
+		List<Object> args = Arrays.<Object>asList(action, expected.getOwnerToken(), expected.getGeneration(),
+				expected.getFingerprint().getValue());
+		String raw = executeRaw(IdempotencyScripts.RECONCILE_SCRIPT, keys(expected.getKey()), args);
+		if ("1".equals(raw)) {
+			return true;
+		}
+		if ("0".equals(raw)) {
+			return false;
+		}
+		throw new EasyRedisIdempotencyException(IdempotencyErrorCode.STATE_SCRIPT,
+				"idempotency reconciliation script returned unsupported reply");
 	}
 
 	private IdempotencyScripts.Reply execute(String script, List<String> keys, List<Object> args) {
