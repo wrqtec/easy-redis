@@ -21,6 +21,7 @@ import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -311,6 +312,63 @@ abstract class MultiLevelCacheContract {
 			long tombstone = cache.invalidate("reconcile");
 			assertThat(reconciler.reconcile("reconcile")).isEqualTo(tombstone);
 			assertThat(cache.get("reconcile").isNullValue()).isTrue();
+		}
+	}
+
+	@Test
+	void inFlightLoaderCannotOverwriteNewerWrite() throws Exception {
+		CountDownLatch entered = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		CacheLoader<String, String> loader = key -> {
+			entered.countDown();
+			if (!release.await(2, TimeUnit.SECONDS)) {
+				throw new IllegalStateException("loader release timed out");
+			}
+			return CacheLoadResult.of("old");
+		};
+		CacheSettings settings = CacheSettings.builder()
+			.remoteTtl(Duration.ofSeconds(5))
+			.localTtl(Duration.ofSeconds(5))
+			.ttlJitter(Duration.ZERO)
+			.build();
+		ExecutorService loaderCaller = Executors.newSingleThreadExecutor();
+		try (MultiLevelCache<String, String> cache = cache("in-flight", loader, settings)) {
+			Future<CacheGetResult<String>> pending = loaderCaller.submit(() -> cache.get("race"));
+			assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+			cache.put("race", "new");
+			release.countDown();
+			assertThat(pending.get(2, TimeUnit.SECONDS).getValue()).isEqualTo("new");
+			assertThat(cache.get("race").getValue()).isEqualTo("new");
+		}
+		finally {
+			release.countDown();
+			loaderCaller.shutdownNow();
+		}
+	}
+
+	@Test
+	void reconcilerCompensatesLostInvalidationWithoutRedisDelete() throws Exception {
+		CacheLoader<String, String> loader = key -> CacheLoadResult.of("old");
+		CacheSettings settings = CacheSettings.builder()
+			.remoteTtl(Duration.ofSeconds(5))
+			.localTtl(Duration.ofSeconds(5))
+			.ttlJitter(Duration.ZERO)
+			.build();
+		try (MultiLevelCache<String, String> cache = cache("lost", loader, settings)) {
+			cache.get("key");
+			String dataKey = "lost:{key}:easyredis:cache:data";
+			String versionKey = "lost:{key}:easyredis:cache:version";
+			String payload = java.util.Base64.getEncoder().encodeToString("new".getBytes(StandardCharsets.UTF_8));
+			String reply = this.client.script()
+				.execute(
+						CacheScripts.PUT, Arrays.asList(dataKey, versionKey), Arrays.<Object>asList("V",
+								Duration.ofSeconds(5).toNanos(), "cache-it-string", payload, 5000L, 1L, 0L),
+						String.class);
+			assertThat(reply).isEqualTo("2");
+			assertThat(cache.get("key").getValue()).isEqualTo("old");
+			CacheVersionReconciler<String, String> reconciler = new CacheVersionReconciler<>(cache);
+			assertThat(reconciler.reconcile("key")).isEqualTo(2);
+			assertThat(cache.get("key").getValue()).isEqualTo("new");
 		}
 	}
 

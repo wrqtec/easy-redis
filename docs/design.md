@@ -609,6 +609,8 @@ public OrderResponse submit(OrderRequest request) { ... }
 
 **ER-323 实现注记：** `@EasyCacheable` 由 Boot2/Boot3 提供同一 AOP 语义，cache advisor 默认 order=-500，位于限流/锁/幂等外层。key/name/实例使用显式 SpEL 或属性；`version` 从参数上下文求值，`versionExtractor` 按 bean 名调用 `VersionExtractor` 并作用于业务结果，二者互斥。无版本或版本0走普通最终一致；正 dataVersion 进入 envelope，Lua 拒绝旧数据版本，tombstone保留版本下限。结果类型、serializer、key encoder仍由缓存引擎显式确定。
 
+**ER-324 验收注记：** 真实 Redis 合同补在途 loader 与新写并发、无 Pub/Sub 的直写丢通知、reconciler 恢复、版本损坏/过期/Redis kill 和 staleIfError。reconciler 用观察到的 minimumVersion 使旧本地值不能遮蔽远端新版本；不以 Redis 删除或延迟二次删除伪装强一致。
+
 **ER-322 实现注记：** 版本写入故障必须保留明确异常，不能把失败包装成成功；远端 envelope 可过期而 currentVersion 继续保留，后续 loader 只能在新版本上重建。`staleIfError` 只有与 `allowStale` 同时开启且未超过窗口时才返回本地旧值，并在 `CacheGetResult.error` 暴露故障；默认仍失败关闭。专项真实 Redis/Toxiproxy 测试覆盖非数值版本、Redis kill、值/NULL 过期和 reconciler 恢复，告警由核心命令失败指标与应用错误观察共同承担。
 
 ```java

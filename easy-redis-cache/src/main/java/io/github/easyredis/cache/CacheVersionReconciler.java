@@ -37,7 +37,7 @@ public final class CacheVersionReconciler<K, V> {
 	 */
 	public long reconcile(K key) {
 		long observed = this.cache.getVersion(key);
-		CacheGetResult<V> result = this.cache.get(key, CacheGetOptions.defaults());
+		CacheGetResult<V> result = this.cache.get(key, CacheGetOptions.builder().minimumVersion(observed).build());
 		return result.isFound() ? Math.max(observed, result.getVersion()) : observed;
 	}
 

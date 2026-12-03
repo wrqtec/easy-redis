@@ -88,6 +88,8 @@ class CacheFaultInjectionIT {
 				assertThat(stale.getValue()).isEqualTo("cached");
 				assertThat(stale.getError()).isPresent();
 				assertThat(calls.get()).isEqualTo(1);
+				assertThatThrownBy(() -> new CacheVersionReconciler<>(cache).reconcile("key"))
+					.isInstanceOf(EasyRedisException.class);
 			}
 		}
 	}
