@@ -72,9 +72,25 @@
 - `IdempotencyTransactions.direct()` 不提供外部数据库事务，只保证业务正常返回后执行完成回调；需要真实提交/回滚边界时使用 Boot2/Boot3 的 `SpringIdempotencyTransactionOperations`。`@Idempotent` 已在 Boot2/Boot3 提供结果重放，`cacheResult` 默认关闭；结果过期、serializer 不匹配或 SUCCESS_WITHOUT_RESULT 都只失败，不重新执行业务。
 - 状态 record/result 所在实例与相关 Cluster master 必须 `noeviction`，Cluster key 必须同 slot。异步主从切换可能回滚幂等记录；这与锁一样属于 Redis 异步复制的已知边界，不能宣称故障期绝对不重复。
 
+## 布隆过滤器（M3 进行中）
+
+- Bloom `mightContain=true` 只表示可能存在，不能替代数据源查询；当前持久化元数据、hash 算法/version 和 generation 必须完全一致，禁止换参数解释旧位图。元数据与 Bitmap 所在实例/Cluster master 必须 `noeviction` 且同 slot。
+- `estimatedInsertions` 是新增 bit 数形成的近似计数，不是唯一元素数；`isCapacityExceeded` 是容量告警，不会拒绝写入。普通 BF 不支持删除单元素，`clear` 会清空整个位图。
+- 误判率抽样只覆盖固定 SHA-256 算法、目标容量和确定性样本，不是任意数据分布下的绝对上界。
+- 在线重建由 `BloomFilterRebuild` 显式驱动，必须由调用方提供完整原始数据回灌；Bitmap 本身不能反推出原始元素。DUAL 阶段通过同一 Lua 双写避免漏写，CAS 后旧读者依赖 `readGrace` 有界退出；这不是跨应用的全局读写屏障，所有写入方必须使用支持该协议的客户端版本。重建期间 active+candidate 内存受 `maxTotalBitmapBytes` 约束，CAS 前可 abort，CAS 后只能等待 RETIRING 完成。
+
+## 多级缓存（M3 进行中）
+
+- Caffeine 只提供进程内 single-flight 和短 TTL；它不是跨节点锁。`localRefreshAfter` 触发异步刷新，stale 仅在显式 `allowStale` 时返回，`staleIfError` 还必须同时开启，不能把 Redis/数据源故障默认吞掉。
+- 本地可变 Expiry 会保留 fresh TTL + staleWindow 的条目，超过 fresh TTL 后默认会回源，而不是永久命中本地。NULL envelope 和版本 tombstone 都是真实命中语义，不能与 miss 混用。
+- version key 与 envelope 同 slot，版本键不能淘汰，要求 `noeviction`。写入/删除使用 Lua 原子版本递增，loader 回填带基准版本，旧值不能覆盖新值。
+- Pub/Sub 失效通知按版本淘汰本地，但通知可能丢失、延迟或 overflow；overflow 会清空本地 namespace，跨节点一致性仍以远端版本和 TTL 为边界，不能宣称强一致。
+- `CacheInvalidationCoordinator` 只在调用方提供的数据库 afterCommit 回调中失效，不提前删除 Redis；没有隐式延迟二次失效。`CacheVersionReconciler` 通过最新版本和新鲜读取补偿丢失通知。版本写入失败、过期和 Redis 故障的专项降级验收属于 ER-322。
+- loader 的调用与 Redis 写入之间没有跨系统原子事务。若结果未知，必须依据业务版本或数据源对账，不能假设缓存一定已写入。
+
 ## 组件与功能边界
 
-- `easy-redis-cache`、`easy-redis-monitor` 在 v0.1 **只有模块骨架（package-info），无任何实现**；缓存、审计告警等仍为后续交付。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。
+- `easy-redis-cache` 已提供 Caffeine + Redis 引擎、普通 afterCommit 失效和 reconciler；`easy-redis-monitor` 仍为模块骨架（package-info），审计告警等仍为后续交付。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。
 - 管理面（`EasyRedisAdminClient`）默认关闭（未启用时抛 `AdminOperationDisabledException`）；危险操作有独立护栏（`DangerousOperationException`）。
 - 示例模块（`examples/boot2-smoke`、`boot3-smoke`）只是装配烟雾测试；含真实 Redis 的多实例/Cluster/PubSub/Pipeline/优雅停机示例是 ER-150 的交付物。
 - TLS 的 keystore/truststore 四个 `easy.redis.tls.*-path` 属性 v0.1 为保留位：core 只消费 `enabled`/`verify-peer`，信任材料经 customizer SPI 注入（`RedisTls` / `LettuceConnectionFactory`）。

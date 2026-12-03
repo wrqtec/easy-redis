@@ -38,6 +38,12 @@
     </properties>
     <dependencyManagement>
         <dependencies>
+            <!-- Keep the cache engine's Java 8 Caffeine line above Boot 2's older BOM pin. -->
+            <dependency>
+                <groupId>com.github.ben-manes.caffeine</groupId>
+                <artifactId>caffeine</artifactId>
+                <version>${caffeine.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>

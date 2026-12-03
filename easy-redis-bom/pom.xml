@@ -94,6 +94,11 @@
             </dependency>
             <dependency>
                 <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-bloom</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
                 <artifactId>easy-redis-resilience4j</artifactId>
                 <version>${revision}</version>
             </dependency>

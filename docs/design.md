@@ -587,6 +587,12 @@ public OrderResponse submit(OrderRequest request) { ... }
 
 **缺点：** 普通 BF 不支持删除，容量耗尽需要按上述协议轮换；误判存在，只用于“可能存在”判断，不替代最终数据源查询。
 
+**ER-310 实现注记：** 独立 `easy-redis-bloom` 模块。元数据 Hash 与 Bitmap 使用同一逻辑 key 的同 slot 后缀，固定保存 expectedInsertions、falsePositiveProbability、numBits、numHashFunctions、SHA-256/hashVersion=1 和 generation；已存在元数据逐项校验，禁止换参数解释旧位图。Java 用 SHA-256 前 128 bit 形成双重哈希，64 位溢出按定义回绕、`Math.floorMod` 计算非负 bit offset；Redis SETBIT/GETBIT 只通过命名 Lua 执行。add 返回 bit 是否变化与近似插入计数/容量告警，不把碰撞当作绝对存在证明；普通 BF 不提供删除单元素 API。
+
+**ER-311 实现注记：** 通过显式 `BloomFilterRebuild` 控制器执行 `begin → startDualWrite → 数据源快照回填 → candidateReady → switchActive → awaitRetirement`；普通状态记为 ACTIVE。active/candidate bitmap 使用 base/candidate 两个同 slot 物理 key 和角色交换，CAS 只改 active 元数据与 bitmapRole，不复制大位图。add/contains 每次由 Lua 读取当前 generation/state；客户端缺少候选参数或 generation 过期时先刷新再重试，不用本地缓存决定是否双写。切换前失败可显式 abort 并保留旧 active，CAS 后只能完成 RETIRING；旧读者以 Redis TIME 的 readGrace 有界退出。数据源一致快照由调用方提供，绕过 BF API 的写入仍需可靠同步。
+
+**ER-312 验收注记：** 用真实 OS 子进程分别在 DUAL_WRITING 与 CAS 后强制终止，由独立父进程按持久状态恢复；控制器重启只作为补充，不能代替进程中断证据。回填覆盖调用方提供的完整数据源快照，Redis/Toxiproxy 故障继续按 ResultUnknown 处理，不自动重放。
+
 ### 11.5 多级缓存（easy-redis-cache，Caffeine + Redis）
 
 **知识点：**
@@ -596,6 +602,10 @@ public OrderResponse submit(OrderRequest request) { ... }
 - **并发更新：** 写侧在事务内取得 per-key 单调版本（含 UPDATE、DELETE、重建和空值），afterCommit 用一个 Lua 将 currentVersion 更新为 `max(old,new)`、写 tombstone 并删除 value。多个 afterCommit 乱序时旧版本不能覆盖新版本。本地代次只防本进程回填，跨进程以防上述 Redis 状态机；
 - **失败与保留：** 版本/tombstone/删除脚本失败必须重试、告警并进入 reconciler，不能记录后继续当作成功。loader 有基于 Redis 绝对时间的最大加载 deadline，超时结果直接丢弃；tombstone 保留期覆盖该 deadline 加安全边际且要求 noeviction。记录丢失/过期、Redis 故障或 DB 提交后应用崩溃仍可能留下陈旧缓存，需要 outbox/reconciler 才能缩窄该窗口；
 - **三大问题：** 穿透（带版本的空值短 TTL + 可选 BF）、雪崩（有界 TTL 抖动）、击穿（同 key 本地 single-flight；跨进程默认仍可能并发，需要时叠加分布式锁）。
+
+**ER-320 实现注记：** 基础缓存使用独立 `MultiLevelCache` API，注解装配留待后续任务。Redis value/currentVersion/tombstone 使用同 slot 后缀，envelope 固定保存版本、serializerId 与 NULL 标记；命名 Lua 原子写入值与版本。loader 开始前读取基准版本，加载结束时仅在 currentVersion 未越过该基准时回填，防止旧 loader 覆盖并发新写。Caffeine 用可变 Expiry 保留“新鲜 TTL + stale 窗口”，读取不延长 TTL；refreshAfter 只异步刷新，single-flight 与加载 executor 均有界。Pub/Sub 消息携带 key/version，只淘汰更低版本的本地项，至多一次丢失由 TTL 收敛。stale 仅在显式允许、仍在窗口且 loader 失败时返回；put/invalidate 发布新版本并保留 tombstone。
+
+**ER-321 实现注记：** `CacheInvalidationCoordinator.invalidateAfterCommit` 只注册数据库提交后的版本失效，不提前删除 Redis；没有隐式延迟二次失效。普通 cache-aside 竞态通过 afterCommit 回调和真实 Redis tombstone 测试；`CacheVersionReconciler` 先读当前版本，再执行非 stale 的新鲜读取，补偿丢失通知。版本写入失败、过期和 Redis 故障的专项降级属于 ER-322。
 
 ```java
 @EasyCacheable(name = "user", key = "#id", mode = CacheConsistencyMode.VERSIONED,

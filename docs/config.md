@@ -249,3 +249,31 @@ Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTri
 - `easy-redis-serializer-kryo`（Kryo）
 
 三选一（或声明自定义 `EasyRedisSerializer` bean）。key 永远按 UTF-8 字符串编码，不随序列化器变化；前缀由 `key-prefix`/`channel-prefix` 统一编码（`KeyCodec`）。
+
+## 7. 多级缓存（M3）
+
+`MultiLevelCache` 是显式 Java API，不依赖 Spring `@Cacheable`。创建时必须提供 loader、实例 serializer 和稳定的 key encoder：
+
+```java
+MultiLevelCache<String, String> cache = MultiLevelCaches
+    .builder(client, "orders", key -> CacheLoadResult.of(loadOrder(key)))
+    .serializer(serializer)
+    .keyEncoder(CacheKeyEncoder.stringKeys())
+    .valueType(String.class)
+    .settings(CacheSettings.builder()
+        .remoteTtl(Duration.ofSeconds(60))
+        .ttlJitter(Duration.ofSeconds(5))
+        .nullTtl(Duration.ofSeconds(5))
+        .localTtl(Duration.ofSeconds(5))
+        .localRefreshAfter(Duration.ofSeconds(1))
+        .staleWindow(Duration.ofSeconds(30))
+        .maxLocalEntries(10000)
+        .loaderThreads(2)
+        .build())
+    .build();
+```
+
+默认值与上例相同；`ttlJitter` 只增加远端 TTL，避免同刻过期。`localRefreshAfter` 不得大于 `localTtl`。`CacheLoadResult.nullValue()` 表示权威 null，`notFound()` 不写负缓存；`put(key, null)` 和 `invalidate` 都写版本化 NULL/tombstone，不是删除版本键。
+
+`CacheGetOptions` 默认不返回 stale。只有 `allowStale=true` 才允许读取 fresh TTL 外的本地值；Redis 出错时还需 `staleIfError=true`。可用 `maxStale` 和 `minimumVersion` 收紧单次读取。`getVersion` 返回本地和远端的已知最大版本。缓存失效通过 Pub/Sub 按版本传播，overflow 清空本地；version key 必须配置 `noeviction`。
+

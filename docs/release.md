@@ -170,3 +170,7 @@ Windows 注意：javadoc 编码已固化在根 pom（`<encoding>UTF-8</encoding>
 Boot2/Boot3 分别通过 4 项真实 Spring 代理幂等测试和 4 项事务同步测试，覆盖普通/null 结果重放、不同指纹拒绝、PROCESSING 并发、无结果失败、超限 UNKNOWN、rollback RETAIN/RELEASE。全反应堆 18 个模块的 format、license、Checkstyle、dependency analysis 与测试通过。
 
 故障验收包含 12 方并发仅一个 owner、处理租约到期 UNKNOWN、afterCommit 失败、精确 owner/generation/fingerprint 对账、状态丢失后允许新占位但旧 owner 完成失败、Redis kill 和脚本在途 partition 的 `ResultUnknownException`。人工对账流程见 `docs/observability/runbook.md`。这些证据不构成绝对 Exactly-Once 承诺，业务数据库仍需唯一约束。
+
+ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/Cluster 真实 IT 各 5 项，另有真实 Redis/Toxiproxy/OS 进程故障 IT 3 项，合计 13 项通过。覆盖参数数学、容量告警、误判率抽样、双写回填、500 个并发 writer、SWITCHING 写入、旧 reader 刷新、abort/resume、DUAL 中强杀恢复、CAS 后强杀退休，以及脚本在途 UNKNOWN 和 Redis kill。全反应堆 19 个模块质量门禁通过。普通 BF 不支持单删；新增 bit 计数是近似统计而非唯一元素数。
+
+2026-12-03 完成 ER-320/321 `easy-redis-cache`：单元测试 3 项通过，Standalone/Cluster 真实 IT 各 6 项通过，覆盖 local/remote/NULL/tombstone、Caffeine expireAfterWrite 上界、single-flight、stale refresh、TTL 抖动、Pub/Sub 版本失效、数据库 afterCommit 失效和 reconciler 新鲜读取。共享订阅按 client/channel 引用计数，版本键仍要求 noeviction。全反应堆 19 模块质量通过，Boot2 Starter 显式对齐 Caffeine 3.1.8 以避免其 BOM 的 2.9.3 版本回退。ER-322 的版本写入故障、过期与告警，以及 ER-323/324 仍未完成。

@@ -40,8 +40,8 @@ class ModuleArchitectureTests {
 
 	private static final List<String> JAVA8_MODULES = Arrays.asList("easy-redis-core", "easy-redis-serializer-jackson",
 			"easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo", "easy-redis-lock", "easy-redis-ratelimit",
-			"easy-redis-idempotency", "easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor",
-			"easy-redis-autoconfigure-boot2", "easy-redis-spring-boot2-starter");
+			"easy-redis-idempotency", "easy-redis-bloom", "easy-redis-resilience4j", "easy-redis-cache",
+			"easy-redis-monitor", "easy-redis-autoconfigure-boot2", "easy-redis-spring-boot2-starter");
 
 	@Test
 	void publishedLibrariesDoNotDependOnWiringStartersOrExamples() {
@@ -51,8 +51,9 @@ class ModuleArchitectureTests {
 		ArchRule rule = noClasses().that()
 			.resideInAnyPackage("io.github.easyredis.core..", "io.github.easyredis.serializer..",
 					"io.github.easyredis.lock..", "io.github.easyredis.ratelimit..",
-					"io.github.easyredis.idempotency..", "io.github.easyredis.resilience4j..",
-					"io.github.easyredis.cache..", "io.github.easyredis.monitor..")
+					"io.github.easyredis.idempotency..", "io.github.easyredis.bloom..",
+					"io.github.easyredis.resilience4j..", "io.github.easyredis.cache..",
+					"io.github.easyredis.monitor..")
 			.should()
 			.dependOnClassesThat()
 			.resideInAnyPackage("io.github.easyredis.autoconfigure..", "io.github.easyredis.starter..",

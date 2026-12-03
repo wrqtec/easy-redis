@@ -44,14 +44,14 @@ class PublishedArtifactContractTests {
 			"easy-redis-serializer-jackson", "easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo",
 			"easy-redis-autoconfigure-boot2", "easy-redis-autoconfigure-boot3", "easy-redis-spring-boot2-starter",
 			"easy-redis-spring-boot3-starter", "easy-redis-lock", "easy-redis-ratelimit", "easy-redis-idempotency",
-			"easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor");
+			"easy-redis-bloom", "easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor");
 
 	@Test
 	void bomManagesOnlyEasyRedisModules() throws Exception {
 		DocumentBuilderFactory factory = newDocumentBuilderFactory();
 		Document document = factory.newDocumentBuilder().parse(ROOT.resolve("easy-redis-bom/pom.xml").toFile());
 		NodeList nodes = document.getElementsByTagName("dependency");
-		assertThat(nodes.getLength()).isEqualTo(14);
+		assertThat(nodes.getLength()).isEqualTo(15);
 		for (int index = 0; index < nodes.getLength(); index++) {
 			Element dependency = (Element) nodes.item(index);
 			assertThat(childText(dependency, "groupId")).isEqualTo(EXPECTED_GROUP_ID);
