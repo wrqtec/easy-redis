@@ -45,12 +45,12 @@ public final class CacheGetResult<V> {
 		this.error = error;
 	}
 
-	static <V> CacheGetResult<V> found(V value, boolean nullValue, long version, CacheSource source, boolean stale,
-			Throwable error) {
+	public static <V> CacheGetResult<V> found(V value, boolean nullValue, long version, CacheSource source,
+			boolean stale, Throwable error) {
 		return new CacheGetResult<>(true, value, nullValue, version, source, stale, error);
 	}
 
-	static <V> CacheGetResult<V> miss() {
+	public static <V> CacheGetResult<V> miss() {
 		return new CacheGetResult<>(false, null, false, 0, CacheSource.NONE, false, null);
 	}
 

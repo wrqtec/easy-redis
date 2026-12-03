@@ -607,6 +607,10 @@ public OrderResponse submit(OrderRequest request) { ... }
 
 **ER-321 实现注记：** `CacheInvalidationCoordinator.invalidateAfterCommit` 只注册数据库提交后的版本失效，不提前删除 Redis；没有隐式延迟二次失效。普通 cache-aside 竞态通过 afterCommit 回调和真实 Redis tombstone 测试；`CacheVersionReconciler` 先读当前版本，再执行非 stale 的新鲜读取，补偿丢失通知。版本写入失败、过期和 Redis 故障的专项降级属于 ER-322。
 
+**ER-323 实现注记：** `@EasyCacheable` 由 Boot2/Boot3 提供同一 AOP 语义，cache advisor 默认 order=-500，位于限流/锁/幂等外层。key/name/实例使用显式 SpEL 或属性；`version` 从参数上下文求值，`versionExtractor` 按 bean 名调用 `VersionExtractor` 并作用于业务结果，二者互斥。无版本或版本0走普通最终一致；正 dataVersion 进入 envelope，Lua 拒绝旧数据版本，tombstone保留版本下限。结果类型、serializer、key encoder仍由缓存引擎显式确定。
+
+**ER-322 实现注记：** 版本写入故障必须保留明确异常，不能把失败包装成成功；远端 envelope 可过期而 currentVersion 继续保留，后续 loader 只能在新版本上重建。`staleIfError` 只有与 `allowStale` 同时开启且未超过窗口时才返回本地旧值，并在 `CacheGetResult.error` 暴露故障；默认仍失败关闭。专项真实 Redis/Toxiproxy 测试覆盖非数值版本、Redis kill、值/NULL 过期和 reconciler 恢复，告警由核心命令失败指标与应用错误观察共同承担。
+
 ```java
 @EasyCacheable(name = "user", key = "#id", mode = CacheConsistencyMode.VERSIONED,
         version = "#result.version", localTtl = "30s", remoteTtl = "300s")

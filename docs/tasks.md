@@ -399,11 +399,11 @@
   DB 提交后失效 Redis/本地并广播；明确 Pub/Sub 丢失和旧值回填窗口，不宣称强一致。  
   **验收**：普通 cache-aside 竞态有对抗性测试，延迟二次失效如保留必须有可验证边界。
 
-- [ ] **ER-322 实现 versioned 缓存和 reconciler**  
+- [x] **ER-322 实现 versioned 缓存和 reconciler**  
   currentVersion/tombstone 与值同 slot，Lua 校验数据源版本；tombstone TTL 覆盖最大在途加载窗口。  
   **验收**：版本写入失败、过期、Redis 故障和空值版本均进入明确降级/告警路径。
 
-- [ ] **ER-323 实现 @EasyCacheable、VersionExtractor 与缓存 AOP**  
+- [x] **ER-323 实现 @EasyCacheable、VersionExtractor 与缓存 AOP**  
   支持 SpEL version、实例选择、缓存相关注解和固定 order；无版本时只运行普通最终一致模式。  
   **验收**：跨进程旧值回填、tombstone 失效、事务顺序和版本提取失败有专项测试。
 

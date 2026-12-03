@@ -155,7 +155,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 				}
 				return found(entry, CacheSource.LOCAL, false, null);
 			}
-			if (options.isAllowStale() && withinStale(entry, age, options)) {
+			if (options.isAllowStale() && !options.isStaleIfError() && withinStale(entry, age, options)) {
 				refreshLocal(key, entry);
 				return found(entry, CacheSource.LOCAL, true, null);
 			}
@@ -185,13 +185,28 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 
 	@Override
 	public long put(K key, V value) {
+		return putInternal(key, value, 0, false);
+	}
+
+	@Override
+	public long put(K key, V value, long dataVersion) {
+		if (dataVersion < 0) {
+			throw new CacheUsageException("dataVersion must not be negative");
+		}
+		return putInternal(key, value, dataVersion, true);
+	}
+
+	private long putInternal(K key, V value, long dataVersion, boolean versioned) {
 		requireOpen();
 		Objects.requireNonNull(key, "key must not be null");
 		String encoded = encode(key);
 		boolean nullValue = value == null;
 		byte[] payload = nullValue ? new byte[0] : serialize(value);
 		Duration ttl = nullValue ? jittered(this.settings.getNullTtl()) : jittered(this.settings.getRemoteTtl());
-		WriteResult written = writeRemote(encoded, nullValue, payload, ttl, Long.MAX_VALUE);
+		WriteResult written = writeRemote(encoded, nullValue, payload, ttl, Long.MAX_VALUE, dataVersion);
+		if (versioned && written.skipped) {
+			throw new EasyRedisCacheException(CacheErrorCode.STATE, "stale cache data version was not written");
+		}
 		cacheLocal(key, written.version, value, nullValue);
 		publish(encoded, written.version);
 		return written.version;
@@ -203,7 +218,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 		Objects.requireNonNull(key, "key must not be null");
 		String encoded = encode(key);
 		WriteResult written = writeRemote(encoded, true, new byte[0], jittered(this.settings.getNullTtl()),
-				Long.MAX_VALUE);
+				Long.MAX_VALUE, 0);
 		invalidateLocal(key);
 		publish(encoded, written.version);
 		return written.version;
@@ -271,7 +286,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 		}
 		byte[] payload = nullValue ? new byte[0] : serialize(value);
 		Duration ttl = nullValue ? jittered(this.settings.getNullTtl()) : jittered(this.settings.getRemoteTtl());
-		WriteResult written = writeRemote(encode(key), nullValue, payload, ttl, baseline);
+		WriteResult written = writeRemote(encode(key), nullValue, payload, ttl, baseline, loaded.getDataVersion());
 		if (written.skipped) {
 			RemoteValue<V> latest = readRemote(encode(key));
 			if (latest != null) {
@@ -279,7 +294,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 				return CacheGetResult.found(latest.value, latest.nullValue, latest.version, CacheSource.REMOTE, false,
 						null);
 			}
-			written = writeRemote(encode(key), nullValue, payload, ttl, written.version);
+			written = writeRemote(encode(key), nullValue, payload, ttl, written.version, loaded.getDataVersion());
 			if (written.skipped) {
 				latest = readRemote(encode(key));
 				if (latest != null) {
@@ -324,18 +339,19 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 			return null;
 		}
 		try {
-			String[] parts = raw.split(" ", 5);
-			if (parts.length != 5) {
+			String[] parts = raw.split(" ", 6);
+			if (parts.length != 6) {
 				throw new EasyRedisCacheException(CacheErrorCode.SERIALIZATION, "malformed remote cache envelope");
 			}
 			long version = Long.parseLong(parts[0]);
 			long ttlNanos = Long.parseLong(parts[2]);
-			if (version <= 0 || ttlNanos <= 0 || !this.serializer.serializerId().equals(parts[3])) {
+			long dataVersion = Long.parseLong(parts[5]);
+			if (version <= 0 || ttlNanos <= 0 || dataVersion < 0 || !this.serializer.serializerId().equals(parts[3])) {
 				throw new EasyRedisCacheException(CacheErrorCode.SERIALIZATION,
 						"remote cache version, TTL or serializer is invalid");
 			}
 			if ("N".equals(parts[1])) {
-				return new RemoteValue<>(version, null, true);
+				return new RemoteValue<>(version, null, true, dataVersion);
 			}
 			if (!"V".equals(parts[1])) {
 				throw new EasyRedisCacheException(CacheErrorCode.SERIALIZATION, "unknown remote cache value kind");
@@ -343,7 +359,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 			byte[] payload = Base64.getDecoder().decode(parts[4]);
 			@SuppressWarnings("unchecked")
 			V value = (V) this.serializer.deserialize(payload, this.valueType);
-			return new RemoteValue<>(version, value, false);
+			return new RemoteValue<>(version, value, false, dataVersion);
 		}
 		catch (EasyRedisCacheException ex) {
 			throw ex;
@@ -364,7 +380,8 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 		}
 	}
 
-	private WriteResult writeRemote(String encoded, boolean nullValue, byte[] payload, Duration ttl, long baseline) {
+	private WriteResult writeRemote(String encoded, boolean nullValue, byte[] payload, Duration ttl, long baseline,
+			long dataVersion) {
 		List<Object> args = new ArrayList<>();
 		args.add(nullValue ? "N" : "V");
 		args.add(ttl.toNanos());
@@ -372,6 +389,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 		args.add(nullValue ? "-" : Base64.getEncoder().encodeToString(payload));
 		args.add(Math.max(1, ttl.toMillis()));
 		args.add(baseline);
+		args.add(dataVersion);
 		String raw = rawScript(CacheScripts.PUT, java.util.Arrays.asList(dataKey(encoded), versionKey(encoded)), args);
 		try {
 			if (raw.startsWith("SKIPPED ")) {
@@ -612,7 +630,14 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 		private synchronized void close() {
 			if (!this.closed) {
 				this.closed = true;
-				this.subscription.close();
+				try {
+					this.subscription.close();
+				}
+				catch (RuntimeException ignored) {
+					// Redis may already be gone during fail-closed fault tests; local
+					// resources
+					// must still be released.
+				}
 			}
 		}
 
@@ -652,10 +677,13 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 
 		private final boolean nullValue;
 
-		private RemoteValue(long version, V value, boolean nullValue) {
+		private final long dataVersion;
+
+		private RemoteValue(long version, V value, boolean nullValue, long dataVersion) {
 			this.version = version;
 			this.value = value;
 			this.nullValue = nullValue;
+			this.dataVersion = dataVersion;
 		}
 
 	}

@@ -121,6 +121,12 @@
         <!-- optional: circuit breaking is enabled explicitly and only when Resilience4j is present -->
         <dependency>
             <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-cache</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
             <artifactId>easy-redis-resilience4j</artifactId>
             <version>${revision}</version>
             <optional>true</optional>

@@ -295,6 +295,34 @@ public class EasyRedisAutoConfiguration {
 
 	}
 
+	/** Assembles the cache advisor outside rate limiting, locking and idempotency. */
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnClass(name = { "io.github.easyredis.cache.MultiLevelCache",
+			"org.springframework.aop.framework.autoproxy.AbstractAutoProxyCreator" })
+	@ConditionalOnProperty(name = "easy.redis.cache.enabled", havingValue = "true", matchIfMissing = true)
+	@EnableConfigurationProperties(EasyRedisCacheProperties.class)
+	static class EasyRedisCacheAspectConfiguration {
+
+		@Bean
+		static EasyCacheableAutoProxyRegistrar easyCacheableAutoProxyRegistrar() {
+			return new EasyCacheableAutoProxyRegistrar();
+		}
+
+		@Bean
+		EasyCacheableInterceptor easyCacheableInterceptor(EasyRedisRegistryConfig registryConfig,
+				EasyRedisCacheProperties properties) {
+			return new EasyCacheableInterceptor(registryConfig, properties);
+		}
+
+		@Bean
+		@Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+		EasyCacheableAdvisor easyCacheableAdvisor(EasyCacheableInterceptor interceptor,
+				EasyRedisCacheProperties properties) {
+			return new EasyCacheableAdvisor(interceptor, properties.getAspectOrder());
+		}
+
+	}
+
 	/**
 	 * Opt-in Resilience4j command decoration. No bean is created when Resilience4j is
 	 * absent, and a user-supplied {@link RedisCommandExecutor} takes precedence.

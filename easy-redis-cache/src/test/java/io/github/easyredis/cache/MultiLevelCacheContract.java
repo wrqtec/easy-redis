@@ -59,6 +59,7 @@ import io.lettuce.core.resource.DefaultClientResources;
 import io.lettuce.core.resource.SocketAddressResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Real local/remote cache contract shared by standalone and clustered Redis. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -248,6 +249,27 @@ abstract class MultiLevelCacheContract {
 				value = second.get("shared").getValue();
 			}
 			assertThat(value).isEqualTo("value-2");
+		}
+	}
+
+	@Test
+	void businessDataVersionRejectsStaleValuesAndTombstonesRetainItsFloor() {
+		CacheLoader<String, String> loader = key -> CacheLoadResult.of("loader");
+		CacheSettings settings = CacheSettings.builder()
+			.remoteTtl(Duration.ofSeconds(5))
+			.localTtl(Duration.ofSeconds(5))
+			.ttlJitter(Duration.ZERO)
+			.build();
+		try (MultiLevelCache<String, String> cache = cache("data-version", loader, settings)) {
+			cache.put("versioned", "v1", 1);
+			cache.put("versioned", "v2", 2);
+			assertThatThrownBy(() -> cache.put("versioned", "old", 1)).isInstanceOf(EasyRedisCacheException.class);
+			assertThat(cache.get("versioned").getValue()).isEqualTo("v2");
+			cache.put("versioned", null, 3);
+			assertThat(cache.get("versioned").isNullValue()).isTrue();
+			assertThatThrownBy(() -> cache.put("versioned", "older-than-tombstone", 2))
+				.isInstanceOf(EasyRedisCacheException.class);
+			assertThat(cache.get("versioned").isNullValue()).isTrue();
 		}
 	}
 

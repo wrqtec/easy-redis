@@ -25,6 +25,12 @@ public interface MultiLevelCache<K, V> extends AutoCloseable {
 	/** Write a value or NULL marker and return its new monotonic version. */
 	long put(K key, V value);
 
+	/**
+	 * Write only when the supplied business data version is not older than the stored
+	 * one.
+	 */
+	long put(K key, V value, long dataVersion);
+
 	/** Write a versioned NULL tombstone and publish invalidation. */
 	long invalidate(K key);
 

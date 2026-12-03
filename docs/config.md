@@ -275,5 +275,19 @@ MultiLevelCache<String, String> cache = MultiLevelCaches
 
 默认值与上例相同；`ttlJitter` 只增加远端 TTL，避免同刻过期。`localRefreshAfter` 不得大于 `localTtl`。`CacheLoadResult.nullValue()` 表示权威 null，`notFound()` 不写负缓存；`put(key, null)` 和 `invalidate` 都写版本化 NULL/tombstone，不是删除版本键。
 
-`CacheGetOptions` 默认不返回 stale。只有 `allowStale=true` 才允许读取 fresh TTL 外的本地值；Redis 出错时还需 `staleIfError=true`。可用 `maxStale` 和 `minimumVersion` 收紧单次读取。`getVersion` 返回本地和远端的已知最大版本。缓存失效通过 Pub/Sub 按版本传播，overflow 清空本地；version key 必须配置 `noeviction`。
+`CacheGetOptions` 默认不返回 stale。只有 `allowStale=true` 才允许读取 fresh TTL 外的本地值；Redis 出错时还需 `staleIfError=true`，此时会先尝试远端并在失败结果的 `getError()` 暴露原因。可用 `maxStale` 和 `minimumVersion` 收紧单次读取。`getVersion` 返回本地和远端的已知最大版本。缓存失效通过 Pub/Sub 按版本传播，overflow 清空本地；version key 必须配置 `noeviction`。
+
+### 7.1 @EasyCacheable 与业务版本
+
+Boot2/Boot3 在 cache 模块和 Spring AOP 存在时装配 `@EasyCacheable`，默认 `easy.redis.cache.enabled=true`；`easy.redis.cache.instance` 设置默认实例，`easy.redis.cache.aspect-order` 默认 `-500`，位于限流、锁和幂等之外。
+
+```java
+@EasyCacheable(value = "'orders'", key = "#id", version = "#version")
+public Order find(long id, long version) { ... }
+
+@EasyCacheable(value = "'orders'", key = "#id", versionExtractor = "orderVersion")
+public Order find(long id) { ... }
+```
+
+`version` 在方法参数上下文中求值，`versionExtractor` 是 `VersionExtractor` bean 名，作用于业务返回值；二者互斥。版本必须非负，0 表示普通最终一致模式。正版本写入时，Redis Lua 拒绝较旧的数据版本；tombstone 保留版本下限。`CacheLoadResult.of(value, dataVersion)` 也可用于程序化 loader。
 
