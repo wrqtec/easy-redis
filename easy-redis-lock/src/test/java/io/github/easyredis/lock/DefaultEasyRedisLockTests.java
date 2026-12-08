@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.easyredis.core.generation.GenerationRoutingClient;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -95,6 +97,27 @@ class DefaultEasyRedisLockTests {
 		// a confirmed final release publishes the wake notification once
 		assertThat(stub.pubSub().publishCount()).isEqualTo(1);
 		manager.close();
+	}
+
+	@Test
+	void fixedLeaseBecomesLostWhenItsClientGenerationRetires() throws Exception {
+		LockTestSupport.StubClient first = new LockTestSupport.StubClient();
+		LockTestSupport.StubClient second = new LockTestSupport.StubClient();
+		acquireOk(first.scripts());
+		acquireOk(second.scripts());
+		releaseOk(second.scripts());
+		GenerationRoutingClient router = new GenerationRoutingClient(first.client(), Duration.ofMillis(40));
+		DefaultEasyRedisLock manager = new DefaultEasyRedisLock(router, fastSettings(), LockEventListener.NOOP);
+		LockHandle handle = manager.tryAcquire("order:1", WAIT, LockOptions.fixedLease(Duration.ofSeconds(30)))
+			.orElseThrow(() -> new AssertionError("acquire failed"));
+		router.publish(second.client());
+		awaitCondition(() -> handle.getState() == LockState.LOST, "old-generation lock must be LOST");
+		LockHandle replacement = manager.tryAcquire("order:2", WAIT, LockOptions.fixedLease(Duration.ofSeconds(30)))
+			.orElseThrow(() -> new AssertionError("replacement acquire failed"));
+		assertThat(replacement.getState()).isEqualTo(LockState.HELD);
+		replacement.close();
+		manager.close();
+		router.close();
 	}
 
 	@Test

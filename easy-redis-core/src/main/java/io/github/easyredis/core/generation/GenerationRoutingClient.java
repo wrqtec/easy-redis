@@ -22,10 +22,12 @@ import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.easyredis.core.health.RedisHealthChecker;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
@@ -50,13 +52,17 @@ import io.github.easyredis.core.ops.MultiResult;
 import io.github.easyredis.core.ops.PipelineCallback;
 import io.github.easyredis.core.ops.PipelineResult;
 import io.github.easyredis.core.ops.PubSubOps;
+import io.github.easyredis.core.ops.PubSubSubscription;
 import io.github.easyredis.core.ops.ScanOps;
 import io.github.easyredis.core.ops.ScriptOps;
 import io.github.easyredis.core.ops.SetOps;
 import io.github.easyredis.core.ops.StringOps;
 import io.github.easyredis.core.ops.TransactionCallback;
 import io.github.easyredis.core.ops.ZSetOps;
+import io.github.easyredis.core.scan.CompositeScanCursor;
+import io.github.easyredis.core.scan.ScanSession;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
+import io.github.easyredis.core.scope.WorkToken;
 
 /** Stable facade that routes every operation through the current client generation. */
 public final class GenerationRoutingClient implements EasyRedisClient {
@@ -64,6 +70,8 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 	private final GenerationManager generations;
 
 	private final String instanceName;
+
+	private final EasyRedisMetrics metrics;
 
 	private final ConcurrentMap<Class<?>, Object> routes = new ConcurrentHashMap<>();
 
@@ -74,6 +82,7 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 	public GenerationRoutingClient(EasyRedisClient initial, Duration maxRetention, GenerationReadiness readiness) {
 		this.generations = new GenerationManager(initial, maxRetention, readiness);
 		this.instanceName = initial.getInstanceName();
+		this.metrics = initial.metrics();
 	}
 
 	/** Validate and publish a new caller-created client generation. */
@@ -209,6 +218,7 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 		GenerationLease lease = this.generations.acquire();
 		Object result;
 		try {
+			validateScanResume(routeType, method, args, lease);
 			result = method.invoke(currentTarget(routeType), args);
 		}
 		catch (InvocationTargetException ex) {
@@ -228,8 +238,11 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 			stage.whenComplete((value, failure) -> lease.close());
 			return result;
 		}
+		if (result instanceof ScanSession) {
+			return scanSessionRoute((ScanSession) result, lease);
+		}
 		if (result instanceof AutoCloseable) {
-			return resourceRoute((AutoCloseable) result, lease);
+			return resourceRoute((AutoCloseable) result, lease, routeType, method, args);
 		}
 		lease.close();
 		return result;
@@ -318,7 +331,43 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 		throw new GenerationUsageException("unsupported generation route " + routeType.getName());
 	}
 
+	private void validateScanResume(Class<?> routeType, Method method, Object[] args, GenerationLease lease) {
+		if (routeType != ScanOps.class || !"resume".equals(method.getName()) || args == null || args.length == 0
+				|| !(args[0] instanceof CompositeScanCursor)) {
+			return;
+		}
+		long cursorGeneration = ((CompositeScanCursor) args[0]).getClientGeneration();
+		if (cursorGeneration >= 0 && cursorGeneration != lease.getGeneration()) {
+			throw new EasyRedisGenerationException(GenerationErrorCode.EXPIRED,
+					"scan cursor belongs to retired client generation " + cursorGeneration
+							+ "; restart with a fresh scan instead of resuming on generation " + lease.getGeneration());
+		}
+	}
+
+	private ScanSession scanSessionRoute(ScanSession session, GenerationLease lease) {
+		try {
+			session.bindClientGeneration(lease.getGeneration());
+		}
+		catch (RuntimeException | Error ex) {
+			session.close();
+			lease.close();
+			throw ex;
+		}
+		session.onClose(lease::close);
+		lease.onExpire(() -> {
+			this.metrics.recordGenerationResourceExpired("scan");
+			session
+				.invalidate("client generation exceeded its bounded retention; restart the scan with a fresh cursor");
+		});
+		return session;
+	}
+
 	private Object resourceRoute(AutoCloseable resource, GenerationLease lease) {
+		return resourceRoute(resource, lease, null, null, null);
+	}
+
+	private Object resourceRoute(AutoCloseable resource, GenerationLease lease, Class<?> routeType,
+			Method subscribeMethod, Object[] subscribeArgs) {
 		Set<Class<?>> interfaces = new LinkedHashSet<>();
 		for (Class<?> type : resource.getClass().getInterfaces()) {
 			if (Modifier.isPublic(type.getModifiers())) {
@@ -329,23 +378,49 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 			interfaces.add(AutoCloseable.class);
 		}
 		AtomicBoolean closed = new AtomicBoolean();
+		AtomicReference<AutoCloseable> currentResource = new AtomicReference<>(resource);
+		AtomicReference<GenerationLease> currentLease = new AtomicReference<>(lease);
+		String resourceKind = resourceKind(resource);
+		lease.onExpire(() -> resourceExpired(resourceKind, currentResource, currentLease, closed, routeType,
+				subscribeMethod, subscribeArgs));
 		try {
 			return Proxy.newProxyInstance(resource.getClass().getClassLoader(), interfaces.toArray(new Class<?>[0]),
 					(proxy, method, args) -> {
 						if (method.getDeclaringClass() == Object.class) {
 							return objectMethod(proxy, method, args);
 						}
+						if ("close".equals(method.getName()) && method.getParameterCount() == 0) {
+							synchronized (closed) {
+								if (closed.compareAndSet(false, true)) {
+									try {
+										currentResource.get().close();
+									}
+									finally {
+										currentLease.get().close();
+									}
+								}
+							}
+							return null;
+						}
+						if (resource instanceof EasyRedisWorkScope && "capture".equals(method.getName())) {
+							synchronized (closed) {
+								GenerationLease capturedLease = currentLease.get();
+								checkResourceUsable(capturedLease);
+								try {
+									WorkToken token = (WorkToken) method.invoke(currentResource.get(), args);
+									return new GenerationWorkToken(token, capturedLease);
+								}
+								catch (InvocationTargetException ex) {
+									throw ex.getCause();
+								}
+							}
+						}
+						checkResourceUsable(currentLease.get());
 						try {
-							return method.invoke(resource, args);
+							return method.invoke(currentResource.get(), args);
 						}
 						catch (InvocationTargetException ex) {
 							throw ex.getCause();
-						}
-						finally {
-							if ("close".equals(method.getName()) && method.getParameterCount() == 0
-									&& closed.compareAndSet(false, true)) {
-								lease.close();
-							}
 						}
 					});
 		}
@@ -353,6 +428,167 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 			lease.close();
 			throw ex;
 		}
+	}
+
+	private void resourceExpired(String resourceKind, AtomicReference<AutoCloseable> currentResource,
+			AtomicReference<GenerationLease> currentLease, AtomicBoolean closed, Class<?> routeType,
+			Method subscribeMethod, Object[] subscribeArgs) {
+		this.metrics.recordGenerationResourceExpired(resourceKind);
+		if (closed.get() || this.generations.isClosed()) {
+			return;
+		}
+		if (currentResource.get() instanceof PubSubSubscription) {
+			resubscribe(currentResource, currentLease, closed, routeType, subscribeMethod, subscribeArgs);
+		}
+		else if (currentResource.get() instanceof EasyRedisWorkScope) {
+			reopenScope(currentResource, currentLease, closed);
+		}
+	}
+
+	private void reopenScope(AtomicReference<AutoCloseable> currentResource,
+			AtomicReference<GenerationLease> currentLease, AtomicBoolean closed) {
+		synchronized (closed) {
+			if (closed.get() || this.generations.isClosed()) {
+				return;
+			}
+			GenerationLease replacementLease = null;
+			EasyRedisWorkScope replacement = null;
+			boolean installed = false;
+			try {
+				replacementLease = this.generations.acquire();
+				replacement = this.generations.currentClient().openScope();
+				AutoCloseable previous = currentResource.getAndSet(replacement);
+				GenerationLease previousLease = currentLease.getAndSet(replacementLease);
+				installed = true;
+				replacementLease
+					.onExpire(() -> resourceExpired("scope", currentResource, currentLease, closed, null, null, null));
+				try {
+					previous.close();
+				}
+				finally {
+					previousLease.close();
+				}
+			}
+			catch (Throwable ex) {
+				if (!installed) {
+					closeReplacement(replacement, replacementLease);
+				}
+			}
+		}
+	}
+
+	private void resubscribe(AtomicReference<AutoCloseable> currentResource,
+			AtomicReference<GenerationLease> currentLease, AtomicBoolean closed, Class<?> routeType,
+			Method subscribeMethod, Object[] subscribeArgs) {
+		long started = System.nanoTime();
+		synchronized (closed) {
+			if (closed.get() || this.generations.isClosed()) {
+				return;
+			}
+			GenerationLease replacementLease = null;
+			AutoCloseable replacement = null;
+			boolean installed = false;
+			try {
+				replacementLease = this.generations.acquire();
+				Object subscribed = subscribeMethod.invoke(currentTarget(routeType), subscribeArgs);
+				if (!(subscribed instanceof AutoCloseable)) {
+					throw new GenerationNotReadyException("resubscribe did not return a closeable subscription");
+				}
+				replacement = (AutoCloseable) subscribed;
+				AutoCloseable previous = currentResource.getAndSet(replacement);
+				GenerationLease previousLease = currentLease.getAndSet(replacementLease);
+				installed = true;
+				replacementLease.onExpire(() -> resourceExpired("pubsub", currentResource, currentLease, closed,
+						routeType, subscribeMethod, subscribeArgs));
+				try {
+					previous.close();
+				}
+				catch (Exception ignored) {
+					// The old generation is already being closed; the replacement is
+					// active.
+				}
+				finally {
+					previousLease.close();
+				}
+				this.metrics.recordPubSubResubscribe("success", Duration.ofNanos(System.nanoTime() - started));
+			}
+			catch (Throwable ex) {
+				if (!installed) {
+					closeReplacement(replacement, replacementLease);
+				}
+				this.metrics.recordPubSubResubscribe("failure", Duration.ofNanos(System.nanoTime() - started));
+			}
+		}
+	}
+
+	private static void closeReplacement(AutoCloseable replacement, GenerationLease replacementLease) {
+		try {
+			if (replacement != null) {
+				replacement.close();
+			}
+		}
+		catch (Exception ignored) {
+			// The failed replacement must not prevent its generation lease being
+			// released.
+		}
+		finally {
+			if (replacementLease != null) {
+				replacementLease.close();
+			}
+		}
+	}
+
+	private static void checkResourceUsable(GenerationLease lease) {
+		if (lease.isExpired()) {
+			throw new EasyRedisGenerationException(GenerationErrorCode.EXPIRED,
+					"generation resource exceeded its bounded retention");
+		}
+	}
+
+	private static final class GenerationWorkToken implements WorkToken {
+
+		private final WorkToken delegate;
+
+		private final GenerationLease lease;
+
+		private GenerationWorkToken(WorkToken delegate, GenerationLease lease) {
+			this.delegate = delegate;
+			this.lease = lease;
+		}
+
+		@Override
+		public void run(Runnable task) {
+			checkResourceUsable(this.lease);
+			this.delegate.run(task);
+		}
+
+		@Override
+		public <T> T call(Callable<T> task) throws Exception {
+			checkResourceUsable(this.lease);
+			return this.delegate.call(task);
+		}
+
+		@Override
+		public boolean isValid() {
+			return !this.lease.isExpired() && this.delegate.isValid();
+		}
+
+		@Override
+		public void close() {
+			this.delegate.close();
+		}
+
+	}
+
+	private static String resourceKind(AutoCloseable resource) {
+		if (resource instanceof PubSubSubscription) {
+			return "pubsub";
+		}
+		if (resource instanceof EasyRedisWorkScope) {
+			return "scope";
+		}
+		String name = resource.getClass().getSimpleName().toLowerCase();
+		return name.contains("scan") || name.contains("cursor") ? "scan" : "other";
 	}
 
 	private static boolean isNestedOps(Class<?> type) {

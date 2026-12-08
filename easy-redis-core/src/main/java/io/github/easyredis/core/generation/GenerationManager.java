@@ -24,6 +24,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.ops.EasyRedisClient;
 
 /**
@@ -40,9 +41,11 @@ public final class GenerationManager implements AutoCloseable {
 
 	private final GenerationReadiness readiness;
 
-	private Generation current;
+	private final EasyRedisMetrics metrics;
 
-	private long sequence;
+	private final String instanceName;
+
+	private Generation current;
 
 	private boolean closed;
 
@@ -57,6 +60,8 @@ public final class GenerationManager implements AutoCloseable {
 		}
 		this.maxRetentionNanos = maxRetention.toNanos();
 		this.readiness = Objects.requireNonNull(readiness, "readiness must not be null");
+		this.metrics = initial.metrics();
+		this.instanceName = initial.getInstanceName();
 		this.current = new Generation(0, initial);
 		this.scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
 			@Override
@@ -66,6 +71,7 @@ public final class GenerationManager implements AutoCloseable {
 				return thread;
 			}
 		});
+		this.metrics.bindGenerationGauges(this.instanceName, this::retiringGenerations, this::activeReferences);
 	}
 
 	/** Acquire the current generation. New work fails after manager close. */
@@ -74,8 +80,10 @@ public final class GenerationManager implements AutoCloseable {
 			throw new EasyRedisGenerationException(GenerationErrorCode.CLOSED, "generation manager is closed");
 		}
 		Generation leased = this.current;
+		GenerationLease lease = new GenerationLease(leased.id, leased.client, (resource) -> release(leased, resource));
+		leased.leases.add(lease);
 		leased.references++;
-		return new GenerationLease(leased.id, leased.client, () -> release(leased));
+		return lease;
 	}
 
 	/** Validate and publish a caller-created client as the new generation. */
@@ -98,6 +106,7 @@ public final class GenerationManager implements AutoCloseable {
 		}
 		Generation previous;
 		Generation replacement;
+		Generation close = null;
 		synchronized (this) {
 			if (this.closed) {
 				next.close();
@@ -110,15 +119,16 @@ public final class GenerationManager implements AutoCloseable {
 			replacement = new Generation(previous.id + 1, next);
 			this.current = replacement;
 			previous.retiring = true;
-			previous.retireAt = System.nanoTime() + this.maxRetentionNanos;
 			this.retiring.add(previous);
-			this.sequence = replacement.id;
 			if (previous.references == 0) {
-				closeGeneration(previous);
+				close = previous;
 			}
 			else {
 				this.scheduler.schedule(() -> expire(previous), this.maxRetentionNanos, TimeUnit.NANOSECONDS);
 			}
+		}
+		if (close != null) {
+			closeGeneration(close);
 		}
 		return replacement.id;
 	}
@@ -153,6 +163,7 @@ public final class GenerationManager implements AutoCloseable {
 			throw new GenerationUsageException("drain timeout must not be negative");
 		}
 		long deadline = System.nanoTime() + timeout.toNanos();
+		Set<Generation> all = new HashSet<>();
 		synchronized (this) {
 			this.closed = true;
 			while (activeReferences() > 0) {
@@ -168,15 +179,17 @@ public final class GenerationManager implements AutoCloseable {
 					break;
 				}
 			}
-			Set<Generation> all = new HashSet<>(this.retiring);
+			all.addAll(this.retiring);
 			all.add(this.current);
-			for (Generation generation : all) {
-				closeGeneration(generation);
-			}
 			this.retiring.clear();
 		}
+		for (Generation generation : all) {
+			closeGeneration(generation);
+		}
 		this.scheduler.shutdownNow();
-		return activeReferences() == 0;
+		synchronized (this) {
+			return activeReferences() == 0;
+		}
 	}
 
 	@Override
@@ -184,35 +197,65 @@ public final class GenerationManager implements AutoCloseable {
 		drain(Duration.ofNanos(this.maxRetentionNanos));
 	}
 
-	private void release(Generation generation) {
+	private void release(Generation generation, GenerationLease lease) {
+		Generation close = null;
 		synchronized (this) {
+			generation.leases.remove(lease);
 			if (generation.references > 0) {
 				generation.references--;
 			}
 			if (generation.retiring && generation.references == 0) {
-				closeGeneration(generation);
+				close = generation;
 			}
 			this.notifyAll();
+		}
+		if (close != null) {
+			closeGeneration(close);
 		}
 	}
 
 	private void expire(Generation generation) {
+		Generation close = null;
 		synchronized (this) {
 			if (this.retiring.contains(generation)) {
 				generation.expired = true;
-				closeGeneration(generation);
+				close = generation;
 			}
 			this.notifyAll();
+		}
+		if (close != null) {
+			closeGeneration(close);
 		}
 	}
 
 	private void closeGeneration(Generation generation) {
-		if (generation.closed) {
-			return;
+		Set<GenerationLease> leases;
+		String outcome;
+		boolean managerClosed;
+		synchronized (this) {
+			if (generation.closed) {
+				return;
+			}
+			generation.closed = true;
+			leases = new HashSet<>(generation.leases);
+			managerClosed = this.closed;
+			outcome = generation.expired ? "expired" : managerClosed ? "closed" : "drained";
 		}
-		generation.closed = true;
-		this.retiring.remove(generation);
+		if (generation.expired || managerClosed) {
+			for (GenerationLease lease : leases) {
+				lease.expire();
+			}
+		}
 		generation.client.close();
+		this.metrics.recordGenerationRetirement(outcome);
+		synchronized (this) {
+			this.retiring.remove(generation);
+			this.notifyAll();
+		}
+	}
+
+	synchronized boolean isClosed() {
+		return this.closed;
 	}
 
 	private static final class Generation {
@@ -223,13 +266,13 @@ public final class GenerationManager implements AutoCloseable {
 
 		private long references;
 
+		private final Set<GenerationLease> leases = new HashSet<>();
+
 		private boolean retiring;
 
 		private boolean expired;
 
 		private boolean closed;
-
-		private long retireAt;
 
 		private Generation(long id, EasyRedisClient client) {
 			this.id = id;

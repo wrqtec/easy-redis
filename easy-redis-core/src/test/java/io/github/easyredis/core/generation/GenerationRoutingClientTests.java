@@ -19,20 +19,30 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.health.RedisHealth;
 import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.admin.ScanRequest;
+import io.github.easyredis.core.exception.ScanCursorInvalidatedException;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.ops.AsyncEasyRedisClient;
 import io.github.easyredis.core.ops.AsyncStringOps;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.ops.PubSubSubscription;
 import io.github.easyredis.core.ops.StringOps;
+import io.github.easyredis.core.scan.CompositeScanCursor;
+import io.github.easyredis.core.scan.NodeCursor;
+import io.github.easyredis.core.scan.ScanManager;
+import io.github.easyredis.core.scan.ScanSession;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
+import io.github.easyredis.core.scope.WorkScopeManager;
+import io.github.easyredis.core.scope.WorkToken;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -117,6 +127,78 @@ class GenerationRoutingClientTests {
 			.isInstanceOf(EasyRedisGenerationException.class);
 	}
 
+	@Test
+	void scanSessionExpiresWithOldGenerationAndRequiresFreshScan() throws Exception {
+		FakeClient first = new FakeClient("first");
+		FakeClient second = new FakeClient("second");
+		GenerationRoutingClient router = new GenerationRoutingClient(first.client(), Duration.ofMillis(40));
+		ScanSession session = router.scan().scan(ScanRequest.builder().build());
+		CompositeScanCursor oldCursor = session.cursor();
+		assertThat(oldCursor.getClientGeneration()).isEqualTo(0L);
+		router.publish(second.client());
+		assertThatThrownBy(() -> router.scan().resume(oldCursor)).isInstanceOf(EasyRedisGenerationException.class)
+			.hasMessageContaining("restart with a fresh scan");
+		await(first::isClosed);
+		assertThatThrownBy(session::hasNext).isInstanceOf(ScanCursorInvalidatedException.class)
+			.hasMessageContaining("restart the scan");
+		session.close();
+		router.close();
+	}
+
+	@Test
+	void pubSubSubscriptionIsRebuiltAcrossMultipleGenerations() {
+		FakeClient first = new FakeClient("first");
+		FakeClient second = new FakeClient("second");
+		FakeClient third = new FakeClient("third");
+		GenerationRoutingClient router = new GenerationRoutingClient(first.client(), Duration.ofMillis(40));
+		PubSubSubscription subscription = router.pubSub().subscribe("events", message -> {
+		});
+		router.publish(second.client());
+		await(() -> second.subscriptionCount == 1);
+		router.publish(third.client());
+		await(() -> third.subscriptionCount == 1);
+		assertThat(first.closed).isTrue();
+		assertThat(second.closed).isTrue();
+		subscription.close();
+		router.close();
+	}
+
+	@Test
+	void longLivedScopeReopensWhileOldTokensBecomeInvalid() {
+		FakeClient first = new FakeClient("first");
+		FakeClient second = new FakeClient("second");
+		GenerationRoutingClient router = new GenerationRoutingClient(first.client(), Duration.ofMillis(40));
+		EasyRedisWorkScope scope = router.openScope();
+		WorkToken oldToken = scope.capture();
+		router.publish(second.client());
+		await(first::isClosed);
+		assertThat(oldToken.isValid()).isFalse();
+		assertThatThrownBy(() -> oldToken.run(() -> {
+		})).isInstanceOf(EasyRedisGenerationException.class);
+		WorkToken newToken = scope.capture();
+		assertThat(newToken.isValid()).isTrue();
+		newToken.close();
+		oldToken.close();
+		scope.close();
+		router.close();
+	}
+
+	private static void await(BooleanSupplier condition) {
+		long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+		while (!condition.getAsBoolean()) {
+			if (System.nanoTime() > deadline) {
+				throw new AssertionError("condition was not met within five seconds");
+			}
+			try {
+				Thread.sleep(5);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				throw new AssertionError("interrupted while awaiting condition", ex);
+			}
+		}
+	}
+
 	private static final class FakeClient {
 
 		private final String name;
@@ -133,14 +215,26 @@ class GenerationRoutingClientTests {
 
 		private final EasyRedisClient proxy;
 
+		private final WorkScopeManager scopes;
+
+		private final ScanManager scans;
+
+		private volatile int subscriptionCount;
+
 		private FakeClient(String name) {
 			this.name = name;
+			this.scopes = new WorkScopeManager(name);
+			this.scans = new ScanManager(name);
 			this.proxy = (EasyRedisClient) Proxy.newProxyInstance(EasyRedisClient.class.getClassLoader(),
 					new Class<?>[] { EasyRedisClient.class }, handler());
 		}
 
 		private EasyRedisClient client() {
 			return this.proxy;
+		}
+
+		private boolean isClosed() {
+			return this.closed;
 		}
 
 		private InvocationHandler handler() {
@@ -150,6 +244,9 @@ class GenerationRoutingClientTests {
 						return this.name;
 					case "close":
 						this.closed = true;
+						this.scopes.stopAccepting();
+						this.scopes.drain(Duration.ZERO);
+						this.scans.close();
 						return null;
 					case "healthChecker":
 						return healthChecker();
@@ -161,6 +258,8 @@ class GenerationRoutingClientTests {
 						return scope();
 					case "pubSub":
 						return pubSub();
+					case "scan":
+						return scanOps();
 					case "metrics":
 						return EasyRedisMetrics.noop();
 					default:
@@ -219,10 +318,21 @@ class GenerationRoutingClientTests {
 		}
 
 		private EasyRedisWorkScope scope() {
-			return (EasyRedisWorkScope) Proxy.newProxyInstance(EasyRedisWorkScope.class.getClassLoader(),
-					new Class<?>[] { EasyRedisWorkScope.class }, (proxy, method, args) -> {
-						if ("close".equals(method.getName())) {
-							return null;
+			return this.scopes.openScope();
+		}
+
+		private Object scanOps() {
+			return Proxy.newProxyInstance(io.github.easyredis.core.ops.ScanOps.class.getClassLoader(),
+					new Class<?>[] { io.github.easyredis.core.ops.ScanOps.class }, (proxy, method, args) -> {
+						if ("scan".equals(method.getName())) {
+							CompositeScanCursor cursor = new CompositeScanCursor(0,
+									Collections.singletonList(new NodeCursor("node-1", Collections.emptyList())));
+							return this.scans.open(cursor, (nodeId, nodeCursor, scanArgs) -> {
+								throw new UnsupportedOperationException("no scan batch expected in this test");
+							});
+						}
+						if ("activeSessions".equals(method.getName())) {
+							return this.scans.activeSessions();
 						}
 						throw new UnsupportedOperationException(method.getName());
 					});
@@ -232,6 +342,7 @@ class GenerationRoutingClientTests {
 			return Proxy.newProxyInstance(io.github.easyredis.core.ops.PubSubOps.class.getClassLoader(),
 					new Class<?>[] { io.github.easyredis.core.ops.PubSubOps.class }, (proxy, method, args) -> {
 						if ("subscribe".equals(method.getName())) {
+							this.subscriptionCount++;
 							return Proxy.newProxyInstance(PubSubSubscription.class.getClassLoader(),
 									new Class<?>[] { PubSubSubscription.class },
 									(subscription, subscriptionMethod, subscriptionArgs) -> {

@@ -16,6 +16,7 @@
 package io.github.easyredis.core.scan;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
@@ -56,7 +57,7 @@ public final class ScanSession implements Iterator<byte[]>, AutoCloseable {
 
 	private final ScanManager manager;
 
-	private final CompositeScanCursor cursor;
+	private CompositeScanCursor cursor;
 
 	private final NodeBatchFetcher fetcher;
 
@@ -65,6 +66,8 @@ public final class ScanSession implements Iterator<byte[]>, AutoCloseable {
 	private final long openedNanos = System.nanoTime();
 
 	private final Deque<byte[]> buffer = new ArrayDeque<>();
+
+	private final List<Runnable> closeCallbacks = new ArrayList<>();
 
 	private long lastAccessNanos = System.nanoTime();
 
@@ -135,6 +138,14 @@ public final class ScanSession implements Iterator<byte[]>, AutoCloseable {
 	}
 
 	/**
+	 * Bind this session and all subsequent cursor snapshots to its routing generation.
+	 * @param generation non-negative generation identifier
+	 */
+	public synchronized void bindClientGeneration(long generation) {
+		this.cursor = this.cursor.withClientGeneration(generation);
+	}
+
+	/**
 	 * Snapshot of the current composite cursor, suitable for resuming through
 	 * {@link ScanManager#resume(CompositeScanCursor, NodeBatchFetcher)}.
 	 * @return the cursor snapshot
@@ -148,7 +159,12 @@ public final class ScanSession implements Iterator<byte[]>, AutoCloseable {
 		return this.cursor.getTopologyEpoch();
 	}
 
-	synchronized void invalidate(String reason) {
+	/**
+	 * Invalidate this session and require a fresh scan. Used by bounded resource
+	 * lifecycles such as client generation retirement.
+	 * @param reason safe diagnostic reason exposed to the caller
+	 */
+	public synchronized void invalidate(String reason) {
 		if (this.invalidated == null) {
 			this.invalidated = new ScanCursorInvalidatedException(this.manager.getInstanceName(), reason);
 		}
@@ -165,17 +181,40 @@ public final class ScanSession implements Iterator<byte[]>, AutoCloseable {
 	}
 
 	/**
+	 * Register infrastructure cleanup tied to this session's close. The callback runs
+	 * immediately when the session is already closed.
+	 * @param callback cleanup callback
+	 */
+	public void onClose(Runnable callback) {
+		synchronized (this) {
+			if (!this.closed) {
+				this.closeCallbacks.add(callback);
+				return;
+			}
+		}
+		callback.run();
+	}
+
+	/**
 	 * Deregister the session from its manager. Idempotent; an already-exhausted session
 	 * does not need an explicit close.
 	 */
 	@Override
 	public void close() {
-		if (this.closed) {
-			return;
+		List<Runnable> callbacks;
+		synchronized (this) {
+			if (this.closed) {
+				return;
+			}
+			this.closed = true;
+			this.buffer.clear();
+			callbacks = new ArrayList<>(this.closeCallbacks);
+			this.closeCallbacks.clear();
 		}
-		this.closed = true;
-		this.buffer.clear();
 		this.manager.deregister(this);
+		for (Runnable callback : callbacks) {
+			callback.run();
+		}
 	}
 
 	/**

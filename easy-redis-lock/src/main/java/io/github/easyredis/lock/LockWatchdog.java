@@ -98,6 +98,12 @@ final class LockWatchdog {
 				untrack(session);
 				continue;
 			}
+			if (!session.getHandler().isAdmissionValid(session)) {
+				session.transitionToLost(new EasyRedisLockException(LockErrorCode.LOCK_LOST,
+						"lock admission was invalidated by client generation retirement"));
+				untrack(session);
+				continue;
+			}
 			if (session.isWatchdogMode()) {
 				renew(session);
 			}

@@ -15,7 +15,10 @@
  */
 package io.github.easyredis.core.generation;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import io.github.easyredis.core.ops.EasyRedisClient;
 
@@ -26,11 +29,15 @@ public final class GenerationLease implements AutoCloseable {
 
 	private final EasyRedisClient client;
 
-	private final Runnable release;
+	private final Consumer<GenerationLease> release;
 
 	private final AtomicBoolean open = new AtomicBoolean(true);
 
-	GenerationLease(long generation, EasyRedisClient client, Runnable release) {
+	private final AtomicBoolean expired = new AtomicBoolean();
+
+	private final List<Runnable> expirationCallbacks = new ArrayList<>();
+
+	GenerationLease(long generation, EasyRedisClient client, Consumer<GenerationLease> release) {
 		this.generation = generation;
 		this.client = client;
 		this.release = release;
@@ -44,10 +51,44 @@ public final class GenerationLease implements AutoCloseable {
 		return this.client;
 	}
 
+	public boolean isExpired() {
+		return this.expired.get();
+	}
+
+	public void onExpire(Runnable callback) {
+		synchronized (this) {
+			if (!this.open.get()) {
+				return;
+			}
+			if (!this.expired.get()) {
+				this.expirationCallbacks.add(callback);
+				return;
+			}
+		}
+		callback.run();
+	}
+
+	void expire() {
+		if (!this.expired.compareAndSet(false, true)) {
+			return;
+		}
+		List<Runnable> callbacks;
+		synchronized (this) {
+			callbacks = new ArrayList<>(this.expirationCallbacks);
+			this.expirationCallbacks.clear();
+		}
+		for (Runnable callback : callbacks) {
+			callback.run();
+		}
+	}
+
 	@Override
 	public void close() {
 		if (this.open.compareAndSet(true, false)) {
-			this.release.run();
+			synchronized (this) {
+				this.expirationCallbacks.clear();
+			}
+			this.release.accept(this);
 		}
 	}
 

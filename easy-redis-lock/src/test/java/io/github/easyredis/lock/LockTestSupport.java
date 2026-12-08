@@ -20,6 +20,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.github.easyredis.core.health.RedisHealth;
+import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkToken;
@@ -171,6 +174,18 @@ final class LockTestSupport {
 
 		private final StubScope scope = new StubScope();
 
+		private final RedisHealthChecker health = new RedisHealthChecker() {
+			@Override
+			public String instanceName() {
+				return "test-instance";
+			}
+
+			@Override
+			public RedisHealth check() {
+				return RedisHealth.up();
+			}
+		};
+
 		private final EasyRedisClient client;
 
 		StubClient() {
@@ -184,9 +199,16 @@ final class LockTestSupport {
 							return StubClient.this.pubSub;
 						case "openScope":
 							return StubClient.this.scope;
+						case "health":
+						case "healthChecker":
+							return StubClient.this.health;
+						case "metrics":
+							return EasyRedisMetrics.noop();
 						case "getInstanceName":
 							return "test-instance";
 						case "close":
+							StubClient.this.scope.accepting.set(false);
+							StubClient.this.scope.invalidate();
 							return null;
 						default:
 							throw new UnsupportedOperationException(method.getName());

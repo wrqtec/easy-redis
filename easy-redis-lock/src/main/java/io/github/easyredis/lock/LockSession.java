@@ -55,6 +55,16 @@ final class LockSession {
 		void renew(LockSession session);
 
 		/**
+		 * Whether the work admission pinning this lock's client generation is still
+		 * valid.
+		 * @param session the session to check
+		 * @return true while the lock may remain held
+		 */
+		default boolean isAdmissionValid(LockSession session) {
+			return true;
+		}
+
+		/**
 		 * Release one reentry level on the server.
 		 * @param session the session
 		 * @param expectedCount the count the server must currently hold

@@ -110,6 +110,10 @@ class MicrometerEasyRedisMetricsTests {
 		metrics.recordRateLimitFailure();
 		metrics.recordRateLimitFailOpen();
 		metrics.recordRateLimitClockRollback();
+		metrics.recordGenerationRetirement("expired");
+		metrics.recordGenerationResourceExpired("scan");
+		metrics.recordPubSubResubscribe("failure", Duration.ofMillis(1));
+		metrics.bindGenerationGauges("orders", () -> 1, () -> 2L);
 		assertThat(this.registry.getMeters()).isEmpty();
 	}
 
@@ -186,6 +190,36 @@ class MicrometerEasyRedisMetricsTests {
 		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_CLOCK_ROLLBACK).counter().count()).isEqualTo(1.0d);
 		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAIL_OPEN).counter().getId().getTags())
 			.containsExactly(io.micrometer.core.instrument.Tag.of(EasyRedisMeters.TAG_INSTANCE, "orders"));
+	}
+
+	@Test
+	void generationMetersRecordBoundedLifecycleOutcomes() {
+		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
+				MetricsSettings.defaults());
+		AtomicInteger retiring = new AtomicInteger(2);
+		AtomicInteger leases = new AtomicInteger(3);
+		metrics.bindGenerationGauges("orders", retiring::get, leases::get);
+		metrics.recordGenerationRetirement("expired");
+		metrics.recordGenerationResourceExpired("scan");
+		metrics.recordPubSubResubscribe("success", Duration.ofMillis(7));
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_RETIRING).gauge().value()).isEqualTo(2.0d);
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_LEASES).gauge().value()).isEqualTo(3.0d);
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_RETIREMENTS)
+			.tags(EasyRedisMeters.TAG_OUTCOME, "expired")
+			.counter()
+			.count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_RESOURCE_EXPIRED)
+			.tags(EasyRedisMeters.TAG_RESOURCE, "scan")
+			.counter()
+			.count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.PUBSUB_RESUBSCRIBE)
+			.tags(EasyRedisMeters.TAG_OUTCOME, "success")
+			.counter()
+			.count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.PUBSUB_RESUBSCRIBE_GAP)
+			.tags(EasyRedisMeters.TAG_OUTCOME, "success")
+			.timer()
+			.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS)).isEqualTo(7.0d);
 	}
 
 	@Test

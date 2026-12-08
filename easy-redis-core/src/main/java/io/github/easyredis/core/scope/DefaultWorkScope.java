@@ -176,6 +176,11 @@ final class DefaultWorkScope implements EasyRedisWorkScope {
 		}
 
 		@Override
+		public boolean isValid() {
+			return !this.consumed.get() && !this.scope.isInvalidated();
+		}
+
+		@Override
 		public void close() {
 			if (this.consumed.compareAndSet(false, true)) {
 				this.scope.releaseReference();

@@ -260,6 +260,12 @@ final class DefaultEasyRedisLock implements EasyRedisLock, LockSession.Handler {
 	}
 
 	@Override
+	public boolean isAdmissionValid(LockSession session) {
+		WorkToken admission = this.admissions.get(session);
+		return admission != null && admission.isValid();
+	}
+
+	@Override
 	public int release(LockSession session, int expectedCount) {
 		List<Object> args = Arrays.<Object>asList(session.getOwnerToken(), String.valueOf(expectedCount));
 		LockScripts.Reply reply = runScript(LockScripts.RELEASE_LOCK_SCRIPT,

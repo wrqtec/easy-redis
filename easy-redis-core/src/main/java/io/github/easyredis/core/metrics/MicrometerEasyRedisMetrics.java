@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -57,6 +58,10 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 	private final ConcurrentMap<String, Counter> unknownCounters = new ConcurrentHashMap<>();
 
 	private final ConcurrentMap<String, Counter> rateLimitCounters = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Counter> generationCounters = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Timer> resubscribeTimers = new ConcurrentHashMap<>();
 
 	/**
 	 * Create the binding for one instance.
@@ -177,6 +182,62 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 	public void recordRateLimitClockRollback() {
 		incrementRateLimit(EasyRedisMeters.RATELIMIT_CLOCK_ROLLBACK,
 				"Redis server-clock rollbacks observed by rate limiting");
+	}
+
+	@Override
+	public void recordGenerationRetirement(String outcome) {
+		generationCounter(EasyRedisMeters.GENERATION_RETIREMENTS, EasyRedisMeters.TAG_OUTCOME, outcome,
+				"Client generation retirements by bounded outcome");
+	}
+
+	@Override
+	public void recordGenerationResourceExpired(String resource) {
+		generationCounter(EasyRedisMeters.GENERATION_RESOURCE_EXPIRED, EasyRedisMeters.TAG_RESOURCE, resource,
+				"Generation resources expired by bounded resource kind");
+	}
+
+	@Override
+	public void recordPubSubResubscribe(String outcome, Duration gap) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		generationCounter(EasyRedisMeters.PUBSUB_RESUBSCRIBE, EasyRedisMeters.TAG_OUTCOME, outcome,
+				"Pub/Sub generation resubscription outcomes");
+		this.resubscribeTimers
+			.computeIfAbsent(outcome,
+					key -> Timer.builder(EasyRedisMeters.PUBSUB_RESUBSCRIBE_GAP)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_OUTCOME, key)
+						.description("Pub/Sub resubscription attempt duration during generation retirement")
+						.register(this.registry))
+			.record(gap);
+	}
+
+	@Override
+	public void bindGenerationGauges(String instanceName, IntSupplier retiringGenerations, LongSupplier activeLeases) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		Gauge.builder(EasyRedisMeters.GENERATION_RETIRING, retiringGenerations, IntSupplier::getAsInt)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently retiring client generations")
+			.register(this.registry);
+		Gauge.builder(EasyRedisMeters.GENERATION_LEASES, activeLeases, LongSupplier::getAsLong)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently held client generation leases")
+			.register(this.registry);
+	}
+
+	private void generationCounter(String name, String tagName, String tagValue, String description) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		this.generationCounters
+			.computeIfAbsent(name + "|" + tagValue,
+					key -> Counter.builder(name)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, tagName, tagValue)
+						.description(description)
+						.register(this.registry))
+			.increment();
 	}
 
 	private void incrementRateLimit(String name, String description) {

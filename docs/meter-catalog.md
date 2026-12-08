@@ -1,7 +1,10 @@
 # 指标目录（Meter Catalog）
 
-**目录版本：v3**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
+**目录版本：v4**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
 `easy-redis-core/src/main/java/io/github/easyredis/core/metrics/EasyRedisMeters.java`）
+
+> v4 变更：新增 generation 退役、retiring/lease 水位、资源到期和 Pub/Sub 重订阅六个指标；
+> 新增有界 `resource` 标签键，并扩展 `outcome` 的固定取值域。既有指标名称、标签与语义不变。
 
 > v3 变更：新增限流 `easyredis.ratelimit.rejected`、`easyredis.ratelimit.failures`、
 > `easyredis.ratelimit.failopen`、`easyredis.ratelimit.clock.rollback` 四个 Counter（均仅
@@ -23,7 +26,8 @@
 | --- | --- | --- | --- |
 | `instance` | `EasyRedisMeters.TAG_INSTANCE` | 配置的逻辑实例名 | 由部署方控制，一个进程内只有少数几个实例 |
 | `command` | `EasyRedisMeters.TAG_COMMAND` | 短常量操作标签，如 `string.get`、`key.delete`、`script:evalsha`、`script:eval` | 取自代码中的固定常量集合，不随用户输入增长 |
-| `outcome` | `EasyRedisMeters.TAG_OUTCOME` | `success` / `failure` / `unknown`（`CommandOutcome.tagValue()`） | 固定三值 |
+| `outcome` | `EasyRedisMeters.TAG_OUTCOME` | 命令为 `success` / `failure` / `unknown`；generation 退役为 `drained` / `expired` / `closed`；Pub/Sub 重建为 `success` / `failure` | 每个来源只使用代码中的固定枚举值 |
+| `resource` | `EasyRedisMeters.TAG_RESOURCE` | `scan` / `pubsub` / `scope` / `other` | 固定四值，不使用实现类名、key 或通道名 |
 
 **纪律（必须遵守）**：
 
@@ -45,6 +49,7 @@
 - `io.github.easyredis.core.backpressure.BackpressureGuard` —— 背压指标的取值来源
 - `io.github.easyredis.core.transport.BlockingCommandPool` —— 阻塞连接池水位的取值来源
 - `io.github.easyredis.core.ops.LettucePubSubOps` —— 发布订阅活跃订阅数的取值来源
+- `io.github.easyredis.core.generation.GenerationManager` 与 `GenerationRoutingClient` —— generation 退役、lease、资源到期和 Pub/Sub 重建指标的记录点
 - `io.github.easyredis.ratelimit.DefaultEasyRedisRateLimiter` 与 Boot 的 `RateLimiterInterceptor` —— 限流拒绝、运行失败、fail-open 和时钟回拨 Counter 的记录点（来源模块 `easy-redis-ratelimit`）
 
 | 名称 | 类型 | 标签 | 单位 | 语义 |
@@ -62,6 +67,12 @@
 | `easyredis.ratelimit.failures`（v3 新增） | Counter | `instance` | 次 | 限流 Redis/脚本/准入失败数，在应用 FAIL_OPEN/FAIL_CLOSED 之前记录；两种策略共享同一失败信号。 |
 | `easyredis.ratelimit.failopen`（v3 新增） | Counter | `instance` | 次 | 运行故障后经显式 FAIL_OPEN 放行、但没有有效限流决策的业务调用数。该指标非零即表示存在未限流窗口。 |
 | `easyredis.ratelimit.clock.rollback`（v3 新增） | Counter | `instance` | 次 | 限流脚本发现 Redis TIME 早于既有状态的次数；负 elapsed 按 0 处理。异步主从切换是否丢状态无法可靠识别，不单列伪精确计数。 |
+| `easyredis.generation.retirements`（v4 新增） | Counter | `instance`, `outcome` | 次 | 旧 client generation 完成退出处理的次数。`drained` 表示引用归零，`expired` 表示达到 maxRetention，`closed` 表示 manager 关闭。 |
+| `easyredis.generation.retiring`（v4 新增） | Gauge | `instance` | 个 | 当前已切出但尚未完成 drain/close 的 generation 数；持续非零说明仍有资源或退出调用未结束。 |
+| `easyredis.generation.leases`（v4 新增） | Gauge | `instance` | 个 | 当前活跃 generation lease 数，包含普通命令、异步完成前和资源持有期引用。 |
+| `easyredis.generation.resource.expired`（v4 新增） | Counter | `instance`, `resource` | 次 | maxRetention 到期时处理的资源数；SCAN 随后必须重扫，锁 admission 失效，Pub/Sub/scope 尝试重建。 |
+| `easyredis.pubsub.resubscribe`（v4 新增） | Counter | `instance`, `outcome` | 次 | generation 退出触发 Pub/Sub 重建的结果；`failure` 非零表示监听可能持续中断，必须告警并人工重建订阅。 |
+| `easyredis.pubsub.resubscribe.gap`（v4 新增） | Timer | `instance`, `outcome` | 秒（Micrometer 基础单位） | 单次重建尝试耗时。`success` 样本近似本次已确认的中断窗口；`failure` 样本不是完整丢失窗口，窗口可能仍在扩大。不记录通道名，也不能据此推断具体丢消息条数。 |
 
 ## Prometheus 导出形态
 
@@ -80,6 +91,10 @@
 - v3 限流 Counter 导出为 `easyredis_ratelimit_rejected_total`、
   `easyredis_ratelimit_failures_total`、`easyredis_ratelimit_failopen_total`、
   `easyredis_ratelimit_clock_rollback_total`。
+- v4 generation Counter 导出为 `easyredis_generation_retirements_total`、
+  `easyredis_generation_resource_expired_total`、`easyredis_pubsub_resubscribe_total`；Gauge 为
+  `easyredis_generation_retiring`、`easyredis_generation_leases`；重建耗时 Timer 导出为
+  `easyredis_pubsub_resubscribe_gap_seconds_count/sum`（及启用直方图时的 `_bucket`）。
 
 ## 变更规则
 

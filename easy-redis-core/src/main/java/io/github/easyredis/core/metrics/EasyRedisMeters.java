@@ -35,7 +35,7 @@ public final class EasyRedisMeters {
 	/**
 	 * Catalog version, bumped when meters are added or change semantics.
 	 */
-	public static final String CATALOG_VERSION = "3";
+	public static final String CATALOG_VERSION = "4";
 
 	/**
 	 * Tag key for the logical instance name.
@@ -51,6 +51,9 @@ public final class EasyRedisMeters {
 	 * Tag key for the command outcome.
 	 */
 	public static final String TAG_OUTCOME = "outcome";
+
+	/** Tag key for the bounded generation resource kind. */
+	public static final String TAG_RESOURCE = "resource";
 
 	/**
 	 * Timer: client-side command latency, including admission and queueing. P99 must be
@@ -99,6 +102,27 @@ public final class EasyRedisMeters {
 	 * Gauge: currently active pub/sub subscriptions. Tags: instance.
 	 */
 	public static final String PUBSUB_SUBSCRIPTIONS = "easyredis.pubsub.subscriptions";
+
+	/** Counter: generation retirement results (drained/expired/closed). */
+	public static final String GENERATION_RETIREMENTS = "easyredis.generation.retirements";
+
+	/** Gauge: currently retiring client generations. */
+	public static final String GENERATION_RETIRING = "easyredis.generation.retiring";
+
+	/** Gauge: currently held generation leases. */
+	public static final String GENERATION_LEASES = "easyredis.generation.leases";
+
+	/** Counter: expired generation resources by bounded resource kind. */
+	public static final String GENERATION_RESOURCE_EXPIRED = "easyredis.generation.resource.expired";
+
+	/** Counter: Pub/Sub resubscription outcomes after generation retirement. */
+	public static final String PUBSUB_RESUBSCRIBE = "easyredis.pubsub.resubscribe";
+
+	/**
+	 * Timer: Pub/Sub resubscription attempt duration. A success approximates the
+	 * interruption window; a failure does not mark the end of message loss.
+	 */
+	public static final String PUBSUB_RESUBSCRIBE_GAP = "easyredis.pubsub.resubscribe.gap";
 
 	/** Counter: definitive rate-limit rejections. Tags: instance. */
 	public static final String RATELIMIT_REJECTED = "easyredis.ratelimit.rejected";
