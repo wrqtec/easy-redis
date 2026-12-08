@@ -174,3 +174,5 @@ Boot2/Boot3 分别通过 4 项真实 Spring 代理幂等测试和 4 项事务同
 ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/Cluster 真实 IT 各 5 项，另有真实 Redis/Toxiproxy/OS 进程故障 IT 3 项，合计 13 项通过。覆盖参数数学、容量告警、误判率抽样、双写回填、500 个并发 writer、SWITCHING 写入、旧 reader 刷新、abort/resume、DUAL 中强杀恢复、CAS 后强杀退休，以及脚本在途 UNKNOWN 和 Redis kill。全反应堆 19 个模块质量门禁通过。普通 BF 不支持单删；新增 bit 计数是近似统计而非唯一元素数。
 
 2026-12-03 完成 ER-320～324 `easy-redis-cache`：单元测试 3 项通过；Standalone/Cluster 真实 IT 各 9 项，另有版本/Redis 故障 IT 3 项，合计 21 项通过。覆盖 local/remote/NULL/tombstone、Caffeine expireAfterWrite、single-flight、stale refresh、TTL 抖动、Pub/Sub 版本失效、afterCommit、reconciler、版本损坏、staleIfError、过期重建、在途 loader 与无通知直写恢复。Boot2/Boot3 各通过 2 项真实 Spring `@EasyCacheable` 代理测试。全反应堆 19 模块质量通过，Boot2 Starter 对齐 Caffeine 3.1.8。缓存仍只承诺显式版本边界下的最终一致，不宣称强一致。
+
+2026-12-08 完成 ER-330 generation 路由核心：`GenerationRoutingClient` 支持直接注入新 client、readiness、普通/嵌套异步命令路由、scope/AutoCloseable lease 和旧代有界关闭。core 单元测试 415 项通过，其中 generation 6 项；真实 Redis generation IT 1 项通过，覆盖普通命令切代及 Pub/Sub 订阅固定旧代。全反应堆 19 模块质量通过。Boot 自动轮换及各资源专属退出指标仍由 ER-331 完成。

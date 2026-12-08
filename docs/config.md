@@ -291,3 +291,16 @@ public Order find(long id) { ... }
 
 `version` 在方法参数上下文中求值，`versionExtractor` 是 `VersionExtractor` bean 名，作用于业务返回值；二者互斥。版本必须非负，0 表示普通最终一致模式。正版本写入时，Redis Lua 拒绝较旧的数据版本；tombstone 保留版本下限。`CacheLoadResult.of(value, dataVersion)` 也可用于程序化 loader。
 
+## 8. 连接 generation 路由（M3）
+
+`GenerationRoutingClient` 为直接注入的 client 提供稳定门面；Boot 自动轮换由后续 ER-331 接入。调用方先完整构造并验证新 client，再发布：
+
+```java
+GenerationRoutingClient client = new GenerationRoutingClient(initial, Duration.ofSeconds(30));
+long generation = client.publish(rebuilt); // 默认要求新 client healthChecker() == UP
+```
+
+普通命令每次取得当前 generation；异步命令持有 lease 到 `CompletionStage` 完成，`openScope`、Pub/Sub、SCAN 等 `AutoCloseable` 资源持有到 close。旧 client 在引用归零或 `maxRetention` 到期时关闭，超时后不保证旧游标、锁或凭据继续有效。`publish` 接管新 client 生命周期：验证失败会关闭它并保留旧代，成功后调用方不应再单独关闭当前代。
+
+需要组件级 `noeviction` 等校验时，通过 `GenerationRoutingClient` 的 `GenerationReadiness` 构造参数与 `requireUp()` 组合执行。Pub/Sub 重建期间仍可能丢消息；不能把旧代 SCAN 游标直接用于新代，超长业务应在预算内完成或显式重建。
+

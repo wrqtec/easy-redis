@@ -1,0 +1,376 @@
+/*
+ * Copyright 2026 easy-redis contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.easyredis.core.generation;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.time.Duration;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.ops.AsyncEasyRedisClient;
+import io.github.easyredis.core.ops.AsyncGeoOps;
+import io.github.easyredis.core.ops.AsyncHashOps;
+import io.github.easyredis.core.ops.AsyncHyperLogLogOps;
+import io.github.easyredis.core.ops.AsyncKeyOps;
+import io.github.easyredis.core.ops.AsyncListOps;
+import io.github.easyredis.core.ops.AsyncPubSubOps;
+import io.github.easyredis.core.ops.AsyncScriptOps;
+import io.github.easyredis.core.ops.AsyncSetOps;
+import io.github.easyredis.core.ops.AsyncStringOps;
+import io.github.easyredis.core.ops.AsyncZSetOps;
+import io.github.easyredis.core.ops.EasyRedisClient;
+import io.github.easyredis.core.ops.GeoOps;
+import io.github.easyredis.core.ops.HashOps;
+import io.github.easyredis.core.ops.HyperLogLogOps;
+import io.github.easyredis.core.ops.KeyOps;
+import io.github.easyredis.core.ops.ListOps;
+import io.github.easyredis.core.ops.MultiResult;
+import io.github.easyredis.core.ops.PipelineCallback;
+import io.github.easyredis.core.ops.PipelineResult;
+import io.github.easyredis.core.ops.PubSubOps;
+import io.github.easyredis.core.ops.ScanOps;
+import io.github.easyredis.core.ops.ScriptOps;
+import io.github.easyredis.core.ops.SetOps;
+import io.github.easyredis.core.ops.StringOps;
+import io.github.easyredis.core.ops.TransactionCallback;
+import io.github.easyredis.core.ops.ZSetOps;
+import io.github.easyredis.core.scope.EasyRedisWorkScope;
+
+/** Stable facade that routes every operation through the current client generation. */
+public final class GenerationRoutingClient implements EasyRedisClient {
+
+	private final GenerationManager generations;
+
+	private final String instanceName;
+
+	private final ConcurrentMap<Class<?>, Object> routes = new ConcurrentHashMap<>();
+
+	public GenerationRoutingClient(EasyRedisClient initial, Duration maxRetention) {
+		this(initial, maxRetention, GenerationReadiness.requireUp());
+	}
+
+	public GenerationRoutingClient(EasyRedisClient initial, Duration maxRetention, GenerationReadiness readiness) {
+		this.generations = new GenerationManager(initial, maxRetention, readiness);
+		this.instanceName = initial.getInstanceName();
+	}
+
+	/** Validate and publish a new caller-created client generation. */
+	public long publish(EasyRedisClient next) {
+		return this.generations.publish(next);
+	}
+
+	public long currentGeneration() {
+		return this.generations.currentGeneration();
+	}
+
+	public boolean drain(Duration timeout) {
+		return this.generations.drain(timeout);
+	}
+
+	@Override
+	public StringOps string() {
+		return route(StringOps.class);
+	}
+
+	@Override
+	public HashOps hash() {
+		return route(HashOps.class);
+	}
+
+	@Override
+	public ListOps list() {
+		return route(ListOps.class);
+	}
+
+	@Override
+	public SetOps set() {
+		return route(SetOps.class);
+	}
+
+	@Override
+	public ZSetOps zset() {
+		return route(ZSetOps.class);
+	}
+
+	@Override
+	public GeoOps geo() {
+		return route(GeoOps.class);
+	}
+
+	@Override
+	public HyperLogLogOps hyperLogLog() {
+		return route(HyperLogLogOps.class);
+	}
+
+	@Override
+	public ScriptOps script() {
+		return route(ScriptOps.class);
+	}
+
+	@Override
+	public PubSubOps pubSub() {
+		return route(PubSubOps.class);
+	}
+
+	@Override
+	public ScanOps scan() {
+		return route(ScanOps.class);
+	}
+
+	@Override
+	public KeyOps keys() {
+		return route(KeyOps.class);
+	}
+
+	@Override
+	public RedisHealthChecker healthChecker() {
+		return route(RedisHealthChecker.class);
+	}
+
+	@Override
+	public AsyncEasyRedisClient async() {
+		return route(AsyncEasyRedisClient.class);
+	}
+
+	@Override
+	public EasyRedisWorkScope openScope() {
+		GenerationLease lease = this.generations.acquire();
+		try {
+			EasyRedisWorkScope scope = this.generations.currentClient().openScope();
+			return (EasyRedisWorkScope) resourceRoute(scope, lease);
+		}
+		catch (RuntimeException | Error ex) {
+			lease.close();
+			throw ex;
+		}
+	}
+
+	@Override
+	public EasyRedisMetrics metrics() {
+		return route(EasyRedisMetrics.class);
+	}
+
+	@Override
+	public PipelineResult pipeline(PipelineCallback callback) {
+		try (GenerationLease lease = this.generations.acquire()) {
+			return this.generations.currentClient().pipeline(callback);
+		}
+	}
+
+	@Override
+	public MultiResult transaction(TransactionCallback callback) {
+		try (GenerationLease lease = this.generations.acquire()) {
+			return this.generations.currentClient().transaction(callback);
+		}
+	}
+
+	@Override
+	public String getInstanceName() {
+		return this.instanceName;
+	}
+
+	@Override
+	public void close() {
+		this.generations.close();
+	}
+
+	@SuppressWarnings("unchecked")
+	private <T> T route(Class<T> type) {
+		return (T) this.routes.computeIfAbsent(type, key -> Proxy.newProxyInstance(type.getClassLoader(),
+				new Class<?>[] { type }, (proxy, method, args) -> invokeRoute(type, proxy, method, args)));
+	}
+
+	private Object invokeRoute(Class<?> routeType, Object proxy, Method method, Object[] args) throws Throwable {
+		if (method.getDeclaringClass() == Object.class) {
+			return objectMethod(proxy, method, args);
+		}
+		GenerationLease lease = this.generations.acquire();
+		Object result;
+		try {
+			result = method.invoke(currentTarget(routeType), args);
+		}
+		catch (InvocationTargetException ex) {
+			lease.close();
+			throw ex.getCause();
+		}
+		catch (Throwable ex) {
+			lease.close();
+			throw ex;
+		}
+		if (result != null && isNestedOps(method.getReturnType())) {
+			lease.close();
+			return route(method.getReturnType());
+		}
+		if (result instanceof CompletionStage) {
+			CompletionStage<?> stage = (CompletionStage<?>) result;
+			stage.whenComplete((value, failure) -> lease.close());
+			return result;
+		}
+		if (result instanceof AutoCloseable) {
+			return resourceRoute((AutoCloseable) result, lease);
+		}
+		lease.close();
+		return result;
+	}
+
+	private Object currentTarget(Class<?> routeType) {
+		EasyRedisClient client = this.generations.currentClient();
+		if (routeType == StringOps.class) {
+			return client.string();
+		}
+		if (routeType == HashOps.class) {
+			return client.hash();
+		}
+		if (routeType == ListOps.class) {
+			return client.list();
+		}
+		if (routeType == SetOps.class) {
+			return client.set();
+		}
+		if (routeType == ZSetOps.class) {
+			return client.zset();
+		}
+		if (routeType == GeoOps.class) {
+			return client.geo();
+		}
+		if (routeType == HyperLogLogOps.class) {
+			return client.hyperLogLog();
+		}
+		if (routeType == ScriptOps.class) {
+			return client.script();
+		}
+		if (routeType == PubSubOps.class) {
+			return client.pubSub();
+		}
+		if (routeType == ScanOps.class) {
+			return client.scan();
+		}
+		if (routeType == KeyOps.class) {
+			return client.keys();
+		}
+		if (routeType == AsyncEasyRedisClient.class) {
+			return client.async();
+		}
+		if (routeType == AsyncStringOps.class) {
+			return client.async().string();
+		}
+		if (routeType == AsyncHashOps.class) {
+			return client.async().hash();
+		}
+		if (routeType == AsyncListOps.class) {
+			return client.async().list();
+		}
+		if (routeType == AsyncSetOps.class) {
+			return client.async().set();
+		}
+		if (routeType == AsyncZSetOps.class) {
+			return client.async().zset();
+		}
+		if (routeType == AsyncGeoOps.class) {
+			return client.async().geo();
+		}
+		if (routeType == AsyncHyperLogLogOps.class) {
+			return client.async().hyperLogLog();
+		}
+		if (routeType == AsyncScriptOps.class) {
+			return client.async().script();
+		}
+		if (routeType == AsyncPubSubOps.class) {
+			return client.async().pubSub();
+		}
+		if (routeType == AsyncKeyOps.class) {
+			return client.async().keys();
+		}
+		if (routeType == RedisHealthChecker.class) {
+			return client.healthChecker();
+		}
+		if (routeType == AsyncEasyRedisClient.class) {
+			return client.async();
+		}
+		if (routeType == EasyRedisWorkScope.class) {
+			return client.openScope();
+		}
+		if (routeType == EasyRedisMetrics.class) {
+			return client.metrics();
+		}
+		throw new GenerationUsageException("unsupported generation route " + routeType.getName());
+	}
+
+	private Object resourceRoute(AutoCloseable resource, GenerationLease lease) {
+		Set<Class<?>> interfaces = new LinkedHashSet<>();
+		for (Class<?> type : resource.getClass().getInterfaces()) {
+			if (Modifier.isPublic(type.getModifiers())) {
+				interfaces.add(type);
+			}
+		}
+		if (interfaces.isEmpty()) {
+			interfaces.add(AutoCloseable.class);
+		}
+		AtomicBoolean closed = new AtomicBoolean();
+		try {
+			return Proxy.newProxyInstance(resource.getClass().getClassLoader(), interfaces.toArray(new Class<?>[0]),
+					(proxy, method, args) -> {
+						if (method.getDeclaringClass() == Object.class) {
+							return objectMethod(proxy, method, args);
+						}
+						try {
+							return method.invoke(resource, args);
+						}
+						catch (InvocationTargetException ex) {
+							throw ex.getCause();
+						}
+						finally {
+							if ("close".equals(method.getName()) && method.getParameterCount() == 0
+									&& closed.compareAndSet(false, true)) {
+								lease.close();
+							}
+						}
+					});
+		}
+		catch (RuntimeException | Error ex) {
+			lease.close();
+			throw ex;
+		}
+	}
+
+	private static boolean isNestedOps(Class<?> type) {
+		return type.isInterface() && type.getName().startsWith("io.github.easyredis.core.ops.")
+				&& type.getSimpleName().endsWith("Ops");
+	}
+
+	private static Object objectMethod(Object proxy, Method method, Object[] args) {
+		switch (method.getName()) {
+			case "toString":
+				return proxy.getClass().getName();
+			case "hashCode":
+				return System.identityHashCode(proxy);
+			case "equals":
+				return proxy == args[0];
+			default:
+				throw new IllegalStateException("unexpected Object method");
+		}
+	}
+
+}

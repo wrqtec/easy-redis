@@ -687,6 +687,8 @@ public User getUser(Long id) { ... }
 
 - **运行时可调参数热更新**：仅白名单参数允许热更新。通过独立 `EasyRedisRefreshPort` 从当前 Environment/配置中心**重新读取并完整绑定、构造不可变候选配置、交叉校验、diff** 后原子发布；校验/生成资源失败保留旧配置并发布失败事件，不把半份变更推给运行实例。命令超时、慢命令采样与阈值、池参数和共享 `ClientResources` 参数可在不重建 Redis client/连接的边界内更新（v0.2）；key 前缀、序列化器、部署模式、降级策略等禁止热改。部分 Lettuce 客户端参数只能在重建时生效，不得标成热更新；
 - **连接级变更平滑重建**：节点地址、密码轮换等必须重建 client 的变更，每个对外 `EasyRedisClient` 是生命周期稳定的**路由门面**，内部按 generation 切换真实 client；Ops 同样只做路由，每次操作取得当前 generation，并以引用计数 drain 旧 generation。新 client 通过拓扑、读写就绪和组件所需 `noeviction` 校验后再接流量，密码轮换依赖服务端新旧凭据重叠窗口。普通命令切新 client；正在执行的 Pipeline/SCAN/阻塞调用固定旧 generation 直至结束。复合 SCAN 游标携带 generation 标识与对应引用，并设置空闲过期和绝对过期；旧 client 到达最大保留时间时显式使未完游标失效、要求重新 SCAN，绝不静默切到新 generation。旧锁及看门狗暂时仍绑定旧 client，但旧 generation 必须有最大保留时间，超期将未结束锁标记 LOST 并按租约语义处理，不能为等待一个业务任务永久保留旧连接与旧凭据。Pub/Sub 重建订阅期间仍可能丢消息。不能安全迁移的操作必须明确失败/重建，不能承诺绝对"业务无感知"或网络故障下零失败（v0.3）；
+**ER-330 实现注记：** `GenerationRoutingClient` 是稳定 `EasyRedisClient` 门面，内部由 `GenerationManager` 管理直接注入的新 client。每次命令获取当前 generation lease；CompletionStage 到完成、AutoCloseable 资源到 close 才释放。发布前 `GenerationReadiness.requireUp()` 做健康/拓扑检查；旧代在引用归零或有界 maxRetention 时关闭，超出旧代保留预算的调用失败而不是永久使用旧凭据。真实 generation 不替换原 client 内部的密钥或节点配置，调用方需先构造并验证新 client。
+
 - **多环境隔离**：`key-prefix` 按环境区分（`myapp:prod:` / `myapp:staging:`），配合 Spring profile 配置示例；
 - **多租户**：`KeyPrefixStrategy` SPI 按租户上下文（如 `TenantContext`）动态生成前缀，文档提供完整示例；不同租户强隔离场景建议直接走多实例（物理隔离 > 逻辑隔离）。
 
