@@ -694,6 +694,8 @@ public User getUser(Long id) { ... }
 - **多环境隔离**：`key-prefix` 按环境区分（`myapp:prod:` / `myapp:staging:`），配合 Spring profile 配置示例；
 - **多租户**：`KeyPrefixStrategy` SPI 按租户上下文（如 `TenantContext`）动态生成前缀，文档提供完整示例；不同租户强隔离场景建议直接走多实例（物理隔离 > 逻辑隔离）。
 
+**ER-333 实现注记：** Boot 2/Boot 3 工厂通过 `InstanceSpiResolver` 为每个命名实例解析动态 `KeyPrefixStrategy`，没有 SPI bean 时才回退固定 `key-prefix`；client bean definition 同步注册 `@EasyRedisInstance` qualifier 元数据，构造器/字段注入与实例级 SPI 使用同一名称契约。`examples/multi-tenant` 提供固定 alpha/beta catalog、H2 独立表、共享 client 动态 namespace 和 `instance-isolated` 固定前缀命名 client 两种模式；异步任务显式捕获并恢复租户，线程池有界，不安装隐式继承。真实 Redis IT 检查带租户前缀的物理 key、隔离和 TTL。前缀只防误写，不是授权、ACL 或跨服务端隔离边界，切换模式需要重启 client。
+
 ### 14.4 数据治理与进阶观测
 
 - **热 key 探测**：客户端有界采样 + TopN，输出 key 静态模式或带密钥 HMAC（普通哈希不是匿名化）及实例/namespace 聚合指标，key 不作为 metric tag；提供本地缓存/拆 key runbook（v0.3）；

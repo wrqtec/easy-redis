@@ -20,6 +20,7 @@ import io.github.easyredis.core.config.InstanceNames;
 import io.github.easyredis.core.config.spec.SpecConverter;
 
 import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.support.AutowireCandidateQualifier;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.config.ConstructorArgumentValues;
@@ -87,6 +88,7 @@ final class EasyRedisClientRegistrar implements BeanDefinitionRegistryPostProces
 			ConstructorArgumentValues args = new ConstructorArgumentValues();
 			args.addIndexedArgumentValue(0, instanceName);
 			RootBeanDefinition definition = new RootBeanDefinition(EasyRedisClientFactoryBean.class, args, null);
+			definition.addQualifier(new AutowireCandidateQualifier(EasyRedisInstance.class, instanceName));
 			definition.setLazyInit(true);
 			if (instanceName.equals(primaryName)) {
 				definition.setPrimary(true);

@@ -16,11 +16,16 @@
 package io.github.easyredis.autoconfigure.boot3;
 
 import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
+import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
+import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.key.KeyPrefixStrategy;
 import io.github.easyredis.core.refresh.EasyRedisRefreshPort;
 import io.github.easyredis.core.refresh.EasyRedisRefreshResult;
 import io.github.easyredis.core.ops.EasyRedisClient;
@@ -32,6 +37,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.support.AutowireCandidateQualifier;
+import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -74,6 +81,11 @@ class EasyRedisAutoConfigurationTests {
 				assertThat(context.getBeanFactory().containsBeanDefinition("sessionRedisClient")).isTrue();
 				assertThat(context.getBeanFactory().containsBeanDefinition("easyRedisClient")).isFalse();
 				assertThat(context.getBeanFactory().getAliases("sessionRedisClient")).isEmpty();
+				RootBeanDefinition definition = (RootBeanDefinition) context.getBeanFactory()
+					.getBeanDefinition("sessionRedisClient");
+				AutowireCandidateQualifier qualifier = definition.getQualifier(EasyRedisInstance.class.getName());
+				assertThat(qualifier).isNotNull();
+				assertThat(qualifier.getAttribute(AutowireCandidateQualifier.VALUE_KEY)).isEqualTo("session");
 				assertThat(context).hasSingleBean(EasyRedisRegistryConfig.class);
 				assertThat(context.getBean(EasyRedisRegistryConfig.class).getInstanceNames())
 					.containsExactly("session");
@@ -171,6 +183,37 @@ class EasyRedisAutoConfigurationTests {
 	}
 
 	@Test
+	void instanceKeyPrefixStrategyIsResolvedForEveryKeyEncoding() {
+		this.runner.withUserConfiguration(DynamicKeyPrefixConfiguration.class)
+			.withPropertyValues("easy.redis.mode=standalone", "easy.redis.nodes=127.0.0.1:6379",
+					"easy.redis.key-prefix=fixed:")
+			.run(context -> {
+				EasyRedisClientFactoryBean factoryBean = context.getBean("&easyRedisClient",
+						EasyRedisClientFactoryBean.class);
+				EasyRedisInstanceConfig config = context.getBean(EasyRedisRegistryConfig.class).getInstance("default");
+				KeyCodec keyCodec = factoryBean.keyCodec(config);
+				DynamicKeyPrefixConfiguration strategy = context.getBean(DynamicKeyPrefixConfiguration.class);
+				assertThat(keyCodec.encode("order:1")).isEqualTo("tenant-a:order:1".getBytes(StandardCharsets.UTF_8));
+				strategy.prefix.set("tenant-b:");
+				assertThat(keyCodec.encode("order:1")).isEqualTo("tenant-b:order:1".getBytes(StandardCharsets.UTF_8));
+			});
+	}
+
+	@Test
+	void fixedKeyPrefixIsUsedWithoutKeyPrefixStrategyBean() {
+		this.runner
+			.withPropertyValues("easy.redis.mode=standalone", "easy.redis.nodes=127.0.0.1:6379",
+					"easy.redis.key-prefix=fixed:")
+			.run(context -> {
+				EasyRedisClientFactoryBean factoryBean = context.getBean("&easyRedisClient",
+						EasyRedisClientFactoryBean.class);
+				EasyRedisInstanceConfig config = context.getBean(EasyRedisRegistryConfig.class).getInstance("default");
+				KeyCodec keyCodec = factoryBean.keyCodec(config);
+				assertThat(keyCodec.encode("order:1")).isEqualTo("fixed:order:1".getBytes(StandardCharsets.UTF_8));
+			});
+	}
+
+	@Test
 	void unqualifiedObjectProviderResolvesAgainstThePrimary() {
 		this.runner.withUserConfiguration(PrimaryConsumerConfiguration.class)
 			.withPropertyValues("easy.redis.instances.session.mode=standalone",
@@ -246,6 +289,19 @@ class EasyRedisAutoConfigurationTests {
 		@EasyRedisInstance("session")
 		EasyRedisSerializer sessionSerializer() {
 			return new StubSerializer();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class DynamicKeyPrefixConfiguration {
+
+		final AtomicReference<String> prefix = new AtomicReference<>("tenant-a:");
+
+		@Bean
+		@EasyRedisInstance("default")
+		KeyPrefixStrategy dynamicKeyPrefixStrategy() {
+			return this.prefix::get;
 		}
 
 	}

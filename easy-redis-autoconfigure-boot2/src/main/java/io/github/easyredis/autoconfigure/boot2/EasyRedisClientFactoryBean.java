@@ -23,6 +23,7 @@ import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.exception.EasyRedisConfigurationException;
 import io.github.easyredis.core.exception.EasyRedisErrorCode;
 import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.key.KeyPrefixStrategy;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.observability.EasyRedisObservation;
 import io.github.easyredis.core.ops.DefaultEasyRedisClient;
@@ -104,6 +105,7 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 				EasyRedisMetrics::noop);
 		EasyRedisObservation observation = InstanceSpiResolver.resolve(beans, EasyRedisObservation.class,
 				this.instanceName, EasyRedisObservation::noop);
+		KeyCodec keyCodec = keyCodec(config);
 
 		SharedClientResources resources = beans.getBean(SharedClientResources.class);
 		LettuceConnectionFactory factory = new LettuceConnectionFactory(config, resources.acquire());
@@ -121,7 +123,6 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 
 		WorkScopeManager scopeManager = new WorkScopeManager(this.instanceName);
 		BackpressureGuard backpressure = new BackpressureGuard(config.getCapacity(), this.instanceName);
-		KeyCodec keyCodec = KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix());
 		RetrySettings retrySettings = RetrySettings.builder().build();
 		RedisCommandExecutor commandExecutor = InstanceSpiResolver.resolve(beans, RedisCommandExecutor.class,
 				this.instanceName, RedisCommandExecutor::direct);
@@ -138,6 +139,12 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 			this.connectionFactory = null;
 			throw ex;
 		}
+	}
+
+	KeyCodec keyCodec(EasyRedisInstanceConfig config) {
+		KeyPrefixStrategy keyPrefixStrategy = InstanceSpiResolver.resolve(this.beanFactory, KeyPrefixStrategy.class,
+				this.instanceName, () -> KeyPrefixStrategy.fixed(config.getKeyPrefix()));
+		return KeyCodec.of(keyPrefixStrategy, config.getChannelPrefix());
 	}
 
 	@Override
@@ -173,6 +180,7 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 			.channelPrefix(config.getChannelPrefix())
 			.ttlPolicy(config.getTtlPolicy())
 			.bigKeyPolicy(config.getBigKeyPolicy())
+			.hotKey(config.getHotKey())
 			.metrics(config.getMetrics())
 			.slowLog(config.getSlowLog())
 			.healthCheck(config.getHealthCheck())

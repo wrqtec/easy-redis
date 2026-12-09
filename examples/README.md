@@ -13,6 +13,7 @@
 | --- | --- | --- |
 | `simplest` | 最简单实例：单实例 string 读写 | `easy.redis.mode/nodes/key-prefix`，注入 primary `EasyRedisClient` |
 | `named-multi-instance` | 命名多实例 + primary 别名 | `easy.redis.instances.{cache,analytics}.*`、`primary-instance=cache`、`@EasyRedisInstance("cache")` 注入、按实例 key-prefix 隔离 |
+| [`multi-tenant`](multi-tenant/README.md) | 动态租户前缀 / 独立命名实例 | alpha/beta 白名单、REST/H2/Redis 隔离、显式异步传播、TTL、真实 Redis 两种模式验收 |
 | `cluster` | Cluster 模式读写 + 跨 slot 显式 API | `mode=cluster`、hash tag 同 slot 批量、隐式跨 slot 拒绝（`CrossSlotException` / `ER-CMD-003`）、`multiSetAcrossSlots` |
 | `pubsub` | `@RedisListener` 收消息 | `channel-prefix` 逻辑通道、专用 Pub/Sub 连接、at-most-once 语义下的重试发布演示 |
 | `pipeline` | 回调式 pipeline 批量 | `client.pipeline(commands -> ...)`、`PipelineResult` per-handle outcome、`isFullyResolved` |

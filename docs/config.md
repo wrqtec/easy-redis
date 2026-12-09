@@ -266,6 +266,8 @@ Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTri
 
 三选一（或声明自定义 `EasyRedisSerializer` bean）。key 永远按 UTF-8 字符串编码，不随序列化器变化；前缀由 `key-prefix`/`channel-prefix` 统一编码（`KeyCodec`）。
 
+Boot2/Boot3 也按命名实例通过 `InstanceSpiResolver` 解析 `KeyPrefixStrategy`：实例限定 bean 优先，其次是全局用户 bean，未声明时使用固定 `key-prefix`。动态策略在命令调用线程同步执行，异步任务必须显式捕获并恢复租户上下文；配置变更仍按重启发布。完整 alpha/beta、动态前缀与独立命名实例示例见 `examples/multi-tenant/README.md`。前缀只防止误写，不是授权边界，也不会自动隔离 Pub/Sub channel。
+
 ## 7. 多级缓存（M3）
 
 `MultiLevelCache` 是显式 Java API，不依赖 Spring `@Cacheable`。创建时必须提供 loader、实例 serializer 和稳定的 key encoder：

@@ -318,6 +318,7 @@
                 <module>examples/pubsub</module>
                 <module>examples/pipeline</module>
                 <module>examples/graceful-shutdown</module>
+                <module>examples/multi-tenant</module>
             </modules>
         </profile>
         <profile>
