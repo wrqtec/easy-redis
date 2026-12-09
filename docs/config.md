@@ -24,6 +24,8 @@
 | `easy.redis.instances` | `Map<String, RedisSpec>` | 空 | 命名实例。实例名必须匹配 `[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。**命名实例不继承顶层任何值**——每个实例完全由自己的键定义。 |
 | `easy.redis.primary-instance` | String | 无（回退 `default`） | 未限定符注入时使用的实例名；必须指向 `default` 实例或某个已配置的命名实例，否则启动失败。 |
 | `easy.redis.refresh.enabled` | Boolean | `true` | 是否装配配置刷新端口与触发器。Spring Cloud Context 存在时自动桥接 `EnvironmentChangeEvent`，也可调用 `EasyRedisRefreshTrigger.refresh()`。 |
+| `easy.redis.refresh.generation-enabled` | Boolean | `false` | Boot 2/3 重建时是否使用稳定 `GenerationRoutingClient` 外观并发布新 client generation。默认保留原有直接替换 client 行为。 |
+| `easy.redis.refresh.generation-max-retention` | Duration | `30s` | generation 模式下旧代最长保留时间，必须 `> 0`；到期使旧 Scope、SCAN、锁 admission 与 Pub/Sub 订阅按各自语义退出或重建。 |
 | `easy.redis.ratelimit.enabled` | Boolean | `true` | 是否装配 `@RateLimiter` 切面；仅在 `easy-redis-ratelimit` 与 Spring AOP 存在时生效。 |
 | `easy.redis.ratelimit.aspect-order` | Integer | `-400` | 限流切面顺序，默认位于 `@EasyLock (-300)`、幂等、缓存与事务外层。 |
 
@@ -252,9 +254,11 @@ easy:
 
 其他字段采用 default-deny，必须重启。不能新增或删除实例，也不能更改 `primary-instance`。URI、密码、拓扑、序列化器等不可热更新字段发生变化时，刷新返回 `FAILED`（配置错误码 `ER-CFG-014`）并保留当前快照。
 
-刷新事务按实例串行执行，任一步失败都会逆序回滚；事件观察者异常不会回滚配置。共享资源先构造候选再原子切换，旧引用延迟到 lease 释放后关闭。当前 M2 只重建共享资源管理器，不替换 Redis client 或连接 generation，后者属于 M3。
+刷新事务按实例串行执行，任一步失败都会逆序回滚；事件观察者异常不会回滚配置。共享资源先构造候选再原子切换，旧引用延迟到 lease 释放后关闭。
 
 Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTrigger`；存在 Spring Cloud Context 时，`EnvironmentChangeEvent` 自动触发同样的完整重绑定流程。未启用时不能依赖热更新生效。
+
+启用 `easy.redis.refresh.generation-enabled=true` 后，FactoryBean 暴露稳定的 `EasyRedisClient` 路由外观；重建先创建并关闭校验候选物理 client，readiness 默认要求 UP，成功才发布新 generation。候选失败保留当前代；其他 participant 失败会用 previous 配置创建新代完成回滚。旧代在引用归零或 `generation-max-retention` 到期后有界退出。默认 `false`，未启用时不能依赖 generation 路由。
 
 ## 6. 序列化器选择
 

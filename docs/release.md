@@ -176,3 +176,13 @@ ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/C
 2026-12-03 完成 ER-320～324 `easy-redis-cache`：单元测试 3 项通过；Standalone/Cluster 真实 IT 各 9 项，另有版本/Redis 故障 IT 3 项，合计 21 项通过。覆盖 local/remote/NULL/tombstone、Caffeine expireAfterWrite、single-flight、stale refresh、TTL 抖动、Pub/Sub 版本失效、afterCommit、reconciler、版本损坏、staleIfError、过期重建、在途 loader 与无通知直写恢复。Boot2/Boot3 各通过 2 项真实 Spring `@EasyCacheable` 代理测试。全反应堆 19 模块质量通过，Boot2 Starter 对齐 Caffeine 3.1.8。缓存仍只承诺显式版本边界下的最终一致，不宣称强一致。
 
 2026-12-08 完成 ER-330 generation 路由核心：`GenerationRoutingClient` 支持直接注入新 client、readiness、普通/嵌套异步命令路由、scope/AutoCloseable lease 和旧代有界关闭。core 单元测试 415 项通过，其中 generation 6 项；真实 Redis generation IT 1 项通过，覆盖普通命令切代及 Pub/Sub 订阅固定旧代。全反应堆 19 模块质量通过。Boot 自动轮换及各资源专属退出指标仍由 ER-331 完成。
+
+2026-12-08 完成 ER-331 有界资源退出：SCAN 游标绑定 generation 并在跨代恢复时失败，旧 session 到期失效；长生命周期 scope 迁移新代，旧 WorkToken 失效；固定租约与 watchdog 锁均在原代退出后转为 LOST；Pub/Sub 支持连续换代重建。core/lock/test-support 合计 527 项单元测试及质量门禁通过。本阶段未以单元测试替代真实 Redis 验收。
+
+2026-12-08 完成 ER-332 热 key 治理：默认关闭，采样后按含动态租户前缀的物理 key 计算带密钥 HMAC-SHA-256，10 桶滑动窗口和每桶容量均有界，map 不保存原始 key。`easyredis.hotkey.*` 指标只带 instance 标签。独立 opt-in 微基准记录 disabled/1%/100% 的吞吐和分配，1% 采样为 32,356,805 ops/s、30.91ns/op、相对 disabled 额外 5.54B/op；这不是 JMH 或端到端 SLA。相关反应堆 805 项单元测试通过，完整数据见观测 runbook。
+
+2026-12-09 完成 ER-333 多租户完整示例：新增 `examples/multi-tenant`，覆盖动态前缀和 `instance-isolated` 两种模式、H2 独立表、显式异步租户传播及安全边界；同时修复 Boot2/Boot3 动态 `KeyPrefixStrategy` 装配和 `@EasyRedisInstance` 构造器注入。示例 6 项单元测试与 2 项真实 Redis IT 通过，Boot2/Boot3 各 101 项单元测试通过。
+
+2026-12-09 完成 ER-334 发布验收修复：Boot2/Boot3 通过 opt-in `easy.redis.refresh.generation-enabled` 和 `generation-max-retention` 将候选物理 client 发布到稳定 generation 门面，候选失败保留旧代，回滚生成下一代；每代 wrapper 同时关闭物理 client 和对应连接工厂。core 431 项单元测试与 75 项真实 IT 通过，其中新增 Pub/Sub 注入订阅失败测试验证消息丢失窗口、失败指标和下一代重试恢复；Boot2/Boot3 各 104 项单元测试及各 1 项真实 Redis/Toxiproxy IT 通过，验证故障时保持旧代、数据保留、连接恢复、旧代引用归零及线程退出。
+
+最终 `JAVA_HOME=jdk17 ./mvnw -Pquality,docker-verify verify` 在 Docker Desktop 29.2.1 上通过全部 28 个 reactor 模块，BUILD SUCCESS，耗时 9 分 36 秒。同步修复旧示例未以命令行参数覆盖 Docker 端点、Pub/Sub raw envelope 和 pipeline raw INCR 的测试假设，以及 Boot 2 smoke 未显式管理 Caffeine 3.1.8 的问题。

@@ -157,8 +157,26 @@ class GenerationRoutingClientTests {
 		await(() -> second.subscriptionCount == 1);
 		router.publish(third.client());
 		await(() -> third.subscriptionCount == 1);
-		assertThat(first.closed).isTrue();
-		assertThat(second.closed).isTrue();
+		await(first::isClosed);
+		await(second::isClosed);
+		subscription.close();
+		router.close();
+	}
+
+	@Test
+	void failedPubSubResubscribeRetriesOnTheNextGeneration() {
+		FakeClient first = new FakeClient("first");
+		FakeClient second = new FakeClient("second");
+		second.failNextSubscription = true;
+		FakeClient third = new FakeClient("third");
+		GenerationRoutingClient router = new GenerationRoutingClient(first.client(), Duration.ofMillis(40));
+		PubSubSubscription subscription = router.pubSub().subscribe("events", message -> {
+		});
+		router.publish(second.client());
+		await(first::isClosed);
+		assertThat(second.subscriptionCount).isZero();
+		router.publish(third.client());
+		await(() -> third.subscriptionCount == 1);
 		subscription.close();
 		router.close();
 	}
@@ -220,6 +238,8 @@ class GenerationRoutingClientTests {
 		private final ScanManager scans;
 
 		private volatile int subscriptionCount;
+
+		private boolean failNextSubscription;
 
 		private FakeClient(String name) {
 			this.name = name;
@@ -342,6 +362,10 @@ class GenerationRoutingClientTests {
 			return Proxy.newProxyInstance(io.github.easyredis.core.ops.PubSubOps.class.getClassLoader(),
 					new Class<?>[] { io.github.easyredis.core.ops.PubSubOps.class }, (proxy, method, args) -> {
 						if ("subscribe".equals(method.getName())) {
+							if (this.failNextSubscription) {
+								this.failNextSubscription = false;
+								throw new IllegalStateException("injected subscribe failure");
+							}
 							this.subscriptionCount++;
 							return Proxy.newProxyInstance(PubSubSubscription.class.getClassLoader(),
 									new Class<?>[] { PubSubSubscription.class },

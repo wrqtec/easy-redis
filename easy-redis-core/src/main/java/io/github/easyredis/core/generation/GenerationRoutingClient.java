@@ -95,6 +95,16 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 		return this.generations.currentGeneration();
 	}
 
+	/** Return the number of physical generations still retiring. */
+	public int retiringGenerations() {
+		return this.generations.retiringGenerations();
+	}
+
+	/** Return leases held by current and retiring generations. */
+	public long activeReferences() {
+		return this.generations.activeReferences();
+	}
+
 	public boolean drain(Duration timeout) {
 		return this.generations.drain(timeout);
 	}
@@ -524,6 +534,11 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 			catch (Throwable ex) {
 				if (!installed) {
 					closeReplacement(replacement, replacementLease);
+					if (replacementLease != null) {
+						this.generations.afterGeneration(replacementLease.getGeneration(),
+								() -> resubscribe(currentResource, currentLease, closed, routeType, subscribeMethod,
+										subscribeArgs));
+					}
 				}
 				this.metrics.recordPubSubResubscribe("failure", Duration.ofNanos(System.nanoTime() - started));
 			}

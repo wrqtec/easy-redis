@@ -16,7 +16,12 @@
 package io.github.easyredis.core.generation;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -34,6 +39,8 @@ import io.github.easyredis.core.ops.EasyRedisClient;
 public final class GenerationManager implements AutoCloseable {
 
 	private final Set<Generation> retiring = new HashSet<>();
+
+	private final Map<Long, List<Runnable>> generationActions = new HashMap<>();
 
 	private final ScheduledExecutorService scheduler;
 
@@ -107,6 +114,7 @@ public final class GenerationManager implements AutoCloseable {
 		Generation previous;
 		Generation replacement;
 		Generation close = null;
+		List<Runnable> actions = new ArrayList<>();
 		synchronized (this) {
 			if (this.closed) {
 				next.close();
@@ -126,6 +134,17 @@ public final class GenerationManager implements AutoCloseable {
 			else {
 				this.scheduler.schedule(() -> expire(previous), this.maxRetentionNanos, TimeUnit.NANOSECONDS);
 			}
+			Iterator<Map.Entry<Long, List<Runnable>>> pending = this.generationActions.entrySet().iterator();
+			while (pending.hasNext()) {
+				Map.Entry<Long, List<Runnable>> entry = pending.next();
+				if (entry.getKey() < replacement.id) {
+					actions.addAll(entry.getValue());
+					pending.remove();
+				}
+			}
+		}
+		for (Runnable action : actions) {
+			action.run();
 		}
 		if (close != null) {
 			closeGeneration(close);
@@ -143,6 +162,22 @@ public final class GenerationManager implements AutoCloseable {
 	 */
 	synchronized EasyRedisClient currentClient() {
 		return this.current.client;
+	}
+
+	void afterGeneration(long generation, Runnable action) {
+		boolean runNow;
+		synchronized (this) {
+			if (this.closed) {
+				return;
+			}
+			runNow = this.current.id > generation;
+			if (!runNow) {
+				this.generationActions.computeIfAbsent(generation, key -> new ArrayList<>()).add(action);
+			}
+		}
+		if (runNow) {
+			action.run();
+		}
 	}
 
 	public synchronized int retiringGenerations() {
@@ -166,6 +201,7 @@ public final class GenerationManager implements AutoCloseable {
 		Set<Generation> all = new HashSet<>();
 		synchronized (this) {
 			this.closed = true;
+			this.generationActions.clear();
 			while (activeReferences() > 0) {
 				long remaining = deadline - System.nanoTime();
 				if (remaining <= 0) {

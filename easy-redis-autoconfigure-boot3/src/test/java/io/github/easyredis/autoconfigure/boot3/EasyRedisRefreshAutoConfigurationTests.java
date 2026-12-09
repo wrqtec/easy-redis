@@ -36,7 +36,10 @@ import io.github.easyredis.core.config.ClientResourcesSettings;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.config.spec.SpecConverter;
+import io.github.easyredis.core.generation.GenerationReadiness;
+import io.github.easyredis.core.generation.GenerationRoutingClient;
 import io.github.easyredis.core.instance.InstanceRegistry;
+import io.github.easyredis.core.ops.DefaultEasyRedisClient;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.refresh.DefaultEasyRedisRefreshPort;
 import io.github.easyredis.core.refresh.EasyRedisInstanceRefresher;
@@ -91,6 +94,54 @@ class EasyRedisRefreshAutoConfigurationTests {
 				.isEqualTo(Duration.ofMillis(25));
 			assertThat(currentLettuceTimeout(capture.factory.get())).isEqualTo(Duration.ofSeconds(3));
 		});
+	}
+
+	@Test
+	void generationRefreshPublishesNewClientBehindStableFacade() {
+		this.runner.withUserConfiguration(CaptureFactoryConfiguration.class, GenerationConfiguration.class)
+			.withPropertyValues("easy.redis.refresh.generation-enabled=true")
+			.run(context -> {
+				EasyRedisClient client = context.getBean(EasyRedisClient.class);
+				assertThat(client).isInstanceOf(GenerationRoutingClient.class);
+				GenerationRoutingClient router = (GenerationRoutingClient) client;
+				assertThat(router.currentGeneration()).isZero();
+
+				EasyRedisRefreshResult result = context.getBean(DefaultEasyRedisRefreshPort.class)
+					.refresh(configuration(3));
+
+				assertThat(result.isSuccess()).isTrue();
+				assertThat(router.currentGeneration()).isEqualTo(1);
+				assertThat(client).isSameAs(router);
+				assertThat(client.string()).isNotNull();
+				assertThat(currentLettuceTimeout(context.getBean(CaptureFactoryConfiguration.class).factory.get()))
+					.isEqualTo(Duration.ofSeconds(3));
+			});
+	}
+
+	@Test
+	void generationParticipantFailureBuildsPreviousGenerationDuringRollback() {
+		this.runner.withUserConfiguration(CaptureFactoryConfiguration.class, GenerationConfiguration.class)
+			.withPropertyValues("easy.redis.refresh.generation-enabled=true")
+			.run(context -> {
+				GenerationRoutingClient router = (GenerationRoutingClient) context.getBean(EasyRedisClient.class);
+				DefaultEasyRedisRefreshPort port = context.getBean(DefaultEasyRedisRefreshPort.class);
+				port.register("default", recorder("failing", new ArrayList<>(), true));
+				EasyRedisRegistryConfig previous = port.getRegistryConfig();
+
+				EasyRedisRefreshResult result = port.refresh(configuration(5));
+
+				assertThat(result.isSuccess()).isFalse();
+				assertThat(port.getRegistryConfig()).isSameAs(previous);
+				assertThat(router.currentGeneration()).isEqualTo(2);
+				assertThat(currentLettuceTimeout(context.getBean(CaptureFactoryConfiguration.class).factory.get()))
+					.isEqualTo(Duration.ofSeconds(1));
+			});
+	}
+
+	@Test
+	void legacyRefreshKeepsPhysicalClientWhenGenerationRoutingIsDisabled() {
+		this.runner.run(context -> assertThat(context.getBean(EasyRedisClient.class))
+			.isInstanceOf(DefaultEasyRedisClient.class));
 	}
 
 	@Test
@@ -342,6 +393,17 @@ class EasyRedisRefreshAutoConfigurationTests {
 				calls.add("rollback:" + name);
 			}
 		};
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class GenerationConfiguration {
+
+		@Bean
+		GenerationReadiness generationReadiness() {
+			return client -> {
+			};
+		}
+
 	}
 
 	@Configuration(proxyBeanMethods = false)

@@ -46,9 +46,8 @@ class PipelineExampleIT {
 			RedisEndpoint endpoint = environment.getTopology().getSeedEndpoint();
 			try (ConfigurableApplicationContext context = new SpringApplicationBuilder(PipelineApplication.class)
 				.web(WebApplicationType.NONE)
-				.properties("spring.main.banner-mode=off",
-						"easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())
-				.run()) {
+				.run("--spring.main.banner-mode=off",
+						"--easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())) {
 				PipelineResult result = context.getBean(PipelineDemo.class).getLastResult();
 				assertThat(result).isNotNull();
 				assertThat(result.size()).isEqualTo(PipelineDemo.BATCH_SIZE + 1);
@@ -56,7 +55,7 @@ class PipelineExampleIT {
 				assertThat(result.isFullyResolved()).isTrue();
 				EasyRedisClient client = context.getBean("easyRedisClient", EasyRedisClient.class);
 				assertThat(client.string().get("batch:0", String.class)).isEqualTo("value-0");
-				assertThat(client.string().get("batch:counter", Long.class)).isEqualTo(1L);
+				assertThat(client.string().increment("batch:counter")).isEqualTo(2L);
 			}
 		}
 	}

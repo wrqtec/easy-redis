@@ -19,6 +19,11 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +32,7 @@ import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.metrics.MicrometerEasyRedisMetrics;
 import io.github.easyredis.core.ops.DefaultEasyRedisClient;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.ops.PubSubSubscription;
@@ -69,6 +75,122 @@ class GenerationRoutingClientIT {
 			finally {
 				router.close();
 			}
+		}
+	}
+
+	@Test
+	void failedPubSubResubscribeHasObservableLossBoundaryAndNextGenerationCanRecover() throws Exception {
+		try (RedisTestEnvironment environment = RedisTestEnvironment
+			.start(RedisTestConfig.builder(RedisDeploymentMode.STANDALONE).build());
+				Fixture first = new Fixture(environment.getTopology(), "first");
+				Fixture second = new Fixture(environment.getTopology(), "second");
+				Fixture third = new Fixture(environment.getTopology(), "third")) {
+			AtomicBoolean failSubscribe = new AtomicBoolean(true);
+			EasyRedisClient failingSecond = failNextSubscribe(second.client, failSubscribe);
+			SimpleMeterRegistry registry = new SimpleMeterRegistry();
+			MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(registry, "generation-it",
+					io.github.easyredis.core.config.MetricsSettings.defaults());
+			GenerationRoutingClient router = new GenerationRoutingClient(withMetrics(first.client, metrics),
+					Duration.ofMillis(100));
+			try {
+				AtomicInteger received = new AtomicInteger();
+				PubSubSubscription subscription = router.pubSub()
+					.subscribe("generation-failure-channel", message -> received.incrementAndGet());
+
+				router.publish(failingSecond);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while ((registry.find("easyredis.generation.retirements")
+					.tags("instance", "generation-it", "outcome", "expired")
+					.counter() == null
+						|| registry.get("easyredis.generation.retirements")
+							.tags("instance", "generation-it", "outcome", "expired")
+							.counter()
+							.count() < 1)
+						&& System.nanoTime() < deadline) {
+					Thread.sleep(10);
+				}
+				assertThat(router.pubSub().publish("generation-failure-channel", "lost")).isZero();
+				assertThat(received.get()).isZero();
+
+				router.publish(third.client);
+				long restoredSubscribers = 0;
+				deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (restoredSubscribers == 0 && System.nanoTime() < deadline) {
+					restoredSubscribers = router.pubSub().publish("generation-failure-channel", "restored");
+					if (restoredSubscribers == 0) {
+						Thread.sleep(10);
+					}
+				}
+				assertThat(restoredSubscribers).isEqualTo(1);
+				deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (received.get() == 0 && System.nanoTime() < deadline) {
+					Thread.sleep(10);
+				}
+				assertThat(received.get()).isEqualTo(1);
+				assertThat(registry.get("easyredis.generation.resource.expired")
+					.tags("instance", "generation-it", "resource", "pubsub")
+					.counter()
+					.count()).isEqualTo(1);
+				assertThat(registry.get("easyredis.pubsub.resubscribe")
+					.tags("instance", "generation-it", "outcome", "failure")
+					.counter()
+					.count()).isEqualTo(1);
+				assertThat(registry.get("easyredis.generation.retirements")
+					.tags("instance", "generation-it", "outcome", "expired")
+					.counter()
+					.count()).isEqualTo(1);
+				assertThat(registry.get("easyredis.generation.retirements")
+					.tags("instance", "generation-it", "outcome", "drained")
+					.counter()
+					.count()).isEqualTo(1);
+				assertThat(registry.find("easyredis.pubsub.resubscribe.gap")
+					.timers()
+					.stream()
+					.mapToLong(timer -> timer.count())
+					.sum()).isEqualTo(2);
+				subscription.close();
+			}
+			finally {
+				router.close();
+			}
+		}
+	}
+
+	private static EasyRedisClient withMetrics(EasyRedisClient delegate,
+			io.github.easyredis.core.metrics.EasyRedisMetrics metrics) {
+		return (EasyRedisClient) java.lang.reflect.Proxy.newProxyInstance(EasyRedisClient.class.getClassLoader(),
+				new Class<?>[] { EasyRedisClient.class }, (proxy, method, args) -> {
+					if (method.getName().equals("metrics")) {
+						return metrics;
+					}
+					return invoke(method, delegate, args);
+				});
+	}
+
+	private static EasyRedisClient failNextSubscribe(EasyRedisClient delegate, AtomicBoolean failSubscribe) {
+		return (EasyRedisClient) java.lang.reflect.Proxy.newProxyInstance(EasyRedisClient.class.getClassLoader(),
+				new Class<?>[] { EasyRedisClient.class }, (proxy, method, args) -> {
+					if (method.getName().equals("pubSub")) {
+						io.github.easyredis.core.ops.PubSubOps pubSub = (io.github.easyredis.core.ops.PubSubOps) invoke(
+								method, delegate, args);
+						return java.lang.reflect.Proxy.newProxyInstance(EasyRedisClient.class.getClassLoader(),
+								new Class<?>[] { io.github.easyredis.core.ops.PubSubOps.class }, (p, m, a) -> {
+									if (m.getName().equals("subscribe") && failSubscribe.compareAndSet(true, false)) {
+										throw new IllegalStateException("injected subscribe failure");
+									}
+									return invoke(m, pubSub, a);
+								});
+					}
+					return invoke(method, delegate, args);
+				});
+	}
+
+	private static Object invoke(java.lang.reflect.Method method, Object target, Object[] args) throws Throwable {
+		try {
+			return method.invoke(target, args);
+		}
+		catch (java.lang.reflect.InvocationTargetException ex) {
+			throw ex.getCause();
 		}
 	}
 

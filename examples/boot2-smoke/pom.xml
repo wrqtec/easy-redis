@@ -40,6 +40,12 @@
     </properties>
     <dependencyManagement>
         <dependencies>
+            <!-- Match the starter's Java 8 Caffeine line after importing Boot 2's older BOM. -->
+            <dependency>
+                <groupId>com.github.ben-manes.caffeine</groupId>
+                <artifactId>caffeine</artifactId>
+                <version>${caffeine.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>

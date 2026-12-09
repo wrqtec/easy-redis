@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.autoconfigure.boot3;
 
+import java.time.Duration;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -33,6 +35,17 @@ public class EasyRedisRefreshProperties {
 	private boolean enabled = true;
 
 	/**
+	 * Whether configuration refresh publishes a new physical client generation. Defaults
+	 * to {@code false} to preserve the legacy in-place refresh behavior.
+	 */
+	private boolean generationEnabled;
+
+	/**
+	 * Maximum time a retired generation may serve already-pinned work.
+	 */
+	private Duration generationMaxRetention = Duration.ofSeconds(30);
+
+	/**
 	 * Return whether refresh integration is active.
 	 * @return {@code true} when active
 	 */
@@ -46,6 +59,41 @@ public class EasyRedisRefreshProperties {
 	 */
 	public void setEnabled(boolean enabled) {
 		this.enabled = enabled;
+	}
+
+	/**
+	 * Return whether refresh uses generation routing.
+	 * @return {@code true} when generation routing is enabled
+	 */
+	public boolean isGenerationEnabled() {
+		return this.generationEnabled;
+	}
+
+	/**
+	 * Set whether refresh uses generation routing.
+	 * @param generationEnabled the generation-routing flag
+	 */
+	public void setGenerationEnabled(boolean generationEnabled) {
+		this.generationEnabled = generationEnabled;
+	}
+
+	/**
+	 * Return the retired-generation retention bound.
+	 * @return the positive retention duration
+	 */
+	public Duration getGenerationMaxRetention() {
+		return this.generationMaxRetention;
+	}
+
+	/**
+	 * Set the retired-generation retention bound.
+	 * @param generationMaxRetention positive retention duration
+	 */
+	public void setGenerationMaxRetention(Duration generationMaxRetention) {
+		if (generationMaxRetention == null || generationMaxRetention.isZero() || generationMaxRetention.isNegative()) {
+			throw new IllegalArgumentException("easy.redis.refresh.generation-max-retention must be positive");
+		}
+		this.generationMaxRetention = generationMaxRetention;
 	}
 
 }

@@ -47,9 +47,8 @@ class GracefulShutdownExampleIT {
 			RedisEndpoint endpoint = environment.getTopology().getSeedEndpoint();
 			ConfigurableApplicationContext context = new SpringApplicationBuilder(GracefulShutdownApplication.class)
 				.web(WebApplicationType.NONE)
-				.properties("spring.main.banner-mode=off",
-						"easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())
-				.run();
+				.run("--spring.main.banner-mode=off",
+						"--easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort());
 			try {
 				SmartLifecycle lifecycle = context.getBean("easyRedisClientLifecycle", SmartLifecycle.class);
 				HeartbeatDemo demo = context.getBean(HeartbeatDemo.class);

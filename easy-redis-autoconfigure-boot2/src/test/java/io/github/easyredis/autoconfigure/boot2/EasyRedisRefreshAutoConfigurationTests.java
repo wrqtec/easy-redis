@@ -25,23 +25,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import io.github.easyredis.core.config.ClientResourcesSettings;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.config.spec.SpecConverter;
+import io.github.easyredis.core.generation.GenerationReadiness;
+import io.github.easyredis.core.generation.GenerationRoutingClient;
 import io.github.easyredis.core.instance.InstanceRegistry;
+import io.github.easyredis.core.ops.DefaultEasyRedisClient;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.refresh.DefaultEasyRedisRefreshPort;
 import io.github.easyredis.core.refresh.EasyRedisInstanceRefresher;
 import io.github.easyredis.core.refresh.EasyRedisRefreshEvent;
 import io.github.easyredis.core.refresh.EasyRedisRefreshResult;
+import io.github.easyredis.core.resilience.RedisCommandContext;
+import io.github.easyredis.core.resilience.RedisCommandExecutor;
 import io.github.easyredis.core.transport.EasyRedisClientResources;
 import io.github.easyredis.core.transport.LettuceConnectionFactory;
 import io.github.easyredis.core.transport.SharedClientResources;
@@ -71,6 +79,61 @@ class EasyRedisRefreshAutoConfigurationTests {
 				EasyRedisRefreshAutoConfiguration.class, EasyRedisJacksonConfiguration.class))
 		.withPropertyValues("easy.redis.mode=standalone", "easy.redis.nodes=127.0.0.1:6399",
 				"easy.redis.command-timeout=1s", "easy.redis.client-resources.io-threads=2");
+
+	@Test
+	void generationRefreshPublishesNewPhysicalGeneration() {
+		this.runner.withPropertyValues("easy.redis.refresh.generation-enabled=true")
+			.withUserConfiguration(CaptureFactoryConfiguration.class, GenerationConfiguration.class)
+			.run(context -> {
+				DefaultEasyRedisRefreshPort port = context.getBean(DefaultEasyRedisRefreshPort.class);
+				CaptureFactoryConfiguration capture = context.getBean(CaptureFactoryConfiguration.class);
+				EasyRedisClient client = context.getBean("easyRedisClient", EasyRedisClient.class);
+				assertThat(client).isInstanceOf(GenerationRoutingClient.class);
+				GenerationRoutingClient router = (GenerationRoutingClient) client;
+				assertThat(router.currentGeneration()).isZero();
+				LettuceConnectionFactory initial = capture.factory.get();
+				assertThat(initial).isNotNull();
+
+				EasyRedisRefreshResult result = port.refresh(configuration(3));
+
+				assertThat(result.isSuccess()).isTrue();
+				assertThat(router.currentGeneration()).isEqualTo(1);
+				client.string().set("key", "value");
+				assertThat(capture.factory.get()).isNotSameAs(initial);
+				assertThat(currentLettuceTimeout(capture.factory.get())).isEqualTo(Duration.ofSeconds(3));
+			});
+	}
+
+	@Test
+	void generationParticipantFailurePublishesFreshRollbackGeneration() {
+		this.runner.withPropertyValues("easy.redis.refresh.generation-enabled=true")
+			.withUserConfiguration(CaptureFactoryConfiguration.class, GenerationConfiguration.class)
+			.run(context -> {
+				DefaultEasyRedisRefreshPort port = context.getBean(DefaultEasyRedisRefreshPort.class);
+				GenerationRoutingClient router = (GenerationRoutingClient) context.getBean("easyRedisClient",
+						EasyRedisClient.class);
+				List<String> calls = new ArrayList<>();
+				port.register("default", recorder("failing", calls, true));
+
+				EasyRedisRefreshResult result = port.refresh(configuration(3));
+
+				assertThat(result.isSuccess()).isFalse();
+				assertThat(router.currentGeneration()).isEqualTo(2);
+				router.string().set("key", "value");
+				assertThat(calls).containsExactly("apply:failing", "rollback:failing");
+			});
+	}
+
+	@Test
+	void generationRoutingIsOptIn() {
+		this.runner.run(context -> {
+			assertThat(context.getBean("easyRedisClient", EasyRedisClient.class))
+				.isInstanceOf(DefaultEasyRedisClient.class);
+			EasyRedisRefreshProperties properties = context.getBean(EasyRedisRefreshProperties.class);
+			assertThat(properties.isGenerationEnabled()).isFalse();
+			assertThat(properties.getGenerationMaxRetention()).isEqualTo(Duration.ofSeconds(30));
+		});
+	}
 
 	@Test
 	void whitelistUpdateRebindsEnvironmentAndReachesLettuceWithoutRedis() {
@@ -344,6 +407,33 @@ class EasyRedisRefreshAutoConfigurationTests {
 				calls.add("rollback:" + name);
 			}
 		};
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class GenerationConfiguration {
+
+		@Bean
+		GenerationReadiness generationReadiness() {
+			return client -> {
+			};
+		}
+
+		@Bean
+		RedisCommandExecutor generationCommandExecutor() {
+			return new RedisCommandExecutor() {
+				@Override
+				public <T> T execute(RedisCommandContext context, Supplier<T> command) {
+					return null;
+				}
+
+				@Override
+				public <T> CompletableFuture<T> executeAsync(RedisCommandContext context,
+						Supplier<CompletionStage<T>> command) {
+					return CompletableFuture.completedFuture(null);
+				}
+			};
+		}
+
 	}
 
 	@Configuration(proxyBeanMethods = false)

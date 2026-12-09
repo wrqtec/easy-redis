@@ -59,9 +59,8 @@ class ClusterExampleIT {
 				.collect(Collectors.joining(","));
 			try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ClusterApplication.class)
 				.web(WebApplicationType.NONE)
-				.properties("spring.main.banner-mode=off", "example.cluster.demo.enabled=false",
-						"easy.redis.nodes=" + nodes)
-				.run()) {
+				.run("--spring.main.banner-mode=off", "--example.cluster.demo.enabled=false",
+						"--easy.redis.nodes=" + nodes)) {
 				EasyRedisClient client = context.getBean("easyRedisClient", EasyRedisClient.class);
 				assertThat(client.getInstanceName()).isEqualTo("default");
 			}

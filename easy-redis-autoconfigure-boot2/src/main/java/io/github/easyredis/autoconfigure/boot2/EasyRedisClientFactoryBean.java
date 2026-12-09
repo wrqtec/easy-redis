@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.autoconfigure.boot2;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.List;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
@@ -22,6 +24,9 @@ import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.exception.EasyRedisConfigurationException;
 import io.github.easyredis.core.exception.EasyRedisErrorCode;
+import io.github.easyredis.core.generation.GenerationClientRefresher;
+import io.github.easyredis.core.generation.GenerationReadiness;
+import io.github.easyredis.core.generation.GenerationRoutingClient;
 import io.github.easyredis.core.key.KeyCodec;
 import io.github.easyredis.core.key.KeyPrefixStrategy;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
@@ -93,7 +98,62 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 		EasyRedisRegistryConfig registryConfig = (refreshPort != null) ? refreshPort.getRegistryConfig()
 				: beans.getBean(EasyRedisRegistryConfig.class);
 		EasyRedisInstanceConfig config = withClusterDefaults(registryConfig.getInstance(this.instanceName));
+		DefaultEasyRedisClient created = createPhysicalClient(config);
+		if (refreshPort == null) {
+			return created;
+		}
+		try {
+			EasyRedisRefreshProperties properties = beans.getBean(EasyRedisRefreshProperties.class);
+			if (properties.isGenerationEnabled()) {
+				GenerationReadiness readiness = InstanceSpiResolver.resolve(beans, GenerationReadiness.class,
+						this.instanceName, GenerationReadiness::requireUp);
+				GenerationRoutingClient router = new GenerationRoutingClient(
+						wrapPhysicalClient(created, this.connectionFactory), properties.getGenerationMaxRetention(),
+						readiness);
+				try {
+					this.refreshRegistration = refreshPort.register(this.instanceName, new GenerationClientRefresher(
+							router, candidate -> createGenerationClient(withClusterDefaults(candidate))));
+					return router;
+				}
+				catch (RuntimeException ex) {
+					router.close();
+					throw ex;
+				}
+			}
+			this.refreshRegistration = refreshPort.register(this.instanceName, created);
+			return created;
+		}
+		catch (RuntimeException ex) {
+			created.close();
+			this.connectionFactory.close();
+			this.connectionFactory = null;
+			throw ex;
+		}
+	}
 
+	private EasyRedisClient createGenerationClient(EasyRedisInstanceConfig config) {
+		return wrapPhysicalClient(createPhysicalClient(config), this.connectionFactory);
+	}
+
+	private EasyRedisClient wrapPhysicalClient(DefaultEasyRedisClient physical, LettuceConnectionFactory factory) {
+		return (EasyRedisClient) Proxy.newProxyInstance(EasyRedisClient.class.getClassLoader(),
+				new Class<?>[] { EasyRedisClient.class }, (proxy, method, args) -> {
+					try {
+						return method.invoke(physical, args);
+					}
+					catch (InvocationTargetException ex) {
+						throw ex.getCause();
+					}
+					finally {
+						if (method.getName().equals("close") && method.getParameterCount() == 0) {
+							factory.close();
+						}
+					}
+				});
+	}
+
+	private DefaultEasyRedisClient createPhysicalClient(EasyRedisInstanceConfig config) {
+		ListableBeanFactory beans = this.beanFactory;
 		EasyRedisSerializer serializer = InstanceSpiResolver.resolve(beans, EasyRedisSerializer.class,
 				this.instanceName, EasyRedisJacksonConfiguration.DEFAULT_SERIALIZER_BEAN_NAME, () -> {
 					throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_INVALID_VALUE, this.instanceName,
@@ -109,34 +169,25 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 
 		SharedClientResources resources = beans.getBean(SharedClientResources.class);
 		LettuceConnectionFactory factory = new LettuceConnectionFactory(config, resources.acquire());
-		List<ConnectionFactoryCustomizer> customizers = InstanceSpiResolver.collectAll(beans,
-				ConnectionFactoryCustomizer.class, this.instanceName);
 		try {
+			List<ConnectionFactoryCustomizer> customizers = InstanceSpiResolver.collectAll(beans,
+					ConnectionFactoryCustomizer.class, this.instanceName);
 			for (ConnectionFactoryCustomizer customizer : customizers) {
 				customizer.customize(this.instanceName, factory);
 			}
-		}
-		catch (RuntimeException ex) {
-			factory.close();
-			throw ex;
-		}
 
-		WorkScopeManager scopeManager = new WorkScopeManager(this.instanceName);
-		BackpressureGuard backpressure = new BackpressureGuard(config.getCapacity(), this.instanceName);
-		RetrySettings retrySettings = RetrySettings.builder().build();
-		RedisCommandExecutor commandExecutor = InstanceSpiResolver.resolve(beans, RedisCommandExecutor.class,
-				this.instanceName, RedisCommandExecutor::direct);
-		DefaultEasyRedisClient created = new DefaultEasyRedisClient(factory, config, keyCodec, serializer, scopeManager,
-				backpressure, retrySettings, null, metrics, null, commandExecutor, observation);
-		try {
+			WorkScopeManager scopeManager = new WorkScopeManager(this.instanceName);
+			BackpressureGuard backpressure = new BackpressureGuard(config.getCapacity(), this.instanceName);
+			RetrySettings retrySettings = RetrySettings.builder().build();
+			RedisCommandExecutor commandExecutor = InstanceSpiResolver.resolve(beans, RedisCommandExecutor.class,
+					this.instanceName, RedisCommandExecutor::direct);
+			DefaultEasyRedisClient created = new DefaultEasyRedisClient(factory, config, keyCodec, serializer,
+					scopeManager, backpressure, retrySettings, null, metrics, null, commandExecutor, observation);
 			this.connectionFactory = factory;
-			this.refreshRegistration = (refreshPort != null) ? refreshPort.register(this.instanceName, created) : null;
 			return created;
 		}
 		catch (RuntimeException ex) {
-			created.close();
 			factory.close();
-			this.connectionFactory = null;
 			throw ex;
 		}
 	}
