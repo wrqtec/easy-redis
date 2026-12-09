@@ -79,10 +79,16 @@
             <scope>test</scope>
         </dependency>
         <!-- test-only: four-topology Testcontainers fixtures for the core client TCK -->
+        <!-- test-only: four-topology Testcontainers fixtures for the core client TCK -->
         <dependency>
             <groupId>io.github.easyredis</groupId>
             <artifactId>easy-redis-test-support</artifactId>
             <version>${revision}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

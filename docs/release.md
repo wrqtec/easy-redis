@@ -202,3 +202,9 @@ ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/C
 2026-12-09 完成 ER-405 v0.4 发布验收：使用Node.js 22驱动真实Chrome，在Boot3随机端口Tomcat、真实Spring Security、`DefaultClientMetricsMonitor` 和静态SPA上验证401/403、只读API、写方法拒绝、实例数据与趋势渲染，浏览器异常为0；截图保存在 `easy-redis-autoconfigure-boot3/target/monitor-browser-smoke.png`。常规构建中该测试默认跳过，显式开启后缺少Node/Chrome或页面异常会失败，不以MockMvc冒充浏览器验收。Boot2的112项MVC/装配回归与Boot3的113项测试（仅未开启的真实浏览器用例跳过1项）均通过，相关reactor quality通过。
 
 JDK17单线程微基准实测：INFO解析100,000次为233,941.879 ops/s、4,274.566 ns/op、8,167.245 B/op；从200个Micrometer meter读取本地快照10,000次为4,845.180 ops/s、206,390.660 ns/op、483,904.065 B/op。它们只描述本机解析/读取开销，不是Redis端到端SLA或生产容量承诺；默认禁用不会创建采集器或调度线程。复现命令见 `docs/config.md` 9.4节。
+
+## 6. v1.0 M5 稳定化验收记录（进行中）
+
+2026-12-09 完成 ER-500 Redis 版本与部署模式矩阵：在 JDK 17、Lettuce `6.1.10.RELEASE`、Docker Desktop 29.2.1 下，对 digest 固定的 Redis `5.0.14`、`6.2.14`、`7.4.2`、`8.0.3` 分别执行 core 四模式 TCK 70 项及真实 INFO/认证/Lua 3 项、test-support 四模式/Toxiproxy 15 项。每版本均为 73+15 项通过且0 failure/error/skipped，四版本合计352项。Redis 5 实测 `requirepass` 和 ACL 命令不可用；Redis 6–8 实测 ACL 用户允许 key/Lua、越权 key 返回 `NOPERM`。报告保存在 `target/redis-compatibility/`，复现入口为 `scripts/verify-redis-compatibility.sh`；脚本会清理旧 Surefire XML，并对报告缺失、测试失败和非零 skip fail closed。
+
+真实矩阵暴露了测试基础设施对旧版 Cluster 新参数及 Sentinel Docker hostname 的假设：Redis 5/6 Cluster 改用容器 IP；Sentinel 全版本使用稳定容器 IP，避免被杀 master 的 DNS 名称消失后反复进入 tilt。修复后真实 kill master、quorum、promotion 和客户端重发现均通过，没有放宽超时或跳过模式。Nightly 新增四版本并行门禁；该矩阵与既有 JDK 8/17/21/25、Boot 2.7.18/3.5.16 全模块验收互补，不冒充完整笛卡尔积。本机 JDK 17 和 JDK 21 的 `-Pquality verify` 均完成28个模块 BUILD SUCCESS，包含 Boot 2.7.18/Boot 3.5.16 与全部示例。本机未安装 JDK 8/25，不把这两个运行时标为本地通过，CI 结果仍以实际运行为准。

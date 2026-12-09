@@ -27,6 +27,10 @@ Windows 使用 `mvnw.cmd`。首次构建需要访问 Maven Central。默认启�
 
 # 启用真实 Redis 集成测试（需要可用 Docker）
 ./mvnw -Pdocker-verify verify
+
+# Redis 5/6/7/8 的 INFO、认证、Lua 与四模式兼容矩阵（JDK 17）
+bash scripts/verify-redis-compatibility.sh compat
+bash scripts/verify-redis-compatibility.sh topologies
 ```
 
 详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。只读监控的启用、安全边界、Grafana/告警及 opt-in 真实 Chrome 冒烟和采集微基准命令见 [配置与监控文档](docs/config.md#9-只读监控控制台) 与 [观测 runbook](docs/observability/runbook.md)。

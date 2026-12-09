@@ -191,6 +191,8 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 - **Lettuce 兼容基线**：core 以 Boot 2.7 对应 Lettuce 6.1.x 公共 API 子集编译，starter 默认遵循各自 Boot BOM。CI 对每条支持线锁定**精确 Lettuce patch 版本**并做字节码链接、四模式连接与行为契约测试；用户升级/降级 Lettuce 后即超出认证矩阵，启动摘要标注“未认证版本”，不得以版本范围推算兼容；
 - **Boot minor 不等于天然兼容**：每个发布版本维护实际测试过的 Boot minor × JDK × Lettuce × Redis 矩阵。未测组合给出明确状态，不宣称“全 3.x”永远向后兼容；
 - **构建与发布**：采用 CI Friendly Versions（`revision` 等）与 flatten 插件；CI 只做测试和暂存，签名只发生在 release 流程。固定构建 JDK、插件与依赖，产出去时间戳并做可复现构建比较；首个公开版本即提供 SBOM、签名和漏洞扫描报告。
+- **Redis 5–8 真实矩阵**：Nightly 在 JDK 17 / Lettuce `6.1.10.RELEASE` 下，以 digest 固定的 Redis `5.0.14`、`6.2.14`、`7.4.2`、`8.0.3` 镜像复用 core 四模式 TCK 和 test-support 四模式/Toxiproxy 契约，另跑 INFO、认证和 Lua。精确镜像、本地复现与报告路径见 `docs/build.md`；这组矩阵不冒充所有 JDK × Boot × Redis 的完整笛卡尔积。
+- **拓扑发现与版本差异**：测试基础设施只在 Redis 7+ Cluster 使用 `cluster-announce-hostname`/`cluster-preferred-endpoint-type`；Redis 5/6 使用容器 IP。Sentinel 全版本测试拓扑使用稳定容器 IP，因为被杀 master 的 Docker DNS 名称会消失，hostname 重试会让 Sentinel 反复进入 tilt 并延迟 failover。`RedisAddressResolver` 必须把实际公告地址映射到宿主机直连或 Toxiproxy 地址。Redis 5 明确验证 ACL 命令不可用，Redis 6+ 才验证 ACL 用户允许与越权拒绝；不得用新配置启动旧服务器，也不得把 skip 当兼容。
 
 ### 4.3 优缺点与替代方案对比
 

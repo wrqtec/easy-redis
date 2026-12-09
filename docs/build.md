@@ -49,6 +49,32 @@ M0 仅有 `package-info.java` 的模块使用 `src/main/javadoc/empty-api.marker
 
 `-DskipTests` 只用于调试编译或发布插件，不是完整验收。`-P!quality` 同样不能作为提交或发布门禁的替代。
 
+### 3.1 Redis 版本与部署模式矩阵
+
+Nightly 使用 JDK 17、Lettuce `6.1.10.RELEASE`，对下列精确 digest 镜像执行 core 四模式 TCK、test-support 四模式及 Toxiproxy 拓扑验收，并单独验证认证和 Lua：
+
+| Redis 大版本 | 精确镜像 | 认证契约 |
+| --- | --- | --- |
+| 5 | `redis:5.0.14-alpine@sha256:1a3c609295332f1ce603948142a132656c92a08149d7096e203058533c415b8c` | `requirepass`；明确验证 Redis 5 不支持 ACL 命令 |
+| 6 | `redis:6.2.14-alpine@sha256:2d1463258f2764328496376f5d965f20c6a67f66ea2b06dc42af351f75248792` | ACL 用户允许 key/Lua，越权 key 返回 `NOPERM` |
+| 7 | `redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952` | 同 Redis 6 |
+| 8 | `redis:8.0.3-alpine@sha256:25c0ae32c6c2301798579f5944af53729766a18eff5660bbef196fc2e6214a9c` | 同 Redis 6 |
+
+`RedisVersionCompatibilityIT` 对每个版本另启真实容器，检查 `INFO` 返回的实际大版本、未认证连接拒绝、`LettuceConnectionFactory` 的密码/ACL 认证和 Lua 执行；没有 Docker、镜像或对应 Redis 大版本时直接失败，不能跳过。Redis 5 的“ACL 不支持”是明确的服务器能力边界，不伪装成 ACL 兼容通过。脚本在每版本前清理旧 Surefire XML，并校验预期报告数量和非零 skip，防止陈旧报告或测试未执行被汇总成 PASS。
+
+本地复现：
+
+```bash
+export JAVA_HOME='/path/to/jdk-17'
+# 每版本的 INFO、认证和 Lua 快速契约
+bash scripts/verify-redis-compatibility.sh compat
+
+# 每版本再运行 core 四模式与 test-support 四模式/Toxiproxy
+bash scripts/verify-redis-compatibility.sh topologies
+```
+
+报告和汇总写入 `target/redis-compatibility/redis-<major>/` 与 `target/redis-compatibility/summary.tsv`。该矩阵与 Nightly 的 JDK 8/17/21/25 全模块、Boot2/Boot3 验收是两组互补门禁：它不是所有 JDK × Redis × Boot 的完整笛卡尔积，未运行的 CI 组合不能在本地报告中标成通过。
+
 ## 4. API 兼容基线
 
 项目尚无公开稳定版本，不能凭空比较“上一版本”。Revapi 在首个稳定 tag 之后使用前一稳定版本作为 `oldVersion`；比较时不允许缺省选择到未经确认的远程版本。具体命令与 CI 门禁在发布工作流落实。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏。

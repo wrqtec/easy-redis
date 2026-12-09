@@ -179,16 +179,22 @@ public final class DockerTopologyFactory {
 	private void createRedis(String id, RedisNodeRole role, String masterAlias, boolean cluster) {
 		List<String> command = new ArrayList<>();
 		Collections.addAll(command, "redis-server", "--bind", "0.0.0.0", "--protected-mode", "no", "--port",
-				String.valueOf(REDIS_PORT), "--save", "", "--appendonly", "no", "--replica-announce-ip", alias(id),
-				"--replica-announce-port", String.valueOf(REDIS_PORT));
+				String.valueOf(REDIS_PORT), "--save", "", "--appendonly", "no");
 		if (masterAlias != null) {
 			Collections.addAll(command, "--replicaof", masterAlias, String.valueOf(REDIS_PORT));
 		}
+		if (this.config.getMode() != RedisDeploymentMode.SENTINEL) {
+			Collections.addAll(command, "--replica-announce-ip", alias(id), "--replica-announce-port",
+					String.valueOf(REDIS_PORT));
+		}
 		if (cluster) {
 			Collections.addAll(command, "--cluster-enabled", "yes", "--cluster-config-file", "nodes.conf",
-					"--cluster-node-timeout", "5000", "--cluster-announce-hostname", alias(id),
-					"--cluster-announce-port", String.valueOf(REDIS_PORT), "--cluster-announce-bus-port", "16379",
-					"--cluster-preferred-endpoint-type", "hostname");
+					"--cluster-node-timeout", "5000", "--cluster-announce-port", String.valueOf(REDIS_PORT),
+					"--cluster-announce-bus-port", "16379");
+			if (supportsClusterHostnames()) {
+				Collections.addAll(command, "--cluster-announce-hostname", alias(id),
+						"--cluster-preferred-endpoint-type", "hostname");
+			}
 		}
 		GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse(this.config.getRedisImage()))
 			.withNetwork(this.network)
@@ -209,9 +215,8 @@ public final class DockerTopologyFactory {
 		for (int index = 0; index < this.config.getMode().getSentinelCount(); index++) {
 			String id = "sentinel-" + index;
 			List<String> lines = new ArrayList<>();
-			Collections.addAll(lines, "port " + SENTINEL_PORT, "bind 0.0.0.0", "protected-mode no",
-					"sentinel resolve-hostnames yes", "sentinel announce-hostnames yes",
-					"sentinel announce-ip " + alias(id), "sentinel announce-port " + SENTINEL_PORT,
+			Collections.addAll(lines, "port " + SENTINEL_PORT, "bind 0.0.0.0", "protected-mode no");
+			Collections.addAll(lines,
 					"sentinel monitor " + MASTER_NAME + ' ' + monitoredMaster.getHost() + ' '
 							+ monitoredMaster.getPort() + " 2",
 					"sentinel down-after-milliseconds " + MASTER_NAME + " 3000",
@@ -246,6 +251,27 @@ public final class DockerTopologyFactory {
 		});
 	}
 
+	private boolean supportsClusterHostnames() {
+		return redisMajorVersion(this.config.getRedisImage()) >= 7;
+	}
+
+	static int redisMajorVersion(String image) {
+		int digest = image.indexOf('@');
+		if (digest >= 0) {
+			image = image.substring(0, digest);
+		}
+		int colon = image.lastIndexOf(':');
+		String version = colon > image.lastIndexOf('/') ? image.substring(colon + 1) : "";
+		int end = 0;
+		while (end < version.length() && Character.isDigit(version.charAt(end))) {
+			end++;
+		}
+		if (end == 0) {
+			return Integer.MAX_VALUE;
+		}
+		return Integer.parseInt(version.substring(0, end));
+	}
+
 	private List<RedisNode> nodes() {
 		List<RedisNode> result = new ArrayList<>();
 		for (Map.Entry<String, GenericContainer<?>> entry : this.containers.entrySet()) {
@@ -256,10 +282,23 @@ public final class DockerTopologyFactory {
 			GenericContainer<?> container = entry.getValue();
 			RedisEndpoint direct = new RedisEndpoint(container.getHost(), container.getMappedPort(internalPort));
 			RedisEndpoint containerIp = containerIp(container, internalPort);
-			result.add(new RedisNode(id, role, new RedisEndpoint(alias(id), internalPort), direct, direct,
-					Collections.singletonList(containerIp)));
+			RedisEndpoint internal = usesNumericDiscovery(role) ? containerIp : aliasEndpoint(id, internalPort);
+			result.add(new RedisNode(id, role, internal, direct, direct, Collections.singletonList(containerIp)));
 		}
 		return result;
+	}
+
+	private boolean usesNumericDiscovery(RedisNodeRole role) {
+		if (this.config.getMode() == RedisDeploymentMode.CLUSTER) {
+			return !supportsClusterHostnames();
+		}
+		// A stopped master's Docker DNS name disappears. Sentinel must retain stable
+		// container IPs so it can fail over instead of repeatedly entering tilt.
+		return this.config.getMode() == RedisDeploymentMode.SENTINEL;
+	}
+
+	private RedisEndpoint aliasEndpoint(String id, int port) {
+		return new RedisEndpoint(alias(id), port);
 	}
 
 	private RedisEndpoint containerIp(GenericContainer<?> container, int port) {
@@ -305,7 +344,9 @@ public final class DockerTopologyFactory {
 		List<String> command = new ArrayList<>();
 		Collections.addAll(command, "redis-cli", "--cluster", "create");
 		for (String id : this.containers.keySet()) {
-			command.add(alias(id) + ':' + REDIS_PORT);
+			String address = supportsClusterHostnames() ? alias(id) + ':' + REDIS_PORT
+					: containerIp(this.containers.get(id), REDIS_PORT).toString();
+			command.add(address);
 		}
 		Collections.addAll(command, "--cluster-replicas", "1", "--cluster-yes");
 		GenericContainer<?> master = this.containers.get("master-0");
