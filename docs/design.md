@@ -737,6 +737,8 @@ public User getUser(Long id) { ... }
 
 ER-401 采集模型：复用 core 的不可变连接配置类型，但要求调用方提供独立的带用户名 ACL 凭据，绝不回退业务账号。每个逻辑实例拥有独立 `ClientResources` / `RedisClient` / 连接；Standalone 使用 PING + INFO，Cluster 从普通数据节点直连读取 CLUSTER INFO/NODES，Sentinel 仅执行固定的 masters/master/replicas/sentinels 白名单。INFO、拓扑和 Sentinel 字段经过 typed allow-list，原始 INFO 和异常消息不进入快照。每个拓扑只有一个采集任务，全局 worker/信号量限制实际并发；排队等待也计入超时，超时只发布 stale 快照，许可在 worker 真正退出后才释放。`critical=false` 默认保留旧值并后台重试；`critical=true` 仅将首次采集失败转化为监控启动失败，不改变业务 client。关闭顺序为调度器、worker、连接、client、独立 resources，均有界。
 
+ER-402 客户端趋势：Boot 适配层把逻辑实例的 Micrometer `MeterRegistry` 和 `HotKeyView` 显式交给 monitor，不扫描全局 Bean 或新建业务指标。只读取 `easyredis.*` 且 instance 匹配的 Counter/FunctionCounter/Gauge/Timer，标签只保留 instance/command/outcome/resource 白名单；慢命令使用既有 `easyredis.command.slow` 和 command duration，热 key TopN 只保留带密钥 HMAC，不转成时间序列标签。当前 BigKey 只有策略告警/拒绝和一般命令结果指标，没有独立 BigKey Counter，控制台不得伪造专属计数；如需新增须先扩展指标目录。趋势是单进程、单实例的有界环形缓冲，默认保留最近30分钟，series 和总点数都有硬上限；Counter/Timer 使用相邻样本 delta，重启或重置显式标记 reset，不跨进程平均分位数。
+
 **优缺点：** 优点是零外部依赖、排障与演示体验好、对中小团队吸引力强；缺点是前端与安全维护成本长期存在、与 Grafana 能力部分重叠、本地趋势存储有限。因此**后置到 v0.4**，先用 Grafana 模板（v0.2，低成本）验证指标价值，再做控制台。
 
 ### 14.6 性能与容量

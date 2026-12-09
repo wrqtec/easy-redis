@@ -47,6 +47,10 @@
             <artifactId>lettuce-core</artifactId>
         </dependency>
         <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.github.easyredis</groupId>
             <artifactId>easy-redis-test-support</artifactId>
             <version>${revision}</version>

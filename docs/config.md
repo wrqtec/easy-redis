@@ -363,3 +363,16 @@ ServerMonitor sentinel = ServerMonitor.create("orders", sentinelConfig, collecti
 
 数据节点最小 ACL 为 `resetkeys resetchannels -@all +ping +info +cluster|info +cluster|nodes`；Sentinel 使用 `resetkeys resetchannels -@all +ping +info +sentinel|masters +sentinel|master +sentinel|replicas +sentinel|sentinels`，不要把 Sentinel 子命令授给不支持该命令类别的数据节点。`critical=true` 时首次采集失败会关闭资源并使监控启动失败；默认 `false` 时后台重试并保留 last-good/STALE。同一 `ServerMonitorGroup` 的实例独立调度但共享 `maxConcurrent` 全局预算；单实例 `ServerMonitor` 是独立预算的便捷入口。关闭 group 或单实例 monitor 后释放对应 worker、连接和 ClientResources。Web/API 装配由 ER-403 提供。
 
+### 9.2 本地客户端指标与趋势（ER-402）
+
+```java
+ClientMetricsSettings settings = ClientMetricsSettings.builder()
+    .collection(MonitorCollectionSettings.builder().interval(Duration.ofSeconds(5)).build())
+    .retention(Duration.ofMinutes(30)).maxSeries(512).maxPoints(200000).build();
+ClientMetricsMonitor monitor = ClientMetricsMonitor.create(settings);
+monitor.register(new MicrometerClientMetricsSource(meterRegistry, "orders", client.hotKeys()));
+monitor.start();
+```
+
+只读取当前 `MeterRegistry` 中 instance 精确匹配的 `easyredis.*` Counter/Gauge/Timer，标签仅保留 instance/command/outcome/resource；慢命令来自既有 slow counter 与 command timer，热 key 仅使用带密钥 HMAC 快照。趋势固定为 `PROCESS_INSTANCE` 单进程语义，默认保留30分钟；全局 series/总点数分别受 `maxSeries`/`maxPoints` 限制，溢出计入 droppedSamples。Counter/Timer 输出相邻样本 delta，计数回退标记 reset。当前没有独立 BigKey Counter，因此快照不会伪造 BigKey 指标；长周期/跨进程聚合仍使用 Prometheus。关闭 `ClientMetricsMonitor` 会停止调度并释放线程。
+
