@@ -27,6 +27,8 @@ import io.lettuce.core.api.StatefulConnection;
 import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.exception.ConnectionAcquisitionException;
 import io.github.easyredis.core.exception.ResultUnknownException;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
+import io.github.easyredis.core.key.KeyCodec;
 import io.github.easyredis.core.metrics.CommandOutcome;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.observability.EasyRedisObservation;
@@ -82,6 +84,8 @@ final class LettuceCommandExecutor {
 
 	private final EasyRedisObservation observation;
 
+	private final HotKeyDetector hotKeyDetector;
+
 	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
 			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout) {
 		this(factory, backpressure, scopeManager, retrySettings, commandTimeout, EasyRedisMetrics.noop(), null);
@@ -104,6 +108,14 @@ final class LettuceCommandExecutor {
 			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout,
 			EasyRedisMetrics metrics, SlowCommandLogger slowLog, RedisCommandExecutor commandExecutor,
 			EasyRedisObservation observation) {
+		this(factory, backpressure, scopeManager, retrySettings, commandTimeout, metrics, slowLog, commandExecutor,
+				observation, null);
+	}
+
+	LettuceCommandExecutor(EasyRedisConnectionFactory factory, BackpressureGuard backpressure,
+			WorkScopeManager scopeManager, RetrySettings retrySettings, Duration commandTimeout,
+			EasyRedisMetrics metrics, SlowCommandLogger slowLog, RedisCommandExecutor commandExecutor,
+			EasyRedisObservation observation, HotKeyDetector hotKeyDetector) {
 		this.factory = factory;
 		this.backpressure = backpressure;
 		this.scopeManager = scopeManager;
@@ -114,6 +126,7 @@ final class LettuceCommandExecutor {
 		this.slowLog = slowLog;
 		this.commandExecutor = (commandExecutor != null) ? commandExecutor : RedisCommandExecutor.direct();
 		this.observation = (observation != null) ? observation : EasyRedisObservation.noop();
+		this.hotKeyDetector = hotKeyDetector;
 	}
 
 	void updateCommandTimeout(Duration commandTimeout) {
@@ -362,6 +375,12 @@ final class LettuceCommandExecutor {
 	 */
 	void recordBatch(String operation, CommandOutcome outcome, long startNanos, String detail) {
 		record(operation, outcome, startNanos, detail);
+	}
+
+	void observeKey(KeyCodec keyCodec, String logicalKey) {
+		if (this.hotKeyDetector != null) {
+			this.hotKeyDetector.record(keyCodec, logicalKey);
+		}
 	}
 
 	private void record(String operation, CommandOutcome outcome, long startNanos, String detail) {

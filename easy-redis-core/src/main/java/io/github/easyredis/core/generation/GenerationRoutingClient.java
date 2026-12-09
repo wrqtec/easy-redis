@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.ops.AsyncEasyRedisClient;
 import io.github.easyredis.core.ops.AsyncGeoOps;
@@ -174,6 +175,11 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 			lease.close();
 			throw ex;
 		}
+	}
+
+	@Override
+	public HotKeyView hotKeys() {
+		return route(HotKeyView.class);
 	}
 
 	@Override
@@ -327,6 +333,9 @@ public final class GenerationRoutingClient implements EasyRedisClient {
 		}
 		if (routeType == EasyRedisMetrics.class) {
 			return client.metrics();
+		}
+		if (routeType == HotKeyView.class) {
+			return client.hotKeys();
 		}
 		throw new GenerationUsageException("unsupported generation route " + routeType.getName());
 	}

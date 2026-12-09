@@ -30,6 +30,8 @@ import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.health.LettuceRedisHealthChecker;
 import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.key.KeyCodec;
 import io.github.easyredis.core.lifecycle.EasyRedisShutdownCoordinator;
 import io.github.easyredis.core.lifecycle.NamedCloseable;
@@ -121,6 +123,8 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	private final Duration shutdownDrainTimeout;
 
 	private final EasyRedisMetrics metrics;
+
+	private final HotKeyDetector hotKeyDetector;
 
 	private volatile ShutdownReport shutdownReport;
 
@@ -229,8 +233,11 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 		this.metrics = effectiveMetrics;
 		effectiveMetrics.bindBackpressureGauges(config.getName(), backpressure);
 		this.slowCommandLogger = new SlowCommandLogger(config.getSlowLog(), config.getName(), slowCommandListener);
+		this.hotKeyDetector = new HotKeyDetector(config.getHotKey());
+		effectiveMetrics.bindHotKeyGauges(config.getName(), this.hotKeyDetector);
 		LettuceCommandExecutor executor = new LettuceCommandExecutor(factory, backpressure, scopeManager, retrySettings,
-				config.getCommandTimeout(), effectiveMetrics, this.slowCommandLogger, commandExecutor, observation);
+				config.getCommandTimeout(), effectiveMetrics, this.slowCommandLogger, commandExecutor, observation,
+				this.hotKeyDetector);
 		this.executor = executor;
 		this.stringOps = new LettuceStringOps(config.getName(), config.getMode(), this.crossSlotPolicy, keyCodec,
 				serializer, config.getTtlPolicy(), config.getBigKeyPolicy(), bigKeyWarningListener, executor);
@@ -265,6 +272,7 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 		List<NamedCloseable> ingressStoppers = Arrays.asList(
 				NamedCloseable.of("pub-sub-subscriptions", this.pubSubOps::close),
 				NamedCloseable.of("scan-sessions", this.scanManager::close),
+				NamedCloseable.of("hot-key-detector", this.hotKeyDetector::close),
 				NamedCloseable.of("slow-command-logger", this.slowCommandLogger::close));
 		this.shutdownCoordinator = new EasyRedisShutdownCoordinator(config.getName(), scopeManager, ingressStoppers,
 				Collections.emptyList());
@@ -383,6 +391,11 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	@Override
 	public String getInstanceName() {
 		return this.factory.getInstanceName();
+	}
+
+	@Override
+	public HotKeyView hotKeys() {
+		return this.hotKeyDetector;
 	}
 
 	@Override

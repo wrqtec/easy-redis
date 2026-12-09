@@ -1,13 +1,13 @@
-# easy-redis 告警 Runbook（CATALOG_VERSION=1）
+# easy-redis 告警 Runbook（CATALOG_VERSION=5）
 
 本文档是 `docs/observability/prometheus-alerts.yml` 中全部告警的处置手册。
 配套单元测试：`docs/observability/prometheus-alerts.tests.yml`（`promtool test rules` 可执行）。
 
 ## 指标契约与标签白名单纪律
 
-真值来源为 `easy-redis-core` 的 `EasyRedisMeters`（`CATALOG_VERSION=1`）。指标名与标签是稳定契约：
+真值来源为 `easy-redis-core` 的 `EasyRedisMeters`（`CATALOG_VERSION=5`）。指标名与标签是稳定契约：
 
-- 只允许三个标签：`instance`（逻辑实例名）、`command`（短常量命令标签，如 `string.get`）、`outcome`（`success|failure|unknown`）。
+- 只允许白名单标签：`instance`（逻辑实例名）、`command`（短常量命令标签）、`outcome`（固定结果枚举）、`resource`（固定资源枚举）。热 key 指标仅使用 `instance`。
 - **禁止**把 key、key 模式、异常消息、渠道名等高基数值放进标签；标签基数由白名单构造性约束。
 - Micrometer/Prometheus 导出约定：Timer `easyredis.command.duration` 导出为 `easyredis_command_duration_seconds_bucket/_count/_sum`；Counter 导出为 `*_total`；Gauge 保持原名。
 - 告警 expr 中引用的指标名与标签名由 Java 契约测试逐条校验，改动告警前必须先确认目录契约未变。
@@ -203,6 +203,67 @@
 3. 实例 `DEGRADED`：聚合仍为 200，但应跟进原因（通常是 read-preference 目标不可达、部分连接异常）。
 4. 确认是否误把非关键实例设为 critical：`easy.redis.critical` 与 `easy.redis.instances.<name>.critical` 默认都是 `true`，把缓存类实例接入 readiness 前应先显式置 `false`。
 5. 若 readiness 抖动与 `EasyRedisCommandResultUnknown` / p99 告警同窗口出现，按对应告警条目处置根因，readiness 是结果不是原因。
+
+---
+
+## ER-332 热 key 采样与治理
+
+### 启用和确认采样质量
+
+热 key 采样默认关闭。按命名实例启用，密钥必须来自环境变量或密钥管理服务，不得提交真实密钥：
+
+```yaml
+easy:
+  redis:
+    instances:
+      orders:
+        hot-key:
+          enabled: true
+          sample-rate: 0.01
+          window: 10s
+          max-tracked-keys-per-bucket: 1024
+          top-n: 20
+          min-sample-count: 5
+          hmac-secret: ${EASY_REDIS_HOTKEY_HMAC_SECRET}
+```
+
+1. 用 `rate(easyredis_hotkey_commands_total[5m])` 与 `rate(easyredis_hotkey_sampled_total[5m])` 确认实际采样率符合预期；多 key 命令逐 key 计数，因此 commands 是 key 访问尝试，不是成功 Redis 命令数。
+2. 检查 `increase(easyredis_hotkey_dropped_total[5m])` 和 `easyredis_hotkey_tracked`。dropped 持续增长表示满桶拒绝了新身份，TopN 可能漏掉新热点；先降低采样率或按内存预算适度提高桶容量，不得改成无界 map。
+3. 通过对应 `EasyRedisClient.hotKeys().snapshot()` 获取窗口 TopN。条目只有物理 key 的 HMAC-SHA-256、样本数和估算次数；估算不是精确 QPS，不能用于计费或对账。框架不提供原始 key 反映射，也不提供公开 HTTP 查询端点。
+4. 必须定位业务 key 时，由获授权的应用在受限环境用相同 secret、动态 namespace 和候选物理 key 计算 HMAC 对照。不得把 secret 或候选明文 key 写进日志、指标、告警或工单。
+
+### 本地缓存止血
+
+- 仅用于读远多于写、可接受短窗口旧值的数据；设置短 TTL、最大条目数和单飞/请求合并，避免把 Redis 热点转移成无界本地内存或回源风暴。
+- 写后失效可使用既有缓存版本事件，但要明确跨进程传播延迟；强一致读、库存扣减、分布式锁和幂等记录不得直接改成普通本地缓存。
+- 上线前后对比 Redis commands、应用堆内存、缓存命中率和数据陈旧窗口。出现版本不一致时先关闭本地缓存回退到原读取路径，不用延长 TTL 掩盖问题。
+
+### 拆 key 与回退
+
+- 把单个大值/集合按稳定业务维度拆成有界分片，例如 `{user:42}:profile:0..15`；读取方并行或按需取分片，写入方记录分片版本，避免读到半批新值。
+- Cluster 下 hash tag 会决定 slot：保留同一 tag 可维持单 slot 和 Lua/事务边界，但不能分散该 slot 的 Redis 节点热点；去掉 tag 可分散节点压力，却可能引入 cross-slot、部分失败和失去 Lua/事务原子性。必须先检查 `CrossSlotPolicy` 与现有脚本，不得把拆 key 当成纯配置变更。
+- 分片数必须有界并预先评估 key 总量、请求 fan-out 和回源压力。灰度期间双读校验，停止双写后再按业务 TTL/迁移计划清理旧 key；回退时恢复单 key 读写并以版本对账，不能直接删除唯一新数据。
+
+### 开销基准入口
+
+`HotKeyDetectorBenchmark` 是无额外依赖、显式 opt-in 的检测器微基准，不作为 JMH 级性能证明。可复现命令：
+
+```bash
+./mvnw -pl easy-redis-core -Dtest=HotKeyDetectorBenchmark \
+  -Deasyredis.hotkey.benchmark=true test
+```
+
+每次记录 JDK、操作系统、迭代次数以及 disabled / 1% / 100% 的 ops/s、ns/op、bytes/op 和相对 disabled 的额外分配。实际发布验收值见本节下方的验收记录；换机器或算法后必须重新测量，不能沿用旧数字。
+
+**2026-12-09 本机单次记录**：Windows 11 Pro、Oracle JDK 17.0.18，每模式预热 100,000 次、测量 1,000,000 次，64 个固定长度候选 key。以下只测 `HotKeyDetector.record` 的 key 观测路径，不包含 Redis I/O、命令执行器、Micrometer scrape 或 GC 的端到端成本：
+
+| 模式 | ops/s | ns/op | bytes/op | 相对 disabled 额外 bytes/op |
+|---|---:|---:|---:|---:|
+| disabled | 351,852,503 | 2.84 | 0.00 | 0.00 |
+| sample-rate=0.01 | 32,356,805 | 30.91 | 5.54 | 5.54 |
+| sample-rate=1.0 | 2,390,325 | 418.35 | 536.00 | 536.00 |
+
+该次 1% 模式含预热共采样 10,890 次，100% 模式采样 1,100,000 次。单次纳秒级结果容易受 JIT、CPU 调度和 ThreadMXBean 分配统计影响，只能作为本次实现的回归基线，不是跨机器 SLA。
 
 ---
 

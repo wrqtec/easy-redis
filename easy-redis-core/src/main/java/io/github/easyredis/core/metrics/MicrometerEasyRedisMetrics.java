@@ -22,11 +22,13 @@ import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.config.MetricsSettings;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 
@@ -224,6 +226,35 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 		Gauge.builder(EasyRedisMeters.GENERATION_LEASES, activeLeases, LongSupplier::getAsLong)
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Currently held client generation leases")
+			.register(this.registry);
+	}
+
+	@Override
+	public void bindHotKeyGauges(String instanceName, HotKeyView hotKeys) {
+		if (!this.settings.isEnabled() || !hotKeys.isEnabled()) {
+			return;
+		}
+		functionCounter(EasyRedisMeters.HOTKEY_COMMANDS, hotKeys, HotKeyView::commandCount,
+				"Commands considered by hot-key sampling");
+		functionCounter(EasyRedisMeters.HOTKEY_SAMPLED, hotKeys, HotKeyView::sampledCount,
+				"Commands selected by hot-key sampling");
+		functionCounter(EasyRedisMeters.HOTKEY_DROPPED, hotKeys, HotKeyView::droppedCount,
+				"New sampled identities rejected by bounded bucket capacity");
+		Gauge.builder(EasyRedisMeters.HOTKEY_TRACKED, hotKeys, HotKeyView::trackedKeyCount)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Distinct HMAC identities in the active hot-key window")
+			.register(this.registry);
+		Gauge.builder(EasyRedisMeters.HOTKEY_TOPN, hotKeys, (view) -> view.snapshot().getTopKeys().size())
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Current hot-key Top-N result size")
+			.register(this.registry);
+	}
+
+	private void functionCounter(String name, HotKeyView hotKeys,
+			java.util.function.ToDoubleFunction<HotKeyView> function, String description) {
+		FunctionCounter.builder(name, hotKeys, function)
+			.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName)
+			.description(description)
 			.register(this.registry);
 	}
 

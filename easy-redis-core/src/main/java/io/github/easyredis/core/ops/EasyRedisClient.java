@@ -16,6 +16,7 @@
 package io.github.easyredis.core.ops;
 
 import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 
@@ -160,6 +161,15 @@ public interface EasyRedisClient extends AutoCloseable {
 	 * @return the instance name
 	 */
 	String getInstanceName();
+
+	/**
+	 * Bounded read-only hot-key governance view. Disabled clients return an empty view;
+	 * snapshots contain keyed HMAC identities and never raw keys.
+	 * @return the per-instance hot-key view
+	 */
+	default HotKeyView hotKeys() {
+		return HotKeyView.disabled();
+	}
 
 	/**
 	 * Metrics facade of this instance, used by optional components for bounded

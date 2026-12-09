@@ -28,6 +28,7 @@ import io.github.easyredis.core.config.CrossSlotPolicy;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.config.HealthCheckSettings;
+import io.github.easyredis.core.config.HotKeySettings;
 import io.github.easyredis.core.config.InstanceNames;
 import io.github.easyredis.core.config.MetricsSettings;
 import io.github.easyredis.core.config.PoolSettings;
@@ -186,6 +187,7 @@ public final class SpecConverter {
 		builder.scripting(toScripting(spec.getScripting()));
 		builder.metrics(toMetrics(spec.getMetrics()));
 		builder.slowLog(toSlowLog(name, spec.getSlowLog(), path + ".slow-log"));
+		builder.hotKey(toHotKey(name, spec.getHotKey(), path + ".hot-key"));
 		builder.healthCheck(toHealthCheck(spec.getHealthCheck()));
 		builder.shutdown(toShutdown(spec.getShutdown()));
 		if (spec.getCritical() != null) {
@@ -476,6 +478,41 @@ public final class SpecConverter {
 		catch (IllegalArgumentException ex) {
 			throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_INVALID_VALUE, name,
 					"invalid slow-log setting at " + property + ": " + ex.getMessage(), ex);
+		}
+	}
+
+	private static HotKeySettings toHotKey(String name, HotKeySpec hotKey, String property) {
+		if (hotKey == null) {
+			return HotKeySettings.defaults();
+		}
+		HotKeySettings.Builder builder = HotKeySettings.builder();
+		if (hotKey.getEnabled() != null) {
+			builder.enabled(hotKey.getEnabled());
+		}
+		if (hotKey.getSampleRate() != null) {
+			builder.sampleRate(hotKey.getSampleRate());
+		}
+		if (hotKey.getWindow() != null) {
+			builder.window(hotKey.getWindow());
+		}
+		if (hotKey.getMaxTrackedKeysPerBucket() != null) {
+			builder.maxTrackedKeysPerBucket(hotKey.getMaxTrackedKeysPerBucket());
+		}
+		if (hotKey.getTopN() != null) {
+			builder.topN(hotKey.getTopN());
+		}
+		if (hotKey.getMinSampleCount() != null) {
+			builder.minSampleCount(hotKey.getMinSampleCount());
+		}
+		if (hotKey.getHmacSecret() != null) {
+			builder.hmacSecret(hotKey.getHmacSecret().toCharArray());
+		}
+		try {
+			return builder.build();
+		}
+		catch (IllegalArgumentException ex) {
+			throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_INVALID_VALUE, name,
+					"invalid hot-key setting at " + property + ": " + ex.getMessage(), ex);
 		}
 	}
 

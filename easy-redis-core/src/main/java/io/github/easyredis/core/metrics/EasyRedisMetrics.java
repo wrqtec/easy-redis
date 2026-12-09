@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 
@@ -108,6 +109,10 @@ public interface EasyRedisMetrics {
 
 	/** Bind generation retirement and lease gauges. */
 	default void bindGenerationGauges(String instanceName, IntSupplier retiringGenerations, LongSupplier activeLeases) {
+	}
+
+	/** Bind instance-only hot-key counters and bounded Top-N gauges. */
+	default void bindHotKeyGauges(String instanceName, HotKeyView hotKeys) {
 	}
 
 	/**

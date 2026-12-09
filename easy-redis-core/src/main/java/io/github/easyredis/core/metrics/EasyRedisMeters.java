@@ -35,7 +35,7 @@ public final class EasyRedisMeters {
 	/**
 	 * Catalog version, bumped when meters are added or change semantics.
 	 */
-	public static final String CATALOG_VERSION = "4";
+	public static final String CATALOG_VERSION = "5";
 
 	/**
 	 * Tag key for the logical instance name.
@@ -123,6 +123,24 @@ public final class EasyRedisMeters {
 	 * interruption window; a failure does not mark the end of message loss.
 	 */
 	public static final String PUBSUB_RESUBSCRIBE_GAP = "easyredis.pubsub.resubscribe.gap";
+
+	/** Function counter: commands seen by hot-key sampling. Tags: instance. */
+	public static final String HOTKEY_COMMANDS = "easyredis.hotkey.commands";
+
+	/** Function counter: commands selected by hot-key sampling. Tags: instance. */
+	public static final String HOTKEY_SAMPLED = "easyredis.hotkey.sampled";
+
+	/**
+	 * Function counter: new sampled identities rejected by bucket capacity. Tags:
+	 * instance.
+	 */
+	public static final String HOTKEY_DROPPED = "easyredis.hotkey.dropped";
+
+	/** Gauge: distinct HMAC identities in the active sliding window. Tags: instance. */
+	public static final String HOTKEY_TRACKED = "easyredis.hotkey.tracked";
+
+	/** Gauge: current Top-N result size, never the key identity. Tags: instance. */
+	public static final String HOTKEY_TOPN = "easyredis.hotkey.topn";
 
 	/** Counter: definitive rate-limit rejections. Tags: instance. */
 	public static final String RATELIMIT_REJECTED = "easyredis.ratelimit.rejected";

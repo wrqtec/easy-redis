@@ -145,20 +145,36 @@
 | `slow-log.queue-capacity` | Integer | `1024` | 慢日志事件队列上限（有界）；必须为正。溢出丢弃最老事件并计数，不阻塞命令路径。 |
 | `slow-log.min-interval-per-command` | Duration | `10s` | 同一命令标签的最小记录间隔（防日志风暴）；必须为正。 |
 
-### 2.11 健康检查（`health-check.*`）
+### 2.11 热 key 采样（`hot-key.*`，M3）
+
+默认关闭。开启后，同步、异步与多 key 操作在 key 编码入口进行均匀采样；只有被选中的调用会额外解析带动态 namespace 的物理 key 并计算 HMAC-SHA-256。快照和指标只暴露 64 位十六进制字符表示的 HMAC，不保存或输出原始 key，也不把 HMAC 放进指标标签。
+
+| 属性 | 类型 | 默认值 | 取值 / 约束 |
+|---|---|---|---|
+| `hot-key.enabled` | Boolean | `false` | 是否启用有界热 key 采样。 |
+| `hot-key.sample-rate` | Double | `0.01` | 每个 key 编码事件的采样率，范围 `(0, 1]`。 |
+| `hot-key.window` | Duration | `10s` | 滑动窗口；内部固定为十个时间桶，至少 `10ms`。 |
+| `hot-key.max-tracked-keys-per-bucket` | Integer | `1024` | 每桶最多保留的不同 HMAC 数；满桶只丢弃新身份并增加 dropped，已跟踪 key 继续计数。 |
+| `hot-key.top-n` | Integer | `20` | 快照返回的最大条目数，范围 `1..100`。 |
+| `hot-key.min-sample-count` | Long | `5` | 进入 TopN 所需的最小窗口样本数。 |
+| `hot-key.hmac-secret` | String | 空 | 启用时必填，至少 16 个字符；通过环境变量或密钥管理服务注入，不得写入日志或提交到仓库。 |
+
+`client.hotKeys().snapshot()` 返回窗口 TopN、累计 commands/sampled/dropped、有效采样率与估算次数。估算是 `sampledCount / sampleRate`，不是精确 Redis QPS；采样或满桶丢弃意味着不能据此做计费或精确对账。应用可按 HMAC 建立受限映射，框架不保存反映射。
+
+### 2.12 健康检查（`health-check.*`）
 
 | 属性 | 类型 | 默认值 | 取值 / 约束 |
 |---|---|---|---|
 | `health-check.probe-timeout` | Duration | `500ms` | 单次探活超时；必须为正。 |
 | `health-check.cache-ttl` | Duration | `2s` | 探活结果缓存 TTL；必须为正。TTL 内复用结果，避免高频健康端点打爆 Redis。 |
 
-### 2.12 停机（`shutdown.*`）
+### 2.13 停机（`shutdown.*`）
 
 | 属性 | 类型 | 默认值 | 取值 / 约束 |
 |---|---|---|---|
 | `shutdown.drain-timeout` | Duration | `30s` | 优雅停机时等待已准入工作完成的最长时间；`0` 表示不等待，负值非法。超时未完成的工作被强制完成并释放资源。 |
 
-### 2.13 幂等注解（`easy.redis.idempotency.*`，M3）
+### 2.14 幂等注解（`easy.redis.idempotency.*`，M3）
 
 | 属性 | 类型 | 默认值 | 取值 / 约束 |
 |---|---|---|---|

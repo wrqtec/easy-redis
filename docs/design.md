@@ -697,6 +697,8 @@ public User getUser(Long id) { ... }
 ### 14.4 数据治理与进阶观测
 
 - **热 key 探测**：客户端有界采样 + TopN，输出 key 静态模式或带密钥 HMAC（普通哈希不是匿名化）及实例/namespace 聚合指标，key 不作为 metric tag；提供本地缓存/拆 key runbook（v0.3）；
+
+**ER-332 实现注记：** 默认关闭；开启后在同步、异步、多 key 的统一 key 编码入口按 key 访问尝试采样。只有被选中的调用额外解析带动态 namespace 的物理 key 并计算 HMAC-SHA-256，原始 key 仅存在于调用栈，检测器只保留 64 位十六进制 HMAC。固定十个时间桶构成滑动窗口，每桶独立限制不同 HMAC 数，满桶仅拒绝新身份并累计 dropped，快照聚合后取 TopN，不启动后台线程。`HotKeyView` 暴露窗口快照和累计计数，实例级指标见《指标目录》v5，HMAC/key 均不是 metric tag；估算次数是采样推断而非精确 QPS。关闭开关、吞吐与分配测量使用 `HotKeyDetectorBenchmark` 的显式 opt-in 入口，治理动作见观测 runbook；本地缓存会放宽一致性，拆 key 可能改变 Cluster slot、事务和 Lua 原子性，不能直接承诺无感切换。
 - **BigKey 治理**：写入侧大 value 警告（§10）+ 采样 `MEMORY USAGE` 报表指引；
 - **链路追踪**：Boot 3 基于 Micrometer Observation API 产出命令级 span（operation + db.system=redis，**key 不进 span attribute**，防高基数与敏感泄露；错误信号只导出异常类型名，原异常消息与原因链不进入 Observation/span tag，业务调用仍收到原始异常）；Boot 2 提供 Brave 兼容适配（v0.2）；
 - **告警对接**：文档附 Prometheus 告警规则样例——连接失败率、慢命令速率、池耗尽、重连次数突增。

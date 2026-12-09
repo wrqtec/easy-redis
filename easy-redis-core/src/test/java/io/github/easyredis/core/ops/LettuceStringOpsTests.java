@@ -27,8 +27,10 @@ import io.lettuce.core.KeyValue;
 import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.config.CrossSlotPolicy;
+import io.github.easyredis.core.config.HotKeySettings;
 import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.exception.CrossSlotException;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
 import io.github.easyredis.core.exception.TtlRequiredException;
 import io.github.easyredis.core.ops.OpsTestSupport.Harness;
 import io.github.easyredis.core.policy.ExistingTtlMode;
@@ -140,6 +142,36 @@ class LettuceStringOpsTests {
 		assertThat(batch).hasSize(1);
 		assertThat(batch.keySet().stream().map(OpsTestSupport::string)).containsExactly("app:k");
 		assertThat(batch.values().stream().map(OpsTestSupport::string)).containsExactly("S:second");
+	}
+
+	@Test
+	void syncAsyncAndMultiKeyPathsFeedTheSameBoundedDetector() {
+		HotKeySettings settings = HotKeySettings.builder()
+			.enabled(true)
+			.sampleRate(1)
+			.minSampleCount(1)
+			.hmacSecret("0123456789abcdef-test-secret".toCharArray())
+			.build();
+		try (HotKeyDetector hotKeys = new HotKeyDetector(settings)) {
+			Harness observed = new Harness((method, args) -> {
+				if (method.equals("get")) {
+					return bytes("S:world");
+				}
+				return Arrays.asList(KeyValue.just(bytes("k1"), bytes("S:one")),
+						KeyValue.just(bytes("k2"), bytes("S:two")));
+			}, hotKeys);
+			LettuceStringOps sync = observed.stringOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT,
+					TtlPolicy.defaults());
+			sync.get("hello", String.class);
+			sync.multiGet(Arrays.asList("hello", "other"), String.class);
+			observed.asyncStringOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT, TtlPolicy.defaults())
+				.get("hello", String.class)
+				.join();
+
+			assertThat(hotKeys.commandCount()).isEqualTo(4);
+			assertThat(hotKeys.sampledCount()).isEqualTo(4);
+			assertThat(hotKeys.snapshot().getTopKeys().get(0).getSampledCount()).isEqualTo(3);
+		}
 	}
 
 }

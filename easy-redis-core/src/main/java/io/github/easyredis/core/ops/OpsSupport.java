@@ -134,6 +134,7 @@ abstract class OpsSupport {
 	}
 
 	byte[] encodeKey(String logicalKey) {
+		this.executor.observeKey(this.keyCodec, logicalKey);
 		return this.keyCodec.encode(logicalKey);
 	}
 

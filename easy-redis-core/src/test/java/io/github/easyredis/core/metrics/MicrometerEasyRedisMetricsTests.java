@@ -23,7 +23,11 @@ import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.config.CapacitySettings;
+import io.github.easyredis.core.config.HotKeySettings;
 import io.github.easyredis.core.config.MetricsSettings;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
+import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.key.KeyPrefixStrategy;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -114,6 +118,7 @@ class MicrometerEasyRedisMetricsTests {
 		metrics.recordGenerationResourceExpired("scan");
 		metrics.recordPubSubResubscribe("failure", Duration.ofMillis(1));
 		metrics.bindGenerationGauges("orders", () -> 1, () -> 2L);
+		metrics.bindHotKeyGauges("orders", enabledHotKeys());
 		assertThat(this.registry.getMeters()).isEmpty();
 	}
 
@@ -223,9 +228,41 @@ class MicrometerEasyRedisMetricsTests {
 	}
 
 	@Test
+	void hotKeyMetersExposeOnlyInstanceTagsAndNoRawKeys() {
+		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
+				MetricsSettings.defaults());
+		try (HotKeyDetector hotKeys = enabledHotKeys()) {
+			KeyCodec codec = KeyCodec.of(KeyPrefixStrategy.fixed("private:"), "channels:");
+			hotKeys.record(codec, "customer-secret-name");
+			hotKeys.record(codec, "customer-secret-name");
+			metrics.bindHotKeyGauges("orders", hotKeys);
+
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_COMMANDS).functionCounter().count()).isEqualTo(2);
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_SAMPLED).functionCounter().count()).isEqualTo(2);
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_DROPPED).functionCounter().count()).isZero();
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_TRACKED).gauge().value()).isEqualTo(1);
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_TOPN).gauge().value()).isEqualTo(1);
+			assertThat(this.registry.getMeters()).allSatisfy(meter -> {
+				assertThat(meter.getId().getTags())
+					.containsExactly(io.micrometer.core.instrument.Tag.of(EasyRedisMeters.TAG_INSTANCE, "orders"));
+				assertThat(meter.getId().getTags().toString()).doesNotContain("customer-secret-name");
+			});
+		}
+	}
+
+	@Test
 	void constructorRejectsNullRegistry() {
 		org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
 			.isThrownBy(() -> new MicrometerEasyRedisMetrics(null, "orders", MetricsSettings.defaults()));
+	}
+
+	private static HotKeyDetector enabledHotKeys() {
+		return new HotKeyDetector(HotKeySettings.builder()
+			.enabled(true)
+			.sampleRate(1)
+			.minSampleCount(1)
+			.hmacSecret("0123456789abcdef-test-secret".toCharArray())
+			.build());
 	}
 
 }
