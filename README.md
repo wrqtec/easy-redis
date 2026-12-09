@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-当前处于 **M1 收尾 / v0.1 发布候选准备**（ER-152）。Core 已实现：四种部署模式（Standalone、Sentinel、Cluster、Master/Replica）的连接与配置模型、按数据结构分组的 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、容量背压、慢日志、Micrometer 指标目录 v2、健康检查与优雅停机；Boot 2.7 / 3.x 自动装配、readiness 与 `@RedisListener` 已落地；序列化提供 Jackson（默认）、fastjson2、Kryo 三种实现。锁/缓存/监控组件仍是空壳（M2+）。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
+当前处于 **M4 完成 / v0.4 验收阶段**（ER-405）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
 
 - 快速开始：[docs/quickstart.md](docs/quickstart.md)；配置全集：[docs/config.md](docs/config.md)；已知限制：[docs/limitations.md](docs/limitations.md)。
 - Core 与 Boot 2.7：Java 8 字节码基线。
@@ -29,7 +29,7 @@ Windows 使用 `mvnw.cmd`。首次构建需要访问 Maven Central。默认启�
 ./mvnw -Pdocker-verify verify
 ```
 
-详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。
+详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。只读监控的启用、安全边界、Grafana/告警及 opt-in 真实 Chrome 冒烟和采集微基准命令见 [配置与监控文档](docs/config.md#9-只读监控控制台) 与 [观测 runbook](docs/observability/runbook.md)。
 
 ## 许可
 

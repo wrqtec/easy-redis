@@ -198,3 +198,7 @@ ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/C
 2026-12-09 完成 ER-403 只读监控 API 与 SPA：Boot2/Boot3 使用各自 Spring Security API 配置高优先级专用安全链，HTTP Basic 用户必须具备显式角色，未认证401、角色不足403；只开放 GET API、静态页面和 self CSP，没有命令或写操作接口。SPA 不依赖构建链或 CDN，动态内容只通过 textContent 写入，并明确 PROCESS_INSTANCE、application、pod 和 scrapeTime。monitor 21 项、Boot2/Boot3 各 112 项单元测试通过，包含真实 MockMvc 鉴权、静态资源、CSP、未知实例和写方法拒绝测试；`./mvnw -Pquality -pl easy-redis-monitor,easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3 -am verify -DskipITs` 通过。
 
 2026-12-09 完成 ER-404 监控语义验收：Grafana 升级到 meter catalog v5，新增 generation/PubSub/hot-key 四组查询面板，现27 panels、26条PromQL；本地SPA与Grafana分别明确PROCESS_INSTANCE/delta/reset和Prometheus跨进程rate/histogram_quantile语义。`scripts/verify-dashboard.js` 支持FunctionCounter并校验28个目录指标、名称/标签、布局、runbook链接和真实告警锚点；11条部署告警全部链接到具体处置章节。完整Node校验、promtool 2.45.3规则和样本测试、`AlertRulesContractTests` 2项测试均通过。
+
+2026-12-09 完成 ER-405 v0.4 发布验收：使用Node.js 22驱动真实Chrome，在Boot3随机端口Tomcat、真实Spring Security、`DefaultClientMetricsMonitor` 和静态SPA上验证401/403、只读API、写方法拒绝、实例数据与趋势渲染，浏览器异常为0；截图保存在 `easy-redis-autoconfigure-boot3/target/monitor-browser-smoke.png`。常规构建中该测试默认跳过，显式开启后缺少Node/Chrome或页面异常会失败，不以MockMvc冒充浏览器验收。Boot2的112项MVC/装配回归与Boot3的113项测试（仅未开启的真实浏览器用例跳过1项）均通过，相关reactor quality通过。
+
+JDK17单线程微基准实测：INFO解析100,000次为233,941.879 ops/s、4,274.566 ns/op、8,167.245 B/op；从200个Micrometer meter读取本地快照10,000次为4,845.180 ops/s、206,390.660 ns/op、483,904.065 B/op。它们只描述本机解析/读取开销，不是Redis端到端SLA或生产容量承诺；默认禁用不会创建采集器或调度线程。复现命令见 `docs/config.md` 9.4节。

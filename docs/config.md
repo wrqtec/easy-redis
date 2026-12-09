@@ -398,3 +398,17 @@ easy:
 
 只读接口为 `GET /easy-redis/monitor/api/overview`、`servers/{instance}`、`servers/{instance}/nodes`、`servers/{instance}/cluster`、`servers/{instance}/sentinel`、`clients/{instance}` 和 `clients/{instance}/trends`。未知实例或没有对应采集数据返回404；没有 POST/PUT/DELETE 或任意命令执行接口。SPA 每5秒轮询，不加载 CDN 或第三方脚本，响应 CSP 为 `default-src 'self'`。所有动态内容只作为文本展示，页面明确标识 `PROCESS_INSTANCE`、application、pod 和 scrapeTime；它不是跨副本全局聚合。
 
+### 9.4 v0.4 验收与浏览器冒烟
+
+Boot 2/3 的 MVC、安全、静态资源和默认关闭回归通过 reactor quality 执行；真实浏览器使用实际随机端口 Tomcat、Spring Security、DefaultClientMetricsMonitor 和 SPA，不以 MockMvc 冒充浏览器：
+
+```bash
+./mvnw -Pquality -pl easy-redis-monitor,easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3 -am verify -DskipITs
+./mvnw -pl easy-redis-autoconfigure-boot3 -am -Dtest=EasyRedisMonitorBrowserSmokeTests -Dsurefire.failIfNoSpecifiedTests=false -Deasyredis.monitor.browser=true test
+./mvnw -pl easy-redis-monitor -Dtest=MonitorOverheadBenchmark -Deasyredis.monitor.benchmark=true test
+```
+
+浏览器命令要求 Node.js 22+ 和 Chrome/Chromium，可用 `CHROME_BIN` 指定浏览器；未设置 opt-in 属性时测试跳过，但发布验收设置后，Node/浏览器缺失或页面异常必须失败。截图写入 `easy-redis-autoconfigure-boot3/target/monitor-browser-smoke.png`。测试关闭业务 EasyRedis client，只验证监控页面的真实鉴权、API 和渲染；真实 Standalone/Cluster/Sentinel 采集由 ER-401 Docker IT 覆盖。
+
+采集基准只测单线程 INFO 解析和从200个Micrometer meter读取本地快照的CPU/分配，不是Redis端到端SLA；禁用监控不会创建采集器或定时任务，开销为零。实际数值和环境记录在 `docs/release.md`，不能以单次微基准推导生产容量。
+
