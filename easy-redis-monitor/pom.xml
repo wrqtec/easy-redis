@@ -38,6 +38,21 @@
     </properties>
     <dependencies>
         <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-core</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-test-support</artifactId>
+            <version>${revision}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-api</artifactId>
             <scope>test</scope>

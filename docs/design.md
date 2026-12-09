@@ -733,6 +733,10 @@ public User getUser(Long id) { ... }
 - **只读**：不提供任意命令执行/在线控制台/写操作，不展示密码、ACL、完整配置等敏感项；
 - 文档明示：仅内网/管理网络暴露，禁止直接暴露公网。
 
+已落地（ER-400）：两个 Starter 均不传递 `easy-redis-monitor`；默认关闭且监控模块缺席时退避。启用后缺少 Web/Security 必需类或未显式配置角色会启动失败。
+
+ER-401 采集模型：复用 core 的不可变连接配置类型，但要求调用方提供独立的带用户名 ACL 凭据，绝不回退业务账号。每个逻辑实例拥有独立 `ClientResources` / `RedisClient` / 连接；Standalone 使用 PING + INFO，Cluster 从普通数据节点直连读取 CLUSTER INFO/NODES，Sentinel 仅执行固定的 masters/master/replicas/sentinels 白名单。INFO、拓扑和 Sentinel 字段经过 typed allow-list，原始 INFO 和异常消息不进入快照。每个拓扑只有一个采集任务，全局 worker/信号量限制实际并发；排队等待也计入超时，超时只发布 stale 快照，许可在 worker 真正退出后才释放。`critical=false` 默认保留旧值并后台重试；`critical=true` 仅将首次采集失败转化为监控启动失败，不改变业务 client。关闭顺序为调度器、worker、连接、client、独立 resources，均有界。
+
 **优缺点：** 优点是零外部依赖、排障与演示体验好、对中小团队吸引力强；缺点是前端与安全维护成本长期存在、与 Grafana 能力部分重叠、本地趋势存储有限。因此**后置到 v0.4**，先用 Grafana 模板（v0.2，低成本）验证指标价值，再做控制台。
 
 ### 14.6 性能与容量

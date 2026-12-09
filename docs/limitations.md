@@ -90,7 +90,7 @@
 
 ## 组件与功能边界
 
-- `easy-redis-cache` 已提供 Caffeine + Redis 引擎、普通 afterCommit 失效和 reconciler；`easy-redis-monitor` 仍为模块骨架（package-info），审计告警等仍为后续交付。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。
+- `easy-redis-cache` 已提供 Caffeine + Redis 引擎、普通 afterCommit 失效和 reconciler；`easy-redis-monitor` 已提供默认关闭、显式角色及 Web/Security 强制装配，以及独立 ACL/连接的 Standalone、Cluster、Sentinel 白名单采集器；只读 API 和页面仍属于后续 M4 任务。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。
 - 管理面（`EasyRedisAdminClient`）默认关闭（未启用时抛 `AdminOperationDisabledException`）；危险操作有独立护栏（`DangerousOperationException`）。
 - 示例模块（`examples/boot2-smoke`、`boot3-smoke`）只是装配烟雾测试；含真实 Redis 的多实例/Cluster/PubSub/Pipeline/优雅停机示例是 ER-150 的交付物。
 - TLS 的 keystore/truststore 四个 `easy.redis.tls.*-path` 属性 v0.1 为保留位：core 只消费 `enabled`/`verify-peer`，信任材料经 customizer SPI 注入（`RedisTls` / `LettuceConnectionFactory`）。
@@ -103,6 +103,6 @@
 
 ## 指标与观测边界
 
-- 指标目录 v3 的标签白名单只有 `instance` / `command` / `outcome`（直方图再加 `le`），无 per-key、无 node 标签——cardinality 是有意的安全边界（[meter-catalog.md](meter-catalog.md)）。
+- 指标目录 v5 的标签白名单只有 `instance` / `command` / `outcome` / `resource`（直方图再加 `le`），无 per-key、无 node 标签——cardinality 是有意的安全边界（[meter-catalog.md](meter-catalog.md)）。
 - Observation/Brave span 只导出白名单低基数属性。错误 span 的 `error` 仅保留异常类型名；原异常消息、key/value/channel 和原因链不会进入 Observation 或 span tag，抛给业务调用的原始异常不受此脱敏影响。
 - `read-preference` 的 `replica` / `prefer-replica` 在 standalone 模式被拒绝（`RedisSpec` Javadoc）。

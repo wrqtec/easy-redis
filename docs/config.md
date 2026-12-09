@@ -332,3 +332,34 @@ long generation = client.publish(rebuilt); // 默认要求新 client healthCheck
 
 开启时必须显式设置 `easy.redis.monitor.required-role`（例如 `EASY_REDIS_MONITOR_READ`），并同时提供 Spring MVC 与 Spring Security。角色为空、缺少 MVC 或 Security 必需类时启动失败，不允许无鉴权降级。只读 API、静态页面和完整安全链分别在后续 ER-403/404 接入，ER-400 本身不暴露监控端点。
 
+### 9.1 服务端只读采集器（ER-401）
+
+`ServerMonitor` 使用独立的 Lettuce `ClientResources`、client 和连接，不复用业务连接池。每次轮询只执行 `PING`、`INFO` 及白名单内的 `CLUSTER INFO/NODES` 或 `SENTINEL MASTER(S)/REPLICAS/SENTINELS`；原始 INFO、连接 URI、凭据和 key 不进入 DTO。
+
+```java
+Credentials monitor = Credentials.of("easy-monitor",
+    System.getenv("EASY_REDIS_MONITOR_PASSWORD").toCharArray());
+MonitorCollectionSettings collection = MonitorCollectionSettings.builder()
+    .interval(Duration.ofSeconds(10)).timeout(Duration.ofSeconds(2))
+    .maxConcurrent(2).critical(false).build();
+
+// Standalone / master-replica / Cluster：仅列数据节点。
+EasyRedisInstanceConfig config = EasyRedisInstanceConfig
+    .builder("orders", RedisMode.STANDALONE)
+    .nodes(Collections.singletonList(RedisNodeAddress.of("redis.internal", 6379)))
+    .credentials(monitor).build();
+ServerMonitorGroup group = ServerMonitorGroup.create(collection);
+group.register("orders", config);
+group.start();
+
+// Sentinel：业务实例 data nodes 为空，Sentinel 凭据必须单独配置。
+EasyRedisInstanceConfig sentinelConfig = EasyRedisInstanceConfig
+    .builder("orders", RedisMode.SENTINEL).credentials(monitor)
+    .sentinel(SentinelSettings.of("mymaster",
+        Collections.singletonList(RedisNodeAddress.of("sentinel.internal", 26379)), monitor))
+    .build();
+ServerMonitor sentinel = ServerMonitor.create("orders", sentinelConfig, collection);
+```
+
+数据节点最小 ACL 为 `resetkeys resetchannels -@all +ping +info +cluster|info +cluster|nodes`；Sentinel 使用 `resetkeys resetchannels -@all +ping +info +sentinel|masters +sentinel|master +sentinel|replicas +sentinel|sentinels`，不要把 Sentinel 子命令授给不支持该命令类别的数据节点。`critical=true` 时首次采集失败会关闭资源并使监控启动失败；默认 `false` 时后台重试并保留 last-good/STALE。同一 `ServerMonitorGroup` 的实例独立调度但共享 `maxConcurrent` 全局预算；单实例 `ServerMonitor` 是独立预算的便捷入口。关闭 group 或单实例 monitor 后释放对应 worker、连接和 ClientResources。Web/API 装配由 ER-403 提供。
+

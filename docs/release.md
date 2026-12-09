@@ -190,3 +190,5 @@ ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/C
 ## 5. v0.4 M4 只读监控验收记录
 
 2026-12-09 完成 ER-400 独立监控装配：`easy-redis-monitor` 不再是 Boot Starter 的传递依赖，默认关闭；启用时必须显式配置 `easy.redis.monitor.required-role`，缺少 Web MVC 或 Spring Security 依赖时启动失败并给出 artifact 提示。Boot2/Boot3 各有 6 项装配条件测试，monitor 有 2 项角色校验测试，build contract 检查两个 Starter 均不暴露 monitor。`./mvnw -Pquality -pl easy-redis-monitor,easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3,easy-redis-build-tests -am verify -DskipITs` 的 19 个相关 reactor 模块全部通过。
+
+2026-12-09 完成 ER-401 服务端只读采集：每个实例使用显式 monitor-only ACL、独立 Lettuce 连接和 ClientResources，仅执行 PING/INFO 及白名单 CLUSTER/SENTINEL 子命令，不保留原始响应或敏感字段。`ServerMonitorGroup` 对实例独立调度并共享全局并发预算，覆盖单飞、超时、last-good/STALE、critical 启动失败与有界关闭。monitor 15 项单元测试通过；Standalone/Cluster/Sentinel 各 3 项真实 Redis IT 通过，共 9 项，验证最小 ACL、写命令/管理命令 NOPERM、失败隔离和线程退出。`./mvnw -Pquality,docker-verify -pl easy-redis-monitor verify` 通过。
