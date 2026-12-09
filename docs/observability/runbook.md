@@ -267,9 +267,32 @@ easy:
 
 ---
 
+## M4 本地看板与 Grafana 语义
+
+本地 `/easy-redis/monitor` SPA 与 Grafana 读取同一个 Micrometer registry 中的 `easyredis.*` 指标定义，但采集和聚合路径不同，不能把两个页面的曲线直接当作同一语义：
+
+- SPA 由 `ClientMetricsMonitor` 单进程采样，保留默认30分钟有界趋势；显示 `PROCESS_INSTANCE`、application、pod 和 scrapeTime。Counter/Timer 序列返回相邻样本 delta，并在 registry reset 时标记，Gauge 保留当前值。
+- SPA 的慢命令和热 key 来自本地 `SlowCommandLogger` 与 `HotKeyView`；热 key 只显示带密钥 HMAC，原始 key 不进入 REST、Prometheus 标签或日志。
+- Grafana 从 Prometheus 的较长留存和跨进程样本计算 rate、increase 和 `histogram_quantile`；它使用 `docs/meter-catalog.md` 中同一名称和标签白名单，不读取本地 SPA 趋势缓存。
+- 服务端 INFO/Cluster/Sentinel 快照由 `ServerMonitorGroup` 采集，是本地 REST DTO，不是另一套 Prometheus meter 定义；超时或字段缺失会显示 STALE/partial，不能当作零值。
+
+因此本地 SPA 适合进程内近期排障，Grafana 适合跨实例历史趋势。比较两者前先核对时间窗口、实例范围、scrapeTime 和聚合方式。
+
+## Generation 退役与 Pub/Sub 重建
+
+- `easyredis_generation_retiring` 非零或 `easyredis_generation_leases` 持续增长：检查未结束的 SCAN、Scope、Pub/Sub 订阅以及旧 client close 是否受调用超时影响。
+- `easyredis_generation_retirements_total{outcome="expired"}` 表示超过 maxRetention 的有界退出，不等于资源关闭失败；结合 activeReferences、线程基线和真实资源退出测试判断。
+- `easyredis_generation_resource_expired_total{resource="pubsub"}` 或 `easyredis_pubsub_resubscribe_total{outcome="failure"}` 增长：旧订阅已失效，失败时消息丢失窗口仍未结束，下一次 generation 发布会重试；调用方必须保留可重放的消息来源或补偿流程。
+- `easyredis_pubsub_resubscribe_gap_seconds` 只表示一次重建尝试耗时；success 近似已确认的中断窗口，failure 不能当成完整丢失窗口或丢消息条数。
+- `resource="scan"` 失效后必须用新游标重新扫描，旧游标跨代恢复会 fail-fast；`scope`/`other` 失效需要捕获新的 WorkToken。
+
+对应设计与真实故障验收见 `docs/design.md` 的 ER-331、ER-334 注记。
+
+---
+
 ## ER-224 Grafana 与 Prometheus 部署
 
-ER-224 提供独立的 meter-catalog v3 看板与组件告警，不改变本文件前面针对
+ER-224 提供独立的 meter-catalog v5 看板与组件告警，不改变本文件前面针对
 `docs/observability/prometheus-alerts.yml` 既有告警的处置说明：
 
 - Grafana 看板：`deploy/grafana/easy-redis-dashboard.json`。
@@ -281,7 +304,7 @@ ER-224 提供独立的 meter-catalog v3 看板与组件告警，不改变本文�
 
 1. 在 Grafana 选择 **Dashboards → New → Import**，导入 JSON，选择 Prometheus 数据源。看板的
    `DS_PROMETHEUS` 变量用于切换数据源，`instance` 变量支持单选、多选与 All；查询只按
-   `instance`、`command`、`outcome` 聚合，不提供 key 或通道筛选。
+   `instance`、`command`、`outcome`、`resource` 聚合，不提供 key 或通道筛选。
 2. 将 `easy-redis-alerts.yml` 复制到 Prometheus 规则目录，并加入主配置的 `rule_files`。例如
    `/etc/prometheus/rules/easy-redis-alerts.yml`。告警阈值是初始基线，应结合业务容量与 SLO 评审，
    不要把限流拒绝速率当作总请求拒绝百分比。
@@ -294,15 +317,29 @@ ER-224 提供独立的 meter-catalog v3 看板与组件告警，不改变本文�
 
 新增告警处置补充：
 
-- `EasyRedisPoolExhaustionRisk`：`active > 0` 且 `idle == 0` 持续 10 分钟，只是池耗尽风险代理，
-  不是配置最大连接数的精确利用率。先查等待者、延迟和连接泄漏，不要直接扩大连接池。
-- `EasyRedisRateLimitRejectionRateHigh`：按绝对拒绝 ops/s 告警，v3 没有总决策数分母；确认流量与限额是否符合预期。
-- `EasyRedisRateLimitFailureRateHigh` / `EasyRedisRateLimitFailOpen`：对照 Redis/脚本故障与命令失败率；
-  fail-open 一旦出现即为 critical，表示存在未限流窗口，恢复后检查该窗口内是否发生超限流量。
-- `EasyRedisRateLimitClockRollback`：检查 Redis 主机时钟同步与主从切换，不得通过静默放行来消除告警。
+## EasyRedisPoolExhaustionRisk
+
+`active > 0` 且 `idle == 0` 持续10分钟只是池耗尽风险代理，不是配置最大连接数的精确利用率。先检查等待者、命令延迟、连接持有时间和泄漏，再按容量证据调整池；不要仅凭 idle=0 直接扩大连接池。
+
+## EasyRedisRateLimitRejectionRateHigh
+
+按绝对拒绝 ops/s 告警，v5 没有总决策数分母，不能解释为总请求拒绝百分比。核对流量、限额和调用方重试；若拒绝符合保护目标，先限制异常调用方或调整经评审的配额。
+
+## EasyRedisRateLimitFailureRateHigh
+
+限流 Redis/脚本失败率升高时，对照 Redis 可用性、命令失败率、脚本加载和 ACL。确认当前 failure-policy，区分 fail-open 与 fail-closed；不要通过忽略失败指标掩盖限流窗口。
+
+## EasyRedisRateLimitFailOpen
+
+一旦出现即为 critical，表示存在未限流窗口。立即检查对应保护资源的流量和下游容量，必要时启用独立入口限流或降级；恢复后核查该窗口内是否发生超限流量。
+
+## EasyRedisRateLimitClockRollback
+
+检查 Redis 主机时钟同步、主从切换和时间来源，确认回拨范围与持续时间；不得通过静默放行或重置指标消除告警。恢复时钟后复核限流窗口是否需人工补偿。
+
 - `EasyRedisBackpressureSaturated`：按前文背压条目排查；新规则使用 `for: 5m`，其余证据链不变。
 
-**v3 覆盖边界**：当前目录没有连接专属失败/重连 Counter、锁获取/等待/丢失/超时指标，也没有背压拒绝或
+**v5 覆盖边界**：当前目录没有连接专属失败/重连 Counter、锁获取/等待/丢失/超时指标，也没有背压拒绝或
 准入超时 Counter。看板以命令失败率作为连接/命令路径代理，并对锁及背压拒绝/超时显示明确的缺口说明；
 不会把通用 `script:evalsha`、普通命令失败或水位 Gauge 冒充这些事件。对应专用 meter 进入目录和运行时后，
 才能增加真实 lock、连接与背压拒绝/超时查询及告警。

@@ -42,9 +42,9 @@ function read(file) {
 
 function loadCatalog() {
 	const catalog = read(catalogPath);
-	assert(catalog.includes('**目录版本：v3**'), 'meter catalog is not v3');
+	assert(catalog.includes('**目录版本：v5**'), 'meter catalog is not v5');
 	const metrics = new Map();
-	const rowPattern = /^\| `(easyredis(?:\.[a-z0-9]+)+)`(?:（v\d+ 新增）)? \| (Timer|Counter|Gauge) \| ([^|]+?)\s*\|/gm;
+	const rowPattern = /^\| `(easyredis(?:\.[a-z0-9]+)+)`(?:（v\d+ 新增）)? \| (Timer|Counter|FunctionCounter|Gauge) \| ([^|]+?)\s*\|/gm;
 	for (const match of catalog.matchAll(rowPattern)) {
 		const [, logicalName, type, labelCell] = match;
 		const labels = new Set([...labelCell.matchAll(/`([^`]+)`/g)].map((label) => label[1]));
@@ -54,7 +54,7 @@ function loadCatalog() {
 				exported.push(logicalName.replaceAll('.', '_') + suffix);
 			}
 		} else {
-			exported.push(logicalName.replaceAll('.', '_') + (type === 'Counter' ? '_total' : ''));
+			exported.push(logicalName.replaceAll('.', '_') + (type === 'Counter' || type === 'FunctionCounter' ? '_total' : ''));
 		}
 		for (const name of exported) {
 			const exportedLabels = new Set(labels);
@@ -64,7 +64,7 @@ function loadCatalog() {
 			metrics.set(name, { logicalName, type, labels: exportedLabels });
 		}
 	}
-	assert(metrics.size === 15, `expected 15 exported v3 metrics, found ${metrics.size}`);
+	assert(metrics.size === 28, `expected 28 exported v5 metrics, found ${metrics.size}`);
 	return metrics;
 }
 
@@ -135,14 +135,14 @@ function readAlertsWithoutDependency(text) {
 		}
 		const field = (name) => {
 			const match = block.join('\n').match(new RegExp(`^\\s+${name}:\\s*(.+?)\\s*$`, 'm'));
-			return match && match[1];
+			return match && match[1].replace(/^"(.*)"$/, '$1');
 		};
 		return {
 			alert: start.name,
 			expr,
 			for: field('for'),
 			labels: { severity: field('severity') },
-			annotations: { summary: field('summary'), description: field('description') }
+			annotations: { summary: field('summary'), description: field('description'), runbook_url: field('runbook_url') }
 		};
 	});
 	return rules;
@@ -160,7 +160,8 @@ function normalizeAlerts(rules) {
 		assert(['warning', 'critical'].includes(rule.labels && rule.labels.severity), `${rule.alert}: missing/invalid severity`);
 		assert(rule.annotations && rule.annotations.summary, `${rule.alert}: missing summary`);
 		assert(rule.annotations.description, `${rule.alert}: missing description`);
-		return { source: `alert ${rule.alert}`, expr: String(rule.expr) };
+		assert(rule.annotations.runbook_url, `${rule.alert}: missing runbook_url`);
+		return { source: `alert ${rule.alert}`, expr: String(rule.expr), runbookUrl: String(rule.annotations.runbook_url) };
 	});
 }
 
@@ -171,7 +172,7 @@ function validateExpression(entry, catalog) {
 	for (const match of matches) {
 		const name = match[0];
 		const meter = catalog.get(name);
-		assert(meter, `${entry.source}: ${name} is absent from meter-catalog.md v3`);
+		assert(meter, `${entry.source}: ${name} is absent from meter-catalog.md v5`);
 		const suffix = entry.expr.slice(match.index + name.length);
 		if (suffix.startsWith('{')) {
 			const close = suffix.indexOf('}');
@@ -184,10 +185,26 @@ function validateExpression(entry, catalog) {
 	}
 	for (const match of entry.expr.matchAll(/\b(?:by|without|on|group_left|group_right)\s*\(([^)]*)\)/g)) {
 		for (const label of match[1].split(',').map((item) => item.trim()).filter(Boolean)) {
-			assert(['instance', 'command', 'outcome', 'le'].includes(label), `${entry.source}: forbidden aggregation/vector-match label ${label}`);
+			assert(['instance', 'command', 'outcome', 'resource', 'le'].includes(label), `${entry.source}: forbidden aggregation/vector-match label ${label}`);
 		}
 	}
 	return matches.map((match) => match[0]);
+}
+
+function validateRunbookLinks(alertRules, dashboard) {
+	const runbook = read(path.join(root, 'docs', 'observability', 'runbook.md'));
+	const anchors = new Set([...runbook.matchAll(/^#{2,6}\s+(.+?)\s*$/gm)].map((match) => match[1]
+		.toLowerCase().replace(/[`*_~]/g, '').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s/g, '-')));
+	for (const rule of alertRules) {
+		const match = rule.runbookUrl.match(/^docs\/observability\/runbook\.md#(.+)$/);
+		assert(match && anchors.has(match[1]), `${rule.source}: runbook_url must target an existing alert section`);
+	}
+	for (const panel of dashboard.panels || []) {
+		if ((panel.targets || []).some((target) => target.expr)) {
+			assert(/docs\/observability\/runbook\.md#[\p{L}\p{N}_-]+/u.test(panel.description || ''),
+				`panel ${panel.id}: missing runbook link`);
+		}
+	}
 }
 
 function validateDashboard(dashboard, catalog) {
@@ -273,6 +290,7 @@ function main() {
 		alertRules = readAlertsWithoutDependency(alertText);
 	}
 	const alertExpressions = normalizeAlerts(alertRules);
+	validateRunbookLinks(alertExpressions, dashboard);
 	const sampleExpressionCount = validateAlertTests(alertExpressions, catalog);
 	const referenced = new Set();
 	for (const expression of [...dashboardExpressions, ...alertExpressions]) {
@@ -292,7 +310,7 @@ function main() {
 		try {
 			const queryRules = {
 				groups: [{
-					name: 'easy-redis-dashboard-query-syntax-v3',
+					name: 'easy-redis-dashboard-query-syntax-v5',
 					rules: dashboardExpressions.map((entry, index) => ({
 						record: `easyredis_dashboard_query_syntax_${String(index).padStart(2, '0')}`,
 						expr: entry.expr.replaceAll('$instance', '.*')
@@ -317,7 +335,7 @@ function main() {
 	console.log(`Dashboard JSON: OK (${dashboard.panels.length} panels, ${queryPanels.length} query panels, ${dashboardExpressions.length} PromQL expressions)`);
 	console.log(`Alert structure: OK (${alertExpressions.length} rules; ${yamlParser})`);
 	console.log(`Sample definitions: OK (${sampleExpressionCount} expression evaluations, firing and non-firing for every alert)`);
-	console.log(`Meter catalog v3 consistency: OK (${referenced.size} referenced exported names; every name and matcher label is published)`);
+	console.log(`Meter catalog v5 consistency: OK (${referenced.size} referenced exported names; every name and matcher label is published)`);
 	console.log(`Referenced metrics: ${[...referenced].sort().join(', ')}`);
 	console.log(`promtool: ${promtoolChecks}`);
 }

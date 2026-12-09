@@ -16,7 +16,7 @@
 # under the License.
 
 groups:
-  - name: easy-redis.command-v3
+  - name: easy-redis.command-v5
     rules:
       - alert: EasyRedisCommandFailureRateHigh
         expr: |-
@@ -29,8 +29,8 @@ groups:
           component: connection-command
         annotations:
           summary: "easy-redis {{ $labels.instance }}/{{ $labels.command }} command failure ratio exceeds 5%"
-          description: "Command-path failures have exceeded 5% for 10 minutes. Catalog v3 has no connection-only counter, so this is a proxy that can also include timeouts, ACL errors and command failures. Check Redis connectivity, proxy faults and timeout settings."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          description: "Command-path failures have exceeded 5% for 10 minutes. Catalog v5 has no connection-only counter, so this is a proxy that can also include timeouts, ACL errors and command failures. Check Redis connectivity, proxy faults and timeout settings."
+          runbook_url: "docs/observability/runbook.md#easyrediscommandfailureratehigh"
 
       - alert: EasyRedisCommandFailureRateCritical
         expr: |-
@@ -43,8 +43,8 @@ groups:
           component: connection-command
         annotations:
           summary: "easy-redis {{ $labels.instance }}/{{ $labels.command }} command failure ratio exceeds 20%"
-          description: "Command-path failures have exceeded 20% for 10 minutes. This is the v3 connection/command-path failure proxy, not a connection-only measurement. Fail over or restore Redis connectivity according to the owning service's procedure."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          description: "Command-path failures have exceeded 20% for 10 minutes. This is the v5 connection/command-path failure proxy, not a connection-only measurement. Fail over or restore Redis connectivity according to the owning service's procedure."
+          runbook_url: "docs/observability/runbook.md#easyrediscommandfailureratecritical"
 
       - alert: EasyRedisCommandResultUnknown
         expr: sum by (instance, command) (increase(easyredis_command_result_unknown_total[10m])) > 0
@@ -55,7 +55,7 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }}/{{ $labels.command }} observed an unknown command result"
           description: "A timeout or connection failure left a command outcome unknown. Do not treat it as a definitive failure or retry blindly; audit the affected business operation for possible duplicate application."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyrediscommandresultunknown"
 
       - alert: EasyRedisCommandLatencyP99High
         expr: histogram_quantile(0.99, sum by (instance, command, le) (rate(easyredis_command_duration_seconds_bucket[5m]))) > 0.5
@@ -66,7 +66,7 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }}/{{ $labels.command }} p99 latency exceeds 500ms"
           description: "Client-observed p99 command latency has exceeded 500ms for 10 minutes. Compare with the slow-command rate, pool usage and backpressure panels; inspect Redis latency and network health."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyrediscommandlatencyp99high"
 
       - alert: EasyRedisSlowCommandRateHigh
         expr: sum by (instance, command) (rate(easyredis_command_slow_total[5m])) > 0.1
@@ -77,9 +77,9 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }}/{{ $labels.command }} exceeds 0.1 slow commands/s"
           description: "The configured slow-command threshold is being crossed at more than 0.1 operations/s for 10 minutes. Inspect latency and pool saturation before increasing the threshold."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyredisslowcommandratehigh"
 
-  - name: easy-redis.pool-v3
+  - name: easy-redis.pool-v5
     rules:
       - alert: EasyRedisPoolExhaustionRisk
         expr: (easyredis_pool_idle == 0) and on (instance) (easyredis_pool_active > 0)
@@ -90,9 +90,9 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }} has active connections but no idle connections"
           description: "The pool has had at least one borrowed connection and zero idle connections for 10 minutes. This is an exhaustion-risk proxy, not proof that the configured maximum is exhausted. Check waiting callers, latency and connection leaks; do not simply raise the maximum."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyredispoolexhaustionrisk"
 
-  - name: easy-redis.ratelimit-v3
+  - name: easy-redis.ratelimit-v5
     rules:
       - alert: EasyRedisRateLimitRejectionRateHigh
         expr: sum by (instance) (rate(easyredis_ratelimit_rejected_total[5m])) > 1
@@ -103,7 +103,7 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }} exceeds 1 definitive rate-limit rejection/s"
           description: "Definitive rate-limit rejections have exceeded 1 operation/s for 5 minutes. This is an absolute rejection rate because v3 has no total-decision denominator. Confirm whether the limit and traffic pattern are intended."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyredisratelimitrejectionratehigh"
 
       - alert: EasyRedisRateLimitFailureRateHigh
         expr: sum by (instance) (rate(easyredis_ratelimit_failures_total[5m])) > 0.1
@@ -114,7 +114,7 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }} rate-limit Redis/script failures exceed 0.1/s"
           description: "Rate-limit Redis or script failures have exceeded 0.1 operation/s for 5 minutes. Inspect Redis/script health and correlate with command failures and fail-open events."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyredisratelimitfailureratehigh"
 
       - alert: EasyRedisRateLimitFailOpen
         expr: sum by (instance) (increase(easyredis_ratelimit_failopen_total[5m])) > 0
@@ -125,7 +125,7 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }} rate limiting entered fail-open"
           description: "At least one fail-open decision was observed. Fail-open is an uncontrolled availability window: restore Redis/script health, inspect traffic for bypassed limits and confirm the configured failure policy."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyredisratelimitfailopen"
 
       - alert: EasyRedisRateLimitClockRollback
         expr: sum by (instance) (increase(easyredis_ratelimit_clock_rollback_total[10m])) > 0
@@ -136,9 +136,9 @@ groups:
         annotations:
           summary: "easy-redis {{ $labels.instance }} detected Redis clock rollback"
           description: "Redis TIME moved backwards beyond the tolerated threshold. Check Redis host clock synchronization and failover. Clock rollback detection must not be handled by silently allowing requests."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          runbook_url: "docs/observability/runbook.md#easyredisratelimitclockrollback"
 
-  - name: easy-redis.backpressure-v3
+  - name: easy-redis.backpressure-v5
     rules:
       - alert: EasyRedisBackpressureSaturated
         expr: max_over_time(easyredis_backpressure_waiting[5m]) > 0
@@ -148,5 +148,5 @@ groups:
           component: backpressure
         annotations:
           summary: "easy-redis {{ $labels.instance }} has sustained backpressure waiters"
-          description: "At least one caller repeatedly waited for admission during the observation window. Inspect in-flight commands, reserved bytes, latency and pool usage. Catalog v3 has no separate rejection or acquisition-timeout counter, so this alert covers saturation only."
-          runbook_url: "docs/observability/runbook.md#er-224-grafana-与-prometheus-部署"
+          description: "At least one caller repeatedly waited for admission during the observation window. Inspect in-flight commands, reserved bytes, latency and pool usage. Catalog v5 has no separate rejection or acquisition-timeout counter, so this alert covers saturation only."
+          runbook_url: "docs/observability/runbook.md#easyredisbackpressuresaturated"

@@ -741,6 +741,8 @@ ER-402 客户端趋势：Boot 适配层把逻辑实例的 Micrometer `MeterRegis
 
 ER-403 只读控制台：Boot 2/3 仅在显式开启且 MVC、Security、`HttpSecurity` 实际存在时创建专用高优先级过滤器链；API、HTML 和静态资源统一要求 `required-role`，使用 HTTP Basic、无会话和 `default-src 'self'` CSP。REST 只暴露 sanitized 总览、节点、Cluster/Sentinel、客户端和本地趋势，不提供任意命令或写入口；未知实例和无当前采集数据返回404。SPA 是 monitor 模块内的自包含 HTML/JS/CSS，无 CDN 或构建链，动态文本只以 `textContent` 写入，明确标识 `PROCESS_INSTANCE` 与采集时间；热 key HMAC 可以展示，但不用于时间序列标签。
 
+ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指标/标签来源，但 SPA 展示单进程有界样本和 delta/reset，Grafana 使用 Prometheus rate、increase 与 histogram_quantile，不能把两条曲线当成同一聚合。服务端 INFO/Cluster/Sentinel DTO 不伪装成另一套 Prometheus meter。`scripts/verify-dashboard.js` 同时校验 v5 Timer/Counter/FunctionCounter/Gauge 导出、28个目录指标、面板与告警引用的名称/标签、PromQL样本、查询面板 runbook 链接以及每条告警的真实 runbook 锚点；热 key HMAC 仍只通过本地 API 输出。
+
 **优缺点：** 优点是零外部依赖、排障与演示体验好、对中小团队吸引力强；缺点是前端与安全维护成本长期存在、与 Grafana 能力部分重叠、本地趋势存储有限。因此**后置到 v0.4**，先用 Grafana 模板（v0.2，低成本）验证指标价值，再做控制台。
 
 ### 14.6 性能与容量

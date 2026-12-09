@@ -2,34 +2,63 @@
   "annotations": {
     "list": []
   },
-  "description": "easy-redis meter catalog v3. Command, latency, slow-command, pool, rate-limit, backpressure and Pub/Sub observability. Panels never use key or channel labels.",
+  "description": "easy-redis meter catalog v5. Command, latency, slow-command, pool, rate-limit, backpressure and Pub/Sub observability. Panels never use key or channel labels. Generation retirement, Pub/Sub resubscription, and bounded hot-key sampling use catalog v5 meters; key HMACs remain API-only, never Prometheus labels.",
   "editable": true,
   "graphTooltip": 1,
   "id": null,
   "links": [],
   "panels": [
     {
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
       "id": 1,
       "title": "Connections and commands",
       "type": "row"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Command throughput is the available connection-path activity signal. Catalog v3 has no dedicated connection or reconnect counter.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Command throughput is the available connection-path activity signal. Catalog v5 has no dedicated connection or reconnect counter.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "reqps", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "reqps",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 1 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
       "id": 2,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance, outcome) (rate(easyredis_command_duration_seconds_count{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / {{outcome}}",
@@ -41,21 +70,46 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Failure share of all observed commands. This is a connection/command-path proxy, not a connection-only failure rate.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Failure share of all observed commands. This is a connection/command-path proxy, not a connection-only failure rate.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "percentunit", "min": 0, "max": 1 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 1 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
       "id": 3,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance) (rate(easyredis_command_duration_seconds_count{instance=~\"$instance\",outcome=\"failure\"}[5m])) / sum by (instance) (rate(easyredis_command_duration_seconds_count{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}}",
@@ -67,21 +121,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Commands whose result is unknown after a timeout or connection failure; never treat these as definitive failures.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Commands whose result is unknown after a timeout or connection failure; never treat these as definitive failures.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "ops", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "ops",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
       "id": 4,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance, command) (rate(easyredis_command_result_unknown_total{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / {{command}}",
@@ -93,21 +171,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Active logical Pub/Sub subscriptions, deliberately not a physical-connection gauge and never labelled by channel.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Active logical Pub/Sub subscriptions, deliberately not a physical-connection gauge and never labelled by channel.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "short", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
       "id": 5,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "easyredis_pubsub_subscriptions{instance=~\"$instance\"}",
           "legendFormat": "{{instance}}",
@@ -119,27 +221,56 @@
       "type": "timeseries"
     },
     {
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 17 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
       "id": 6,
       "title": "Latency and slow commands",
       "type": "row"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Client-observed command latency quantiles from the v3 histogram. All series use seconds on one axis.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Client-observed command latency quantiles from the v5 histogram. All series use seconds on one axis.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "s", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 18 },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
       "id": 7,
       "options": {
-        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "histogram_quantile(0.50, sum by (instance, command, le) (rate(easyredis_command_duration_seconds_bucket{instance=~\"$instance\"}[5m])))",
           "legendFormat": "{{instance}} / {{command}} / p50",
@@ -147,7 +278,10 @@
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "histogram_quantile(0.95, sum by (instance, command, le) (rate(easyredis_command_duration_seconds_bucket{instance=~\"$instance\"}[5m])))",
           "legendFormat": "{{instance}} / {{command}} / p95",
@@ -155,7 +289,10 @@
           "refId": "B"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "histogram_quantile(0.99, sum by (instance, command, le) (rate(easyredis_command_duration_seconds_bucket{instance=~\"$instance\"}[5m])))",
           "legendFormat": "{{instance}} / {{command}} / p99",
@@ -167,21 +304,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Commands exceeding the configured slow threshold. Compare this rate with the latency quantiles, not with a key label.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Commands exceeding the configured slow threshold. Compare this rate with the latency quantiles, not with a key label.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "ops", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "ops",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 27
+      },
       "id": 8,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance, command) (rate(easyredis_command_slow_total{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / {{command}}",
@@ -193,21 +354,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Mean client-observed latency derived from the same timer as the quantile panel.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Mean client-observed latency derived from the same timer as the quantile panel.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "s", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "s",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 27
+      },
       "id": 9,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance, command) (rate(easyredis_command_duration_seconds_sum{instance=~\"$instance\"}[5m])) / sum by (instance, command) (rate(easyredis_command_duration_seconds_count{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / {{command}}",
@@ -219,27 +404,56 @@
       "type": "timeseries"
     },
     {
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 35 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 35
+      },
       "id": 10,
       "title": "Blocking connection pool",
       "type": "row"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Active means borrowed and idle means currently available. Both series use connection count on one axis.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Active means borrowed and idle means currently available. Both series use connection count on one axis.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "short", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 36
+      },
       "id": 11,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "easyredis_pool_active{instance=~\"$instance\"}",
           "legendFormat": "{{instance}} / active",
@@ -247,7 +461,10 @@
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "easyredis_pool_idle{instance=~\"$instance\"}",
           "legendFormat": "{{instance}} / idle",
@@ -259,21 +476,46 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "active / (active + idle) is an observed-usage ratio, not a configured-max saturation percentage.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "active / (active + idle) is an observed-usage ratio, not a configured-max saturation percentage.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "percentunit", "min": 0, "max": 1 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 36
+      },
       "id": 12,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance) (easyredis_pool_active{instance=~\"$instance\"}) / (sum by (instance) (easyredis_pool_active{instance=~\"$instance\"}) + sum by (instance) (easyredis_pool_idle{instance=~\"$instance\"}))",
           "legendFormat": "{{instance}}",
@@ -285,44 +527,83 @@
       "type": "timeseries"
     },
     {
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 44 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 44
+      },
       "id": 13,
       "title": "Locks",
       "type": "row"
     },
     {
-      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 45 },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 45
+      },
       "id": 14,
       "options": {
         "mode": "markdown",
-        "content": "### Lock telemetry is not published in meter catalog v3\n\nLock **acquisition / wait / loss / timeout** panels require dedicated lock meters. Catalog v3 exposes none. Generic `script:evalsha` or `script:eval` commands also serve non-lock scripts, so they must not be presented as lock health. No lock PromQL is emitted here and no lock alert is fabricated. Add the meters to the catalog and runtime before enabling lock panels or alerts."
+        "content": "### Lock telemetry is not published in meter catalog v5\n\nLock **acquisition / wait / loss / timeout** panels require dedicated lock meters. Catalog v5 exposes none. Generic `script:evalsha` or `script:eval` commands also serve non-lock scripts, so they must not be presented as lock health. No lock PromQL is emitted here and no lock alert is fabricated. Add the meters to the catalog and runtime before enabling lock panels or alerts."
       },
-      "title": "Lock acquisition / wait / loss / timeout — unavailable in v3",
+      "title": "Lock acquisition / wait / loss / timeout — unavailable in v5",
       "transparent": true,
       "type": "text"
     },
     {
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 49 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 49
+      },
       "id": 15,
       "title": "Rate limiting",
       "type": "row"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Definitive rejections, Redis/script failures and fail-open decisions. Rejections are shown as operations per second, not a percentage of commands.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Definitive rejections, Redis/script failures and fail-open decisions. Rejections are shown as operations per second, not a percentage of commands.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "ops", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "ops",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 50 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 50
+      },
       "id": 16,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance) (rate(easyredis_ratelimit_rejected_total{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / rejected",
@@ -330,7 +611,10 @@
           "refId": "A"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance) (rate(easyredis_ratelimit_failures_total{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / failures",
@@ -338,7 +622,10 @@
           "refId": "B"
         },
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance) (rate(easyredis_ratelimit_failopen_total{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}} / fail-open",
@@ -350,21 +637,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Redis TIME moved backwards beyond tolerance. Keep this separate from fail-open: rollback detection must never silently bypass limiting.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Redis TIME moved backwards beyond tolerance. Keep this separate from fail-open: rollback detection must never silently bypass limiting.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "ops", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "ops",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 50 },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 50
+      },
       "id": 17,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "sum by (instance) (rate(easyredis_ratelimit_clock_rollback_total{instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}}",
@@ -376,27 +687,56 @@
       "type": "timeseries"
     },
     {
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 58 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 58
+      },
       "id": 18,
       "title": "Backpressure",
       "type": "row"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Admitted commands currently holding a permit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Admitted commands currently holding a permit.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "short", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 59 },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 59
+      },
       "id": 19,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "easyredis_backpressure_inflight{instance=~\"$instance\"}",
           "legendFormat": "{{instance}}",
@@ -408,21 +748,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Callers waiting for admission. Sustained non-zero waiting drives the backpressure saturation alert.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Callers waiting for admission. Sustained non-zero waiting drives the backpressure saturation alert.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "short", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 59 },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 59
+      },
       "id": 20,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "easyredis_backpressure_waiting{instance=~\"$instance\"}",
           "legendFormat": "{{instance}}",
@@ -434,21 +798,45 @@
       "type": "timeseries"
     },
     {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Estimated bytes reserved by admitted work. This is a water-level gauge, not a rejection or timeout counter.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Estimated bytes reserved by admitted work. This is a water-level gauge, not a rejection or timeout counter.\n\nRunbook: docs/observability/runbook.md#er-224-grafana-与-prometheus-部署",
       "fieldConfig": {
-        "defaults": { "color": { "mode": "palette-classic" }, "unit": "bytes", "min": 0 },
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "bytes",
+          "min": 0
+        },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 59 },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 59
+      },
       "id": 21,
       "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "editorMode": "code",
           "expr": "easyredis_backpressure_queued_bytes{instance=~\"$instance\"}",
           "legendFormat": "{{instance}}",
@@ -460,20 +848,273 @@
       "type": "timeseries"
     },
     {
-      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 67 },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 67
+      },
       "id": 22,
       "options": {
         "mode": "markdown",
-        "content": "### Backpressure rejection / timeout counters are not published in v3\n\nThe three panels above show saturation and reserved capacity only. Catalog v3 has no meter that can count or rate **admission rejections** or **acquisition timeouts** separately. Generic command failures include other causes and are therefore not relabelled as backpressure events. Add dedicated counters to the catalog and runtime before adding those panels or alerts."
+        "content": "### Backpressure rejection / timeout counters are not published in v5\n\nThe three panels above show saturation and reserved capacity only. Catalog v5 has no meter that can count or rate **admission rejections** or **acquisition timeouts** separately. Generic command failures include other causes and are therefore not relabelled as backpressure events. Add dedicated counters to the catalog and runtime before adding those panels or alerts."
       },
       "title": "Backpressure rejection / timeout telemetry boundary",
       "transparent": true,
       "type": "text"
+    },
+    {
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 71
+      },
+      "id": 23,
+      "title": "Generation and hot keys",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Same Micrometer gauges as the local client view. Runbook: docs/observability/runbook.md#generation-退役与-pubsub-重建",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 72
+      },
+      "id": 24,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "easyredis_generation_retiring{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} / retiring",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "easyredis_generation_leases{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} / leases",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "Generation retirement and leases",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Attempt outcomes, not a message-loss count. Runbook: docs/observability/runbook.md#generation-退役与-pubsub-重建",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      },
+      "id": 25,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (instance, outcome) (rate(easyredis_pubsub_resubscribe_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{instance}} / {{outcome}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Pub/Sub resubscribe attempts",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Sampling counters only; HMAC values never become labels. Runbook: docs/observability/runbook.md#er-332-热-key-采样与治理",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      },
+      "id": 26,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (instance) (rate(easyredis_hotkey_sampled_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{instance}} / sampled",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (instance) (rate(easyredis_hotkey_dropped_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{instance}} / dropped",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "Hot-key sampled and dropped samples",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "Bounded local sampling watermarks, not exact key cardinality. Runbook: docs/observability/runbook.md#er-332-热-key-采样与治理",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      },
+      "id": 27,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "easyredis_hotkey_tracked{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} / tracked",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "easyredis_hotkey_topn{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} / TopN",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "Hot-key tracked keys and TopN size",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
   "schemaVersion": 39,
-  "tags": ["easy-redis", "redis", "meter-catalog-v3"],
+  "tags": [
+    "easy-redis",
+    "redis",
+    "meter-catalog-v5"
+  ],
   "templating": {
     "list": [
       {
@@ -490,8 +1131,19 @@
       },
       {
         "allValue": ".*",
-        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
-        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
         "definition": "label_values(easyredis_command_duration_seconds_count, instance)",
         "hide": 0,
         "includeAll": true,
@@ -510,11 +1162,14 @@
       }
     ]
   },
-  "time": { "from": "now-6h", "to": "now" },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
   "timepicker": {},
   "timezone": "browser",
-  "title": "easy-redis / component overview (meter catalog v3)",
+  "title": "easy-redis / component overview (meter catalog v5)",
   "uid": "easy-redis-overview-v3",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }
