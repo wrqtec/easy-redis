@@ -16,6 +16,7 @@
 package io.github.easyredis.monitor;
 
 import java.util.Objects;
+import java.util.Set;
 
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 
@@ -56,6 +57,11 @@ final class DefaultServerMonitorGroup implements ServerMonitorGroup {
 	@Override
 	public void start() {
 		this.coordinator.start();
+	}
+
+	@Override
+	public Set<String> instanceNames() {
+		return this.coordinator.instanceNames();
 	}
 
 	@Override

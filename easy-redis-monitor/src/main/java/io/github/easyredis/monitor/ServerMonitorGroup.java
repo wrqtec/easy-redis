@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.monitor;
 
+import java.util.Set;
+
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 
 /**
@@ -51,6 +53,12 @@ public interface ServerMonitorGroup extends AutoCloseable {
 	 * Start all registered probes. Critical mode waits for each first collection.
 	 */
 	void start();
+
+	/**
+	 * Return registered logical instance names.
+	 * @return immutable instance names
+	 */
+	Set<String> instanceNames();
 
 	/**
 	 * Return the latest immutable snapshot, or {@code null} for an unknown instance.

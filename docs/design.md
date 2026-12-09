@@ -739,6 +739,8 @@ ER-401 采集模型：复用 core 的不可变连接配置类型，但要求调�
 
 ER-402 客户端趋势：Boot 适配层把逻辑实例的 Micrometer `MeterRegistry` 和 `HotKeyView` 显式交给 monitor，不扫描全局 Bean 或新建业务指标。只读取 `easyredis.*` 且 instance 匹配的 Counter/FunctionCounter/Gauge/Timer，标签只保留 instance/command/outcome/resource 白名单；慢命令使用既有 `easyredis.command.slow` 和 command duration，热 key TopN 只保留带密钥 HMAC，不转成时间序列标签。当前 BigKey 只有策略告警/拒绝和一般命令结果指标，没有独立 BigKey Counter，控制台不得伪造专属计数；如需新增须先扩展指标目录。趋势是单进程、单实例的有界环形缓冲，默认保留最近30分钟，series 和总点数都有硬上限；Counter/Timer 使用相邻样本 delta，重启或重置显式标记 reset，不跨进程平均分位数。
 
+ER-403 只读控制台：Boot 2/3 仅在显式开启且 MVC、Security、`HttpSecurity` 实际存在时创建专用高优先级过滤器链；API、HTML 和静态资源统一要求 `required-role`，使用 HTTP Basic、无会话和 `default-src 'self'` CSP。REST 只暴露 sanitized 总览、节点、Cluster/Sentinel、客户端和本地趋势，不提供任意命令或写入口；未知实例和无当前采集数据返回404。SPA 是 monitor 模块内的自包含 HTML/JS/CSS，无 CDN 或构建链，动态文本只以 `textContent` 写入，明确标识 `PROCESS_INSTANCE` 与采集时间；热 key HMAC 可以展示，但不用于时间序列标签。
+
 **优缺点：** 优点是零外部依赖、排障与演示体验好、对中小团队吸引力强；缺点是前端与安全维护成本长期存在、与 Grafana 能力部分重叠、本地趋势存储有限。因此**后置到 v0.4**，先用 Grafana 模板（v0.2，低成本）验证指标价值，再做控制台。
 
 ### 14.6 性能与容量

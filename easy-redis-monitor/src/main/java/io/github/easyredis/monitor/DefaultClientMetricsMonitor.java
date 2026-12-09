@@ -16,6 +16,7 @@
 package io.github.easyredis.monitor;
 
 import java.util.Objects;
+import java.util.Set;
 
 final class DefaultClientMetricsMonitor implements ClientMetricsMonitor {
 
@@ -46,6 +47,11 @@ final class DefaultClientMetricsMonitor implements ClientMetricsMonitor {
 	@Override
 	public void start() {
 		this.coordinator.start();
+	}
+
+	@Override
+	public Set<String> instanceNames() {
+		return this.coordinator.instanceNames();
 	}
 
 	@Override

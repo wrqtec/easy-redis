@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.monitor;
 
+import java.util.Set;
+
 /** Bounded process-local metrics and 30-minute trends for multiple logical instances. */
 public interface ClientMetricsMonitor extends AutoCloseable {
 
@@ -27,6 +29,9 @@ public interface ClientMetricsMonitor extends AutoCloseable {
 
 	/** Start local collection for all registered sources. */
 	void start();
+
+	/** Return registered logical instance names. */
+	Set<String> instanceNames();
 
 	/** Return the current single-instance snapshot, or null for an unknown instance. */
 	ClientMetricsSnapshot snapshot(String instanceName);

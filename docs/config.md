@@ -330,7 +330,7 @@ long generation = client.publish(rebuilt); // 默认要求新 client healthCheck
 
 `easy-redis-monitor` 是显式引入的独立模块，Boot2/Boot3 Starter 不传递它。`easy.redis.monitor.enabled` 默认 `false`；只有存在监控模块、Servlet Web 应用和该开关时才装配监控配置。
 
-开启时必须显式设置 `easy.redis.monitor.required-role`（例如 `EASY_REDIS_MONITOR_READ`），并同时提供 Spring MVC 与 Spring Security。角色为空、缺少 MVC 或 Security 必需类时启动失败，不允许无鉴权降级。只读 API、静态页面和完整安全链分别在后续 ER-403/404 接入，ER-400 本身不暴露监控端点。
+开启时必须显式设置 `easy.redis.monitor.required-role`（例如 `EASY_REDIS_MONITOR_READ`），并同时提供 Spring MVC、Spring Security 与可构造的 `HttpSecurity`。角色为空或缺少必需类时启动失败，不允许无鉴权降级。启用后 `/easy-redis/monitor`、`/easy-redis/monitor/static/**` 和 `/easy-redis/monitor/api/**` 统一经过专用高优先级安全链；HTTP Basic 用户必须具备该角色，未认证返回401，角色不足返回403。只允许内网/管理网络暴露，禁止直接暴露公网。
 
 ### 9.1 服务端只读采集器（ER-401）
 
@@ -375,4 +375,26 @@ monitor.start();
 ```
 
 只读取当前 `MeterRegistry` 中 instance 精确匹配的 `easyredis.*` Counter/Gauge/Timer，标签仅保留 instance/command/outcome/resource；慢命令来自既有 slow counter 与 command timer，热 key 仅使用带密钥 HMAC 快照。趋势固定为 `PROCESS_INSTANCE` 单进程语义，默认保留30分钟；全局 series/总点数分别受 `maxSeries`/`maxPoints` 限制，溢出计入 droppedSamples。Counter/Timer 输出相邻样本 delta，计数回退标记 reset。当前没有独立 BigKey Counter，因此快照不会伪造 BigKey 指标；长周期/跨进程聚合仍使用 Prometheus。关闭 `ClientMetricsMonitor` 会停止调度并释放线程。
+
+### 9.3 只读 API 与 SPA（ER-403）
+
+启用后打开 `/easy-redis/monitor`，页面与接口使用同一个安全角色；应用须自行提供具有该角色的用户。示例：
+
+```yaml
+easy:
+  redis:
+    monitor:
+      enabled: true
+      required-role: EASY_REDIS_MONITOR_READ
+      application-name: orders
+      pod-name: ${HOSTNAME:local}
+      collection-interval: 5s
+      collection-timeout: 2s
+      max-concurrent: 2
+      retention: 30m
+      max-series: 512
+      max-points: 200000
+```
+
+只读接口为 `GET /easy-redis/monitor/api/overview`、`servers/{instance}`、`servers/{instance}/nodes`、`servers/{instance}/cluster`、`servers/{instance}/sentinel`、`clients/{instance}` 和 `clients/{instance}/trends`。未知实例或没有对应采集数据返回404；没有 POST/PUT/DELETE 或任意命令执行接口。SPA 每5秒轮询，不加载 CDN 或第三方脚本，响应 CSP 为 `default-src 'self'`。所有动态内容只作为文本展示，页面明确标识 `PROCESS_INSTANCE`、application、pod 和 scrapeTime；它不是跨副本全局聚合。
 

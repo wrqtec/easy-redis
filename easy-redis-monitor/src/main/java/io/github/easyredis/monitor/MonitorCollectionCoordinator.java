@@ -17,8 +17,11 @@ package io.github.easyredis.monitor;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -104,6 +107,10 @@ final class MonitorCollectionCoordinator<T> implements AutoCloseable {
 			close();
 			throw ex;
 		}
+	}
+
+	Set<String> instanceNames() {
+		return Collections.unmodifiableSet(new TreeSet<>(this.jobs.keySet()));
 	}
 
 	CollectionSnapshot<T> snapshot(String name) {
