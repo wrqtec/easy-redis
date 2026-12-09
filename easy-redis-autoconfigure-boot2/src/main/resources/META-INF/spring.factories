@@ -1,5 +1,6 @@
 org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
 io.github.easyredis.autoconfigure.boot2.EasyRedisAutoConfiguration,\
+io.github.easyredis.autoconfigure.boot2.EasyRedisMonitorAutoConfiguration,\
 io.github.easyredis.autoconfigure.boot2.EasyRedisJacksonConfiguration
 org.springframework.boot.diagnostics.FailureAnalyzer=\
 io.github.easyredis.autoconfigure.boot2.EasyRedisFailureAnalyzer

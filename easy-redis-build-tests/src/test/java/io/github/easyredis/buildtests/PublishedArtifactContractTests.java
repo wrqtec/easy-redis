@@ -93,6 +93,20 @@ class PublishedArtifactContractTests {
 	}
 
 	@Test
+	void startersDoNotExposeTheMonitorTransitively() throws Exception {
+		for (String module : java.util.Arrays.asList("easy-redis-spring-boot2-starter",
+				"easy-redis-spring-boot3-starter")) {
+			Document document = newDocumentBuilderFactory().newDocumentBuilder()
+				.parse(ROOT.resolve(module).resolve("pom.xml").toFile());
+			NodeList dependencies = document.getElementsByTagName("dependency");
+			for (int index = 0; index < dependencies.getLength(); index++) {
+				assertThat(childText((Element) dependencies.item(index), "artifactId")).as(module)
+					.isNotEqualTo("easy-redis-monitor");
+			}
+		}
+	}
+
+	@Test
 	void publishedFlattenedPomsKeepRepositoryMetadata() throws Exception {
 		int checked = 0;
 		for (String module : PUBLISHED_MODULES) {

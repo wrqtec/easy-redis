@@ -1,2 +1,3 @@
 io.github.easyredis.autoconfigure.boot3.EasyRedisAutoConfiguration
+io.github.easyredis.autoconfigure.boot3.EasyRedisMonitorAutoConfiguration
 io.github.easyredis.autoconfigure.boot3.EasyRedisJacksonConfiguration

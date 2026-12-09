@@ -55,6 +55,28 @@
             <artifactId>easy-redis-core</artifactId>
             <version>${revision}</version>
         </dependency>
+        <!-- optional: the monitor console is never exposed by the starter alone -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-monitor</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-config</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-web</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>io.github.easyredis</groupId>
             <artifactId>easy-redis-serializer-jackson</artifactId>
@@ -156,6 +178,16 @@
             <optional>true</optional>
         </dependency>
         <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-test</artifactId>
             <scope>test</scope>
@@ -245,6 +277,11 @@
                         <dependency>io.github.easyredis:easy-redis-ratelimit</dependency>
                         <dependency>org.springframework:spring-aop</dependency>
                         <dependency>org.springframework:spring-expression</dependency>
+                        <!-- optional monitor conditions are checked by name so missing classes
+                             produce a deliberate startup diagnostic instead of linkage errors -->
+                        <dependency>org.springframework:spring-webmvc</dependency>
+                        <dependency>org.springframework.security:spring-security-config</dependency>
+                        <dependency>org.springframework.security:spring-security-web</dependency>
                     </ignoredUnusedDeclaredDependencies>
                 </configuration>
             </plugin>

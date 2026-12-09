@@ -83,10 +83,5 @@
             <artifactId>easy-redis-cache</artifactId>
             <version>${revision}</version>
         </dependency>
-        <dependency>
-            <groupId>io.github.easyredis</groupId>
-            <artifactId>easy-redis-monitor</artifactId>
-            <version>${revision}</version>
-        </dependency>
     </dependencies>
 </project>

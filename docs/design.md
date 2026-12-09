@@ -712,8 +712,8 @@ public User getUser(Long id) { ... }
 **定位：** 为没有 Prometheus/Grafana 体系的团队提供开箱即用的只读监控页；同时提供 Grafana 模板。控制台展示**当前进程 + 单进程采集的服务端视图**，页头明确 `application/instance/pod/scrapeTime`，不能将本地指标冒充全应用聚合。生产跨副本聚合依赖 Prometheus/服务端 exporter。
 
 **模块与装配：**
-- 独立 `easy-redis-monitor` 模块，用户显式引入才存在；`@ConditionalOnWebApplication` + `easy.redis.monitor.enabled`（**默认 false**）双重开关；
-- 内嵌静态单页 + 只读 REST API（`/easy-redis/monitor/**`），不引入前端构建链，不强制用户添加 Web 依赖。
+- 独立 `easy-redis-monitor` 模块，用户显式引入才存在，Boot Starter 不传递该模块；`@ConditionalOnWebApplication` + `easy.redis.monitor.enabled`（**默认 false**）双重开关；
+- 内嵌静态单页 + 只读 REST API（`/easy-redis/monitor/**`），不引入前端构建链，不强制未启用监控的用户添加 Web 依赖。
 
 **页面内容：**
 
@@ -729,7 +729,7 @@ public User getUser(Long id) { ... }
 **采集实现（知识点）：** 定时异步解析 INFO 分节与必要拓扑命令，短超时、单飞、全局采集并发上限和拓扑 leader election/单采集者；多副本不能各自全量 INFO 压测集群。监控账号只授 INFO、PING 及**只读 CLUSTER/SENTINEL 子命令**，明确拒绝 FAILOVER/RESET 等管理动作；独立采集连接与业务池隔离。
 
 **安全红线（Druid 的历史教训）：**
-- 默认关闭；开启必须有 Spring Security 角色映射（如 `EASY_REDIS_MONITOR_READ`），未配置安全规则则启动失败，不能仅依赖“配过账号密码”；
+- 默认关闭；开启必须有 Spring Security 角色映射，并通过 `easy.redis.monitor.required-role` 显式配置角色（如 `EASY_REDIS_MONITOR_READ`）；角色为空或 Web/Security 必需类缺失则启动失败，不能仅依赖“配过账号密码”；
 - **只读**：不提供任意命令执行/在线控制台/写操作，不展示密码、ACL、完整配置等敏感项；
 - 文档明示：仅内网/管理网络暴露，禁止直接暴露公网。
 

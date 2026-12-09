@@ -186,3 +186,7 @@ ER-310～312 新增 `easy-redis-bloom`：单元测试 4 项通过；Standalone/C
 2026-12-09 完成 ER-334 发布验收修复：Boot2/Boot3 通过 opt-in `easy.redis.refresh.generation-enabled` 和 `generation-max-retention` 将候选物理 client 发布到稳定 generation 门面，候选失败保留旧代，回滚生成下一代；每代 wrapper 同时关闭物理 client 和对应连接工厂。core 431 项单元测试与 75 项真实 IT 通过，其中新增 Pub/Sub 注入订阅失败测试验证消息丢失窗口、失败指标和下一代重试恢复；Boot2/Boot3 各 104 项单元测试及各 1 项真实 Redis/Toxiproxy IT 通过，验证故障时保持旧代、数据保留、连接恢复、旧代引用归零及线程退出。
 
 最终 `JAVA_HOME=jdk17 ./mvnw -Pquality,docker-verify verify` 在 Docker Desktop 29.2.1 上通过全部 28 个 reactor 模块，BUILD SUCCESS，耗时 9 分 36 秒。同步修复旧示例未以命令行参数覆盖 Docker 端点、Pub/Sub raw envelope 和 pipeline raw INCR 的测试假设，以及 Boot 2 smoke 未显式管理 Caffeine 3.1.8 的问题。
+
+## 5. v0.4 M4 只读监控验收记录
+
+2026-12-09 完成 ER-400 独立监控装配：`easy-redis-monitor` 不再是 Boot Starter 的传递依赖，默认关闭；启用时必须显式配置 `easy.redis.monitor.required-role`，缺少 Web MVC 或 Spring Security 依赖时启动失败并给出 artifact 提示。Boot2/Boot3 各有 6 项装配条件测试，monitor 有 2 项角色校验测试，build contract 检查两个 Starter 均不暴露 monitor。`./mvnw -Pquality -pl easy-redis-monitor,easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3,easy-redis-build-tests -am verify -DskipITs` 的 19 个相关 reactor 模块全部通过。

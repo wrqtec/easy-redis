@@ -315,7 +315,7 @@ public Order find(long id) { ... }
 
 ## 8. 连接 generation 路由（M3）
 
-`GenerationRoutingClient` 为直接注入的 client 提供稳定门面；Boot 自动轮换由后续 ER-331 接入。调用方先完整构造并验证新 client，再发布：
+`GenerationRoutingClient` 为直接注入的 client 提供稳定门面；Boot2/Boot3 的自动轮换由 `easy.redis.refresh.generation-enabled` 显式开启。调用方先完整构造并验证新 client，再发布：
 
 ```java
 GenerationRoutingClient client = new GenerationRoutingClient(initial, Duration.ofSeconds(30));
@@ -325,4 +325,10 @@ long generation = client.publish(rebuilt); // 默认要求新 client healthCheck
 普通命令每次取得当前 generation；异步命令持有 lease 到 `CompletionStage` 完成，`openScope`、Pub/Sub、SCAN 等 `AutoCloseable` 资源持有到 close。旧 client 在引用归零或 `maxRetention` 到期时关闭，超时后不保证旧游标、锁或凭据继续有效。`publish` 接管新 client 生命周期：验证失败会关闭它并保留旧代，成功后调用方不应再单独关闭当前代。
 
 需要组件级 `noeviction` 等校验时，通过 `GenerationRoutingClient` 的 `GenerationReadiness` 构造参数与 `requireUp()` 组合执行。Pub/Sub 重建期间仍可能丢消息；不能把旧代 SCAN 游标直接用于新代，超长业务应在预算内完成或显式重建。
+
+## 9. 监控装配（M4）
+
+`easy-redis-monitor` 是显式引入的独立模块，Boot2/Boot3 Starter 不传递它。`easy.redis.monitor.enabled` 默认 `false`；只有存在监控模块、Servlet Web 应用和该开关时才装配监控配置。
+
+开启时必须显式设置 `easy.redis.monitor.required-role`（例如 `EASY_REDIS_MONITOR_READ`），并同时提供 Spring MVC 与 Spring Security。角色为空、缺少 MVC 或 Security 必需类时启动失败，不允许无鉴权降级。只读 API、静态页面和完整安全链分别在后续 ER-403/404 接入，ER-400 本身不暴露监控端点。
 
