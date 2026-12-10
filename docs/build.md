@@ -75,6 +75,20 @@ bash scripts/verify-redis-compatibility.sh topologies
 
 报告和汇总写入 `target/redis-compatibility/redis-<major>/` 与 `target/redis-compatibility/summary.tsv`。该矩阵与 Nightly 的 JDK 8/17/21/25 全模块、Boot2/Boot3 验收是两组互补门禁：它不是所有 JDK × Redis × Boot 的完整笛卡尔积，未运行的 CI 组合不能在本地报告中标成通过。
 
+### 3.2 真实故障注入矩阵
+
+`bash scripts/verify-failure-matrix.sh all` 使用 JDK 17 运行 Maven，在默认 Redis 7.4.2 上串联 core、组件与 Boot2/Boot3 的真实故障验收，也可用 `core`、`components`、`boot` 分组执行。脚本要求每组 Maven 退出成功、指定 Surefire XML 全部存在，且 tests 大于零、failure/error/skipped 均为零；报告与日志写入 `target/failure-matrix/`。
+
+| 分组 | 真实场景与必须断言的恢复边界 |
+| --- | --- |
+| core | Toxiproxy 在途断连与慢节点、超时但 INCR 已执行且最终只加一、`RESULT_UNKNOWN` 与 command 指标、等待者上限拒绝后恢复、clean/dirty 停机 drain、Lettuce 线程回收 |
+| core Sentinel | 同一个 client 经历旧 master 断连、kill/quorum/promotion 后恢复读写，并记录 failure/unknown 指标 |
+| core Cluster | 非空 slot 经 raw MIGRATE 进入 ASK，原 client 读取成功；完成 SETSLOT NODE 后观测 MOVED，原 client 再次读取成功，最终 owner 与成功指标正确 |
+| components | cache、idempotency、Bloom Filter、lock、rate-limit 的既有真实 Redis 故障语义，不用 mock 替代服务端故障 |
+| boot | Boot2/Boot3 配置重建、readiness 失败保留旧代、重连恢复、lease/retiring 指标与线程资源回收 |
+
+该矩阵证明单机 Docker/Testcontainers 可构造的协议和生命周期边界，不等价于跨可用区物理网络分区、宿主机掉电或内核级丢包演练。超时未收到响应时不盲重放非幂等写；最终值与错误码必须同时断言。
+
 ## 4. API 兼容基线
 
 项目尚无公开稳定版本，不能凭空比较“上一版本”。Revapi 在首个稳定 tag 之后使用前一稳定版本作为 `oldVersion`；比较时不允许缺省选择到未经确认的远程版本。具体命令与 CI 门禁在发布工作流落实。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏。

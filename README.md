@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-当前处于 **M4 完成 / v0.4 验收阶段**（ER-405）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
+当前处于 **M5 进行中**（ER-501）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。Redis 5/6/7/8 精确版本矩阵和真实故障矩阵持续认证断连、未知结果、Sentinel 切换、非空 slot ASK/MOVED 与资源回收。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
 
 - 快速开始：[docs/quickstart.md](docs/quickstart.md)；配置全集：[docs/config.md](docs/config.md)；已知限制：[docs/limitations.md](docs/limitations.md)。
 - Core 与 Boot 2.7：Java 8 字节码基线。
@@ -31,6 +31,9 @@ Windows 使用 `mvnw.cmd`。首次构建需要访问 Maven Central。默认启�
 # Redis 5/6/7/8 的 INFO、认证、Lua 与四模式兼容矩阵（JDK 17）
 bash scripts/verify-redis-compatibility.sh compat
 bash scripts/verify-redis-compatibility.sh topologies
+
+# 真实断连、未知结果、Sentinel/Cluster 故障与 Boot 配置重建矩阵
+bash scripts/verify-failure-matrix.sh all
 ```
 
 详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。只读监控的启用、安全边界、Grafana/告警及 opt-in 真实 Chrome 冒烟和采集微基准命令见 [配置与监控文档](docs/config.md#9-只读监控控制台) 与 [观测 runbook](docs/observability/runbook.md)。

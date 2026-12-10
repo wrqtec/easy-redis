@@ -13,28 +13,33 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package io.github.easyredis.core.contract;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
-
-import io.lettuce.core.resource.DefaultClientResources;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.config.CapacitySettings;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
+import io.github.easyredis.core.config.MetricsSettings;
 import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
+import io.github.easyredis.core.config.ShutdownSettings;
 import io.github.easyredis.core.exception.EasyRedisErrorCode;
+import io.github.easyredis.core.exception.QueueFullException;
 import io.github.easyredis.core.exception.ResultUnknownException;
+import io.github.easyredis.core.exception.ScopeInvalidatedException;
 import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.metrics.EasyRedisMeters;
+import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.metrics.MicrometerEasyRedisMetrics;
 import io.github.easyredis.core.ops.DefaultEasyRedisClient;
 import io.github.easyredis.core.policy.BigKeyWarningListener;
 import io.github.easyredis.core.retry.RetrySettings;
@@ -42,157 +47,363 @@ import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.transport.EasyRedisClientResources;
 import io.github.easyredis.core.transport.LettuceConnectionFactory;
 import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
-import io.github.easyredis.testsupport.redis.RedisEndpoint;
 import io.github.easyredis.testsupport.redis.RedisNode;
 import io.github.easyredis.testsupport.redis.RedisTestConfig;
 import io.github.easyredis.testsupport.redis.RedisTestEnvironment;
+import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.resource.DefaultClientResources;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * Fault-injection contract against a Toxiproxy-proxied standalone Redis. Verifies the
- * failure and safety acceptance scenarios that require a real network: a mid-command
- * disconnect surfaces the non-replayable {@link ResultUnknownException}
- * ({@value io.github.easyredis.core.exception.EasyRedisErrorCode#RESULT_UNKNOWN}) instead
- * of a blind retry, injected latency drives the command timeout path, and the client
- * automatically serves traffic again after the connection is restored (lettuce
- * auto-reconnect).
- * <p>
- * Requires Docker. When Docker is unavailable the fixture fails closed through
- * {@link RedisTestEnvironment} with an actionable message instead of skipping, assuming
- * or mocking.
- *
- * @author Easy Redis contributors
- */
-@Tag("redis-contract")
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+/** Real Toxiproxy faults with metrics, backpressure and shutdown state assertions. */
 class StandaloneFaultInjectionContractIT {
 
-	private RedisTestEnvironment environment;
+	private static final String INSTANCE = "standalone-fault";
 
-	private io.lettuce.core.resource.ClientResources lettuceResources;
+	private static Set<Long> baselineThreads;
 
-	private LettuceConnectionFactory factory;
+	private static RedisTestEnvironment environment;
 
-	private DefaultEasyRedisClient client;
+	private static EasyRedisInstanceConfig config;
 
-	private String masterId;
+	private static io.lettuce.core.resource.ClientResources lettuceResources;
+
+	private static LettuceConnectionFactory factory;
+
+	private static SimpleMeterRegistry registry;
+
+	private static EasyRedisMetrics metrics;
+
+	private static BackpressureGuard backpressure;
+
+	private static DefaultEasyRedisClient client;
+
+	private static String masterId;
 
 	@BeforeAll
-	void startEnvironment() {
-		this.environment = RedisTestEnvironment
+	static void startEnvironment() {
+		baselineThreads = resourceThreadIds();
+		environment = RedisTestEnvironment
 			.start(RedisTestConfig.builder(RedisDeploymentMode.STANDALONE).toxiproxyEnabled(true).build());
-		RedisNode master = this.environment.getTopology().getMaster();
-		this.masterId = master.getId();
-		RedisEndpoint endpoint = master.getClientEndpoint();
-		this.lettuceResources = DefaultClientResources.builder()
-			.socketAddressResolver(new ContainerSocketAddressResolver(this.environment.getTopology().addressResolver()))
-			.build();
-		EasyRedisInstanceConfig config = EasyRedisInstanceConfig.builder("fault-injection-tck", RedisMode.STANDALONE)
-			.nodes(Collections.singletonList(RedisNodeAddress.of(endpoint.getHost(), endpoint.getPort())))
-			.keyPrefix("fault:")
-			.channelPrefix("faultchan:")
+		RedisNode master = environment.getTopology().getMaster();
+		masterId = master.getId();
+		config = EasyRedisInstanceConfig.builder(INSTANCE, RedisMode.STANDALONE)
+			.nodes(Collections.singletonList(
+					RedisNodeAddress.of(master.getClientEndpoint().getHost(), master.getClientEndpoint().getPort())))
 			.commandTimeout(Duration.ofSeconds(2))
+			.capacity(CapacitySettings.builder().maxInFlight(1).maxWaitingCallers(1).build())
+			.keyPrefix("fault:")
 			.build();
-		this.factory = new LettuceConnectionFactory(config, EasyRedisClientResources.external(this.lettuceResources));
-		this.client = new DefaultEasyRedisClient(this.factory, config,
-				KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix()), CoreContractSerializer.INSTANCE,
-				new WorkScopeManager(config.getName()), new BackpressureGuard(config.getCapacity(), config.getName()),
-				RetrySettings.defaults(), new BigKeyWarningListener() {
-				});
-		this.factory.validate();
+		lettuceResources = DefaultClientResources.builder()
+			.socketAddressResolver(new ContainerSocketAddressResolver(environment.getTopology().addressResolver()))
+			.build();
+		factory = new LettuceConnectionFactory(config, EasyRedisClientResources.external(lettuceResources));
+		registry = new SimpleMeterRegistry();
+		metrics = new MicrometerEasyRedisMetrics(registry, INSTANCE, MetricsSettings.defaults());
+		client = newClient(config, metrics);
+		factory.validate();
 	}
 
 	@AfterAll
-	void stopEnvironment() {
-		if (this.client != null) {
-			this.client.close();
+	static void closeEnvironment() throws Exception {
+		if (client != null) {
+			client.close();
 		}
-		if (this.factory != null) {
-			this.factory.close();
+		if (factory != null) {
+			factory.close();
 		}
-		if (this.lettuceResources != null) {
-			this.lettuceResources.shutdown();
+		if (lettuceResources != null) {
+			lettuceResources.shutdown(0, 5, TimeUnit.SECONDS);
 		}
-		if (this.environment != null) {
-			this.environment.close();
+		if (environment != null) {
+			environment.close();
 		}
+		awaitNoNewResourceThreads();
+		assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT)).isZero();
+		assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_WAITING)).isZero();
+	}
+
+	@BeforeEach
+	void recoverBeforeTest() throws Exception {
+		recoverProxy();
+		awaitRecovered(client, "recovery-before", 1);
+	}
+
+	@AfterEach
+	void recoverAfterTest() throws Exception {
+		recoverProxy();
 	}
 
 	@Test
-	void midCommandDisconnectSurfacesResultUnknownWithoutReplay() throws Exception {
-		String key = "fault:disconnect";
-		this.client.string().set(key, "before");
-		// Hold the response at the proxy so the disconnect cannot win the race against
-		// an already completed local future.
-		this.environment.faults().addLatency(this.masterId, Duration.ofSeconds(5));
-		CompletableFuture<Void> command = CompletableFuture.runAsync(() -> this.client.string().set(key, "during"));
-		try {
-			Thread.sleep(100);
-			this.environment.faults().partition(this.masterId);
-			assertThatThrownBy(() -> command.join()).hasCauseInstanceOf(ResultUnknownException.class)
-				.hasStackTraceContaining(EasyRedisErrorCode.RESULT_UNKNOWN.code());
-		}
-		finally {
-			this.environment.faults().reconnect(this.masterId);
-			this.environment.faults().clearLatency(this.masterId);
-		}
-		awaitRecovered();
-		// no blind retry: after the partition heals the client settles on a coherent
-		// value
-		assertThat(this.client.string().get(key, String.class)).isIn("before", "during");
-	}
-
-	@Test
-	void injectedLatencyDrivesTheCommandTimeoutPath() {
-		this.environment.faults().addLatency(this.masterId, Duration.ofSeconds(5));
-		try {
-			assertThatThrownBy(() -> this.client.string().get("fault:latency", String.class))
-				.isInstanceOf(ResultUnknownException.class)
-				.hasMessageContaining(EasyRedisErrorCode.RESULT_UNKNOWN.code());
-		}
-		finally {
-			this.environment.faults().clearLatency(this.masterId);
-		}
-		awaitRecovered();
-	}
-
-	@Test
-	void clientAutomaticallyServesTrafficAgainAfterReconnect() {
-		this.environment.faults().partition(this.masterId);
-		assertThatThrownBy(() -> this.client.string().get("fault:recovery", String.class))
-			.isInstanceOf(ResultUnknownException.class);
-		this.environment.faults().reconnect(this.masterId);
-		awaitRecovered();
-		this.client.string().set("fault:recovery", "back");
-		assertThat(this.client.string().get("fault:recovery", String.class)).isEqualTo("back");
-	}
-
-	/**
-	 * Poll a probe command until the re-established connection serves it again, bounded
-	 * so a regression in auto-reconnect fails instead of hanging.
-	 */
-	private void awaitRecovered() {
-		long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-		while (true) {
+	void disconnectingAnInFlightCommandHasUnknownResultAndRecoveryBoundary() throws Exception {
+		client.string().set("disconnect-key", "before");
+		double unknownBefore = unknownCount("string.set");
+		CompletableFuture<Throwable> failure = new CompletableFuture<>();
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		CompletableFuture<?> command = CompletableFuture.runAsync(() -> {
 			try {
-				this.client.string().get("fault:probe", String.class);
+				client.string().set("disconnect-key", "during");
+				failure.complete(null);
+			}
+			catch (RuntimeException ex) {
+				failure.complete(ex);
+			}
+		});
+		Thread.sleep(150);
+		environment.faults().partition(masterId);
+		command.join();
+		assertThat(failure.join()).isInstanceOf(ResultUnknownException.class)
+			.hasFieldOrPropertyWithValue("errorCode", EasyRedisErrorCode.RESULT_UNKNOWN);
+		assertThat(unknownCount("string.set")).isEqualTo(unknownBefore + 1);
+
+		recoverProxy();
+		awaitRecovered(client, "disconnect-key", 1);
+		assertThat(client.string().get("disconnect-key", String.class)).isIn("before", "during");
+	}
+
+	@Test
+	void injectedLatencyDrivesClientTimeoutAndUnknownMetric() throws Exception {
+		double unknownBefore = commandCount("string.get", "unknown");
+		client.string().set("latency-key", "value");
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		try {
+			assertThatThrownBy(() -> client.string().get("latency-key", String.class))
+				.isInstanceOf(ResultUnknownException.class)
+				.hasFieldOrPropertyWithValue("errorCode", EasyRedisErrorCode.RESULT_UNKNOWN);
+		}
+		finally {
+			recoverProxy();
+		}
+		awaitRecovered(client, "latency-key", 1);
+		assertThat(commandCount("string.get", "unknown")).isEqualTo(unknownBefore + 1);
+	}
+
+	@Test
+	void reconnectMakesNewCommandsSucceedAfterConnectionIsRestored() throws Exception {
+		environment.faults().partition(masterId);
+		assertThatThrownBy(() -> client.string().get("recovery-key", String.class))
+			.isInstanceOf(ResultUnknownException.class)
+			.hasFieldOrPropertyWithValue("errorCode", EasyRedisErrorCode.RESULT_UNKNOWN);
+
+		recoverProxy();
+		awaitRecovered(client, "recovery-key", 1);
+	}
+
+	@Test
+	void timedOutIncrementExecutesOnceAndIsNeverBlindlyReplayed() throws Exception {
+		client.keys().delete("unknown-incr");
+		double unknownBefore = unknownCount("string.increment");
+		AtomicInteger applicationAttempts = new AtomicInteger();
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		try {
+			assertThatThrownBy(() -> {
+				applicationAttempts.incrementAndGet();
+				client.string().increment("unknown-incr");
+			}).isInstanceOf(ResultUnknownException.class)
+				.hasFieldOrPropertyWithValue("errorCode", EasyRedisErrorCode.RESULT_UNKNOWN);
+		}
+		finally {
+			recoverProxy();
+		}
+		awaitRecovered(client, "unknown-incr", 1);
+		Thread.sleep(250);
+		assertThat(rawValue("unknown-incr")).isEqualTo("1");
+		assertThat(applicationAttempts).hasValue(1);
+		assertThat(unknownCount("string.increment")).isEqualTo(unknownBefore + 1);
+	}
+
+	@Test
+	void saturatedInFlightWindowRejectsNewWorkAndReturnsToBaseline() throws Exception {
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		CompletableFuture<String> first = CompletableFuture
+			.supplyAsync(() -> client.string().get("bp-key", String.class));
+		CompletableFuture<String> second = CompletableFuture
+			.supplyAsync(() -> client.string().get("bp-waiting", String.class));
+		try {
+			awaitGauge(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, 1);
+			awaitGauge(EasyRedisMeters.BACKPRESSURE_WAITING, 1);
+			assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES)).isPositive();
+			assertThatThrownBy(() -> client.string().get("bp-rejected", String.class))
+				.isInstanceOf(QueueFullException.class);
+			assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT)).isEqualTo(1);
+		}
+		finally {
+			recoverProxy();
+		}
+		assertThat(first.get(5, TimeUnit.SECONDS)).isNull();
+		assertThat(second.get(5, TimeUnit.SECONDS)).isNull();
+		assertThat(backpressure.getWaitingCallers()).isZero();
+		assertThat(backpressure.getQueuedBytes()).isZero();
+		awaitGauge(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, 0);
+		awaitGauge(EasyRedisMeters.BACKPRESSURE_WAITING, 0);
+		awaitGauge(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES, 0);
+		client.string().set("bp-recovered", "ok");
+		assertThat(client.string().get("bp-recovered", String.class)).isEqualTo("ok");
+	}
+
+	@Test
+	void applicationCloseDrainsRealCommandAndRejectsNewWork() throws Exception {
+		DefaultEasyRedisClient draining = newClient(config);
+		client.keys().delete("drain-key");
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		CompletableFuture<Long> command = CompletableFuture.supplyAsync(() -> draining.string().increment("drain-key"));
+		Thread.sleep(150);
+		CompletableFuture<Void> closing = CompletableFuture.runAsync(draining::close);
+		try {
+			assertThatThrownBy(() -> draining.string().get("drain-key", String.class))
+				.isInstanceOf(ScopeInvalidatedException.class);
+			assertThat(closing).isNotDone();
+		}
+		finally {
+			recoverProxy();
+		}
+		assertThat(command.get(5, TimeUnit.SECONDS)).isEqualTo(1);
+		closing.get(5, TimeUnit.SECONDS);
+		assertThat(draining.shutdownReport().isDrainedCleanly()).isTrue();
+		assertThat(rawValue("drain-key")).isEqualTo("1");
+	}
+
+	@Test
+	void applicationDrainTimeoutIsExplicitlyDirty() throws Exception {
+		EasyRedisInstanceConfig shortDrain = EasyRedisInstanceConfig.builder(INSTANCE, RedisMode.STANDALONE)
+			.nodes(config.getNodes())
+			.commandTimeout(Duration.ofSeconds(2))
+			.capacity(config.getCapacity())
+			.shutdown(ShutdownSettings.builder().drainTimeout(Duration.ofMillis(100)).build())
+			.keyPrefix("fault:")
+			.build();
+		DefaultEasyRedisClient draining = newClient(shortDrain);
+		client.keys().delete("dirty-drain-key");
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		CompletableFuture<Long> command = CompletableFuture
+			.supplyAsync(() -> draining.string().increment("dirty-drain-key"));
+		try {
+			Thread.sleep(150);
+			draining.close();
+			assertThat(draining.shutdownReport().isDrainedCleanly()).isFalse();
+			assertThatThrownBy(command::join).isInstanceOf(CompletionException.class)
+				.hasCauseInstanceOf(ResultUnknownException.class);
+			assertThatThrownBy(() -> draining.string().get("dirty-drain-key", String.class))
+				.isInstanceOf(ScopeInvalidatedException.class);
+		}
+		finally {
+			recoverProxy();
+		}
+	}
+
+	private static String rawValue(String logicalKey) {
+		StatefulRedisConnection<byte[], byte[]> connection = (StatefulRedisConnection<byte[], byte[]>) factory
+			.getConnection();
+		byte[] key = KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix()).encode(logicalKey);
+		byte[] value = connection.sync().get(key);
+		return (value != null) ? new String(value, StandardCharsets.UTF_8) : null;
+	}
+
+	private static DefaultEasyRedisClient newClient(EasyRedisInstanceConfig clientConfig) {
+		return newClient(clientConfig, EasyRedisMetrics.noop());
+	}
+
+	private static DefaultEasyRedisClient newClient(EasyRedisInstanceConfig clientConfig,
+			EasyRedisMetrics clientMetrics) {
+		BackpressureGuard guard = new BackpressureGuard(clientConfig.getCapacity(), clientConfig.getName());
+		if (clientMetrics == metrics) {
+			backpressure = guard;
+		}
+		return new DefaultEasyRedisClient(factory, clientConfig,
+				KeyCodec.of(clientConfig.getKeyPrefix(), clientConfig.getChannelPrefix()),
+				CoreContractSerializer.INSTANCE, new WorkScopeManager(clientConfig.getName()), guard,
+				RetrySettings.defaults(), new BigKeyWarningListener() {
+				}, clientMetrics, null);
+	}
+
+	private static void recoverProxy() {
+		environment.faults().reconnect(masterId);
+		environment.faults().clearLatency(masterId);
+	}
+
+	private static void awaitRecovered(DefaultEasyRedisClient candidate, String key, int attempts) throws Exception {
+		RuntimeException last = null;
+		for (int i = 0; i < attempts * 300; i++) {
+			try {
+				candidate.string().get("recovery-probe", String.class);
 				return;
 			}
 			catch (RuntimeException ex) {
-				if (System.nanoTime() > deadlineNanos) {
-					throw new AssertionError("client did not recover within 30s of proxy reconnect", ex);
-				}
-				try {
-					Thread.sleep(200L);
-				}
-				catch (InterruptedException interrupted) {
-					Thread.currentThread().interrupt();
-					throw new AssertionError("interrupted while awaiting recovery", interrupted);
-				}
+				last = ex;
+				Thread.sleep(100);
 			}
 		}
+		throw new AssertionError("client did not recover within " + (attempts * 30) + " seconds", last);
+	}
+
+	private static double unknownCount(String command) {
+		Counter counter = registry.find(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
+			.tags("instance", INSTANCE, "command", command)
+			.counter();
+		return (counter != null) ? counter.count() : 0;
+	}
+
+	private static double commandCount(String command, String outcome) {
+		io.micrometer.core.instrument.Timer timer = registry.find(EasyRedisMeters.COMMAND_DURATION)
+			.tags("instance", INSTANCE, "command", command, "outcome", outcome)
+			.timer();
+		return (timer != null) ? timer.count() : 0;
+	}
+
+	private static double gaugeValue(String name) {
+		Gauge gauge = registry.find(name).tags("instance", INSTANCE).gauge();
+		return (gauge != null) ? gauge.value() : 0;
+	}
+
+	private static void awaitGauge(String name, double expected) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+		while (gaugeValue(name) != expected && System.nanoTime() < deadline) {
+			Thread.sleep(10);
+		}
+		assertThat(gaugeValue(name)).isEqualTo(expected);
+	}
+
+	private static Set<Long> resourceThreadIds() {
+		Set<Long> ids = new HashSet<>();
+		for (Thread thread : Thread.getAllStackTraces().keySet()) {
+			String name = thread.getName();
+			if (!name.startsWith("easy-redis-test-")
+					&& (name.startsWith("lettuce-") || name.startsWith("easy-redis"))) {
+				ids.add(thread.getId());
+			}
+		}
+		return ids;
+	}
+
+	private static void awaitNoNewResourceThreads() throws Exception {
+		Set<Long> remaining = new HashSet<>(resourceThreadIds());
+		remaining.removeAll(baselineThreads);
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (!remaining.isEmpty() && System.nanoTime() < deadline) {
+			Thread.sleep(50);
+			remaining = new HashSet<>(resourceThreadIds());
+			remaining.removeAll(baselineThreads);
+		}
+		assertThat(remaining).as(threadNames(remaining)).isEmpty();
+	}
+
+	private static String threadNames(Set<Long> ids) {
+		Set<String> names = new HashSet<>();
+		for (Thread thread : Thread.getAllStackTraces().keySet()) {
+			if (ids.contains(thread.getId())) {
+				names.add(thread.getId() + ":" + thread.getName());
+			}
+		}
+		return names.toString();
 	}
 
 }

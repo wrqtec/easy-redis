@@ -138,6 +138,40 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  failure-matrix:
+    name: Real fault injection and recovery matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out scheduled commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Require a working Docker daemon
+        run: |
+          docker version
+          docker info --format '{{.ServerVersion}}'
+
+      - name: Verify core, component and Boot recovery boundaries
+        run: bash scripts/verify-failure-matrix.sh all
+
+      - name: Upload failure matrix reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-real-failure-matrix
+          path: target/failure-matrix/
+          if-no-files-found: error
+          retention-days: 30
+
   supply-chain:
     name: Nightly SBOM and Trivy gate
     runs-on: ubuntu-24.04

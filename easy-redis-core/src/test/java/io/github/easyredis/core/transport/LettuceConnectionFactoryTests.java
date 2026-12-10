@@ -23,6 +23,7 @@ import java.util.Collections;
 import io.lettuce.core.AbstractRedisClient;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisURI;
+import io.lettuce.core.cluster.ClusterClientOptions;
 import io.lettuce.core.cluster.RedisClusterClient;
 import org.junit.jupiter.api.Test;
 
@@ -91,6 +92,8 @@ class LettuceConnectionFactoryTests {
 			Iterable<RedisURI> initialUris = readField(factory.getClient(), "initialUris");
 			assertThat(initialUris).hasSize(2);
 			assertThat(((RedisClusterClient) factory.getClient()).getDefaultTimeout()).isEqualTo(Duration.ofSeconds(3));
+			ClusterClientOptions options = (ClusterClientOptions) factory.getClient().getOptions();
+			assertThat(options.isValidateClusterNodeMembership()).isFalse();
 		}
 	}
 

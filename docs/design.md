@@ -193,6 +193,8 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 - **构建与发布**：采用 CI Friendly Versions（`revision` 等）与 flatten 插件；CI 只做测试和暂存，签名只发生在 release 流程。固定构建 JDK、插件与依赖，产出去时间戳并做可复现构建比较；首个公开版本即提供 SBOM、签名和漏洞扫描报告。
 - **Redis 5–8 真实矩阵**：Nightly 在 JDK 17 / Lettuce `6.1.10.RELEASE` 下，以 digest 固定的 Redis `5.0.14`、`6.2.14`、`7.4.2`、`8.0.3` 镜像复用 core 四模式 TCK 和 test-support 四模式/Toxiproxy 契约，另跑 INFO、认证和 Lua。精确镜像、本地复现与报告路径见 `docs/build.md`；这组矩阵不冒充所有 JDK × Boot × Redis 的完整笛卡尔积。
 - **拓扑发现与版本差异**：测试基础设施只在 Redis 7+ Cluster 使用 `cluster-announce-hostname`/`cluster-preferred-endpoint-type`；Redis 5/6 使用容器 IP。Sentinel 全版本测试拓扑使用稳定容器 IP，因为被杀 master 的 Docker DNS 名称会消失，hostname 重试会让 Sentinel 反复进入 tilt 并延迟 failover。`RedisAddressResolver` 必须把实际公告地址映射到宿主机直连或 Toxiproxy 地址。Redis 5 明确验证 ACL 命令不可用，Redis 6+ 才验证 ACL 用户允许与越权拒绝；不得用新配置启动旧服务器，也不得把 skip 当兼容。
+- **Cluster 重定向身份**：Redis 的 `CLUSTER NODES` 拓扑可返回节点 IP，而同一节点在 ASK/MOVED 中公告配置的 hostname；Lettuce 默认按重定向地址是否已出现在拓扑中做 membership 校验，会把这种合法重定向拒绝为 `UnknownPartitionException`。core 因此设置 `validateClusterNodeMembership(false)`，保留有界 `maxRedirects` 和 adaptive refresh，并以非空 slot 的真实 ASK→MOVED 测试认证。Redis 集群必须位于受信网络；不可信 Redis 可返回任意重定向地址，部署侧仍需限制客户端网络出口。
+- **背压计数闭合**：等待者计数一旦增加，无论正常取得 permit、超时还是因等待者上限被拒绝，都必须在同一 `finally` 中归还；拒绝路径不得留下永久等待 gauge 或 queued bytes。真实 Toxiproxy 背压测试必须断言拒绝后恢复和最终指标归零，而不只检查 `QueueFullException`。
 
 ### 4.3 优缺点与替代方案对比
 

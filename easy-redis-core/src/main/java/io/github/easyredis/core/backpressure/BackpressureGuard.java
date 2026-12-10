@@ -113,11 +113,11 @@ public final class BackpressureGuard {
 		}
 		try {
 			int waiting = this.waitingCallers.incrementAndGet();
-			if (waiting > this.maxWaitingCallers) {
-				throw new QueueFullException(this.instanceName, "waiting-callers bound exhausted ("
-						+ this.maxWaitingCallers + "); fail fast instead of queueing");
-			}
 			try {
+				if (waiting > this.maxWaitingCallers) {
+					throw new QueueFullException(this.instanceName, "waiting-callers bound exhausted ("
+							+ this.maxWaitingCallers + "); fail fast instead of queueing");
+				}
 				if (!this.inFlight.tryAcquire(maxWait.toMillis(), TimeUnit.MILLISECONDS)) {
 					throw new BackpressureTimeoutException(this.instanceName,
 							"no in-flight permit within " + maxWait.toMillis() + " ms");

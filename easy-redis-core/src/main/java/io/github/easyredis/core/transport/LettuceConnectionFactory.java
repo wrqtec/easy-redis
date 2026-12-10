@@ -120,6 +120,9 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 					clusterClient.setOptions(ClusterClientOptions.builder(base)
 						.topologyRefreshOptions(topology.build())
 						.maxRedirects(this.config.getCluster().getMaxRedirects())
+						// CLUSTER NODES may expose an IP while ASK/MOVED advertises the
+						// node's configured hostname. Both identify the same Redis node.
+						.validateClusterNodeMembership(false)
 						.build());
 					clusterClient.setDefaultTimeout(this.config.getCommandTimeout());
 					return clusterClient;
