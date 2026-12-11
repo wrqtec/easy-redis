@@ -189,6 +189,9 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Test fail-closed release orchestration
+        run: ./scripts/verify-release-scripts.sh
+
       - name: Build release artifacts and aggregate CycloneDX SBOM
         run: ./mvnw --batch-mode --no-transfer-progress -Pquality,release-artifacts clean verify
 
@@ -209,6 +212,9 @@ jobs:
           ignore-unfixed: 'false'
           version: v0.58.1
 
+      - name: Scan release SBOM with Trivy
+        run: ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
+
       - name: Require a non-empty Trivy report
         run: test -s trivy-fs.sarif
 
@@ -226,7 +232,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nightly-trivy-fs
-          path: trivy-fs.sarif
+          path: |
+            trivy-fs.sarif
+            target/trivy/sbom.sarif
           if-no-files-found: warn
           retention-days: 14
 

@@ -58,14 +58,14 @@
         <spring-boot3.version>3.5.16</spring-boot3.version>
         <lettuce.version>6.1.10.RELEASE</lettuce.version>
         <!-- aligned with the netty version lettuce-core 6.1.10.RELEASE resolves against -->
-        <netty.version>4.1.82.Final</netty.version>
-        <jackson.version>2.13.5</jackson.version>
+        <netty.version>4.1.137.Final</netty.version>
+        <jackson.version>2.21.7</jackson.version>
         <slf4j.version>2.0.18</slf4j.version>
-        <micrometer.version>1.11.12</micrometer.version>
+        <micrometer.version>1.15.12</micrometer.version>
         <fastjson2.version>2.0.58</fastjson2.version>
         <kryo.version>5.6.2</kryo.version>
         <junit.version>5.12.2</junit.version>
-        <assertj.version>3.27.6</assertj.version>
+        <assertj.version>3.27.7</assertj.version>
         <testcontainers.version>1.21.4</testcontainers.version>
         <docker-java.version>3.4.2</docker-java.version>
         <toxiproxy.version>2.1.7</toxiproxy.version>
@@ -346,6 +346,9 @@
                             <configLocation>${maven.multiModuleProjectDirectory}/config/checkstyle/checkstyle.xml</configLocation>
                             <propertyExpansion>maven.multiModuleProjectDirectory=${maven.multiModuleProjectDirectory}</propertyExpansion>
                             <includeTestSourceDirectory>true</includeTestSourceDirectory>
+                            <sourceDirectories>${project.build.sourceDirectory}</sourceDirectories>
+                            <testSourceDirectories>${project.build.testSourceDirectory}</testSourceDirectories>
+                            <excludes>**/generated-sources/**,**/generated-test-sources/**</excludes>
                             <failOnViolation>true</failOnViolation>
                             <logViolationsToConsole>true</logViolationsToConsole>
                         </configuration>
@@ -466,6 +469,7 @@
                                  platform default charset (e.g. GBK) -->
                             <encoding>UTF-8</encoding>
                             <docencoding>UTF-8</docencoding>
+                            <additionalJOption>-J-Dfile.encoding=UTF-8</additionalJOption>
                         </configuration>
                         <executions>
                             <execution>

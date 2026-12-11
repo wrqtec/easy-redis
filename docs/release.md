@@ -7,6 +7,7 @@
 ```bash
 ./mvnw -Pquality,release-artifacts clean verify
 ./scripts/verify-sbom.sh target/easy-redis-sbom.json
+./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
 ./scripts/verify-reproducible.sh
 ```
 
@@ -212,3 +213,5 @@ JDK17单线程微基准实测：INFO解析100,000次为233,941.879 ops/s、4,274
 2026-12-10 完成 ER-501 真实故障注入矩阵：`scripts/verify-failure-matrix.sh all` 串联 core 9 项、cache/idempotency/bloom/lock/ratelimit 14 项和 Boot2/Boot3 配置重建2项，共25项真实测试，10份指定报告均0 failure/error/skipped。core 覆盖在途断连与慢节点、超时但 INCR 已执行且最终仅加一、unknown/failure 指标、等待者上限拒绝后的恢复、clean/dirty drain、Lettuce 线程退出、同一 client 的 Sentinel failover，以及非空 slot 的 ASK→MOVED→稳定 owner；Boot 两侧均验证配置重建、readiness 失败保留旧代和资源回收。报告与日志保存在 `target/failure-matrix/`，Nightly 新增独立 `failure-matrix` 门禁。
 
 真实验收发现并修复两个生产缺陷：等待者数超过上限而被拒绝时，`BackpressureGuard` 原先在计数清理的 finally 之前抛出异常，导致 waiting/queued 指标永久偏高；现所有计数增加后的路径统一归还，并有阻塞/拒绝/释放单测和真实背压 IT。Cluster 的 `CLUSTER NODES` 使用 IP 而 ASK/MOVED 公告 hostname 时，Lettuce 默认 membership 校验会把同一节点误判为 unknown partition；现禁用该校验、保留有界 redirects 和 adaptive refresh，并由真实非空 slot 迁移回归。可信集群与网络出口边界见 `docs/design.md`。该矩阵不冒充跨 AZ 物理分区、宿主机掉电或内核级丢包证明。本任务最终变更已在 JDK 17 和 JDK 21 上分别串行完成 `-Pquality verify`，28个模块均 BUILD SUCCESS；未把并行 Maven 共享 target 目录的构建竞争计为产品失败，也未把未运行的 JDK 8/25 标为本地通过。
+
+2026-12-11 推进 ER-510 安全与供应链：发布工作流改为固定 digest 的 `scripts/verify-trivy.sh`，同时扫描工作区与聚合 SBOM；SBOM schema、独立签名覆盖、发布脚本 fail-closed 自测与解析器 fuzz 均通过。可兼容组件已升级（Jackson 2.21.7、Micrometer 1.15.12、AssertJ 3.27.7、Netty 4.1.137.Final、Logback 1.2.13、SnakeYAML 2.2、fast-json-patch 3.1.1），但 Boot 2.7.18/Security 5.7.14/Framework 5.3.39 及 Boot 3.5.16 的 Framework 6.2.19 仍剩 15 项 HIGH/CRITICAL；其中 Boot 2.7 对应 OSS 无上兼容修复，不能用 ignore 伪造成清零。逐项结果和发布阻断状态见 [已知高危依赖与发布阻断](security/known-vulnerabilities.md)。任务尚需正式风险接受记录或基线决策后才能勾选。

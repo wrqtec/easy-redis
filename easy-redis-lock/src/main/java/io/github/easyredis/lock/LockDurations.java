@@ -18,7 +18,7 @@ package io.github.easyredis.lock;
 import java.time.Duration;
 
 /**
- * Parser for the duration text format used by annotation attributes ({@link EasyLock
+ * Parser for the duration text format used by annotation attributes ({@link EasyLock}
  * annotations cannot carry {@code Duration} constants, see the unified annotation
  * contract in design section 11).
  *

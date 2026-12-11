@@ -89,8 +89,8 @@ class MicrometerEasyRedisMetricsTests {
 
 	@Test
 	void percentileHistogramPublishesRealBuckets() {
-		io.micrometer.prometheus.PrometheusMeterRegistry prometheusRegistry = new io.micrometer.prometheus.PrometheusMeterRegistry(
-				io.micrometer.prometheus.PrometheusConfig.DEFAULT);
+		io.micrometer.prometheusmetrics.PrometheusMeterRegistry prometheusRegistry = new io.micrometer.prometheusmetrics.PrometheusMeterRegistry(
+				io.micrometer.prometheusmetrics.PrometheusConfig.DEFAULT);
 		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(prometheusRegistry, "orders",
 				MetricsSettings.builder().percentileHistogram(true).build());
 		metrics.recordCommand("string.get", CommandOutcome.SUCCESS, Duration.ofMillis(3));

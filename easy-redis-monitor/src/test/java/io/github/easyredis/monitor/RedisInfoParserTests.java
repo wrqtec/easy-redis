@@ -55,4 +55,32 @@ class RedisInfoParserTests {
 		assertThat(parsed.getRatios()).isEmpty();
 	}
 
+	@Test
+	void malformedInputIsBoundedAndCannotPoisonSensitiveState() {
+		RedisInfoParser parser = new RedisInfoParser();
+		ServerInfo info = parser.parse("redis_version:not valid <script>\nredis_mode:unknown\nrole:attacker\n"
+				+ "uptime_in_seconds:999999999999999999999\nmem_fragmentation_ratio:NaN\n"
+				+ "db-1:keys=1\ndb128:keys=1\ndb1:keys=2,expires=bad,avg_ttl=-1\nsecret:value\n"
+				+ "requirepass:must-not-leak\nmasterauth:must-not-leak\n");
+		assertThat(info.getRedisVersion()).isEqualTo("unknown");
+		assertThat(info.getRedisMode()).isEqualTo("unknown");
+		assertThat(info.getRole()).isEqualTo("unknown");
+		assertThat(info.getNumbers()).doesNotContainKey("uptime_in_seconds");
+		assertThat(info.getRatios()).doesNotContainKey("mem_fragmentation_ratio");
+		assertThat(info.getKeyspace()).hasSize(2).containsKeys(1, 128);
+		assertThat(info.toString()).doesNotContain("must-not-leak", "requirepass", "masterauth", "secret");
+
+		java.util.Random random = new java.util.Random(510);
+		char[] alphabet = "abcdefghijklmnopqrstuvwxyz0123456789:#=,.\r\n-_".toCharArray();
+		for (int iteration = 0; iteration < 200; iteration++) {
+			StringBuilder input = new StringBuilder(2048);
+			for (int i = 0; i < 2048; i++) {
+				input.append(alphabet[random.nextInt(alphabet.length)]);
+			}
+			ServerInfo parsed = parser.parse(input.toString());
+			assertThat(parsed.getKeyspace().size()).isLessThanOrEqualTo(128);
+			assertThat(parsed.toString()).doesNotContain("requirepass", "masterauth");
+		}
+	}
+
 }

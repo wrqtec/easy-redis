@@ -11,3 +11,6 @@ pom.xml.versionsBackup
 *.log
 .DS_Store
 Thumbs.db
+
+node_modules/
+target/npm-cache/

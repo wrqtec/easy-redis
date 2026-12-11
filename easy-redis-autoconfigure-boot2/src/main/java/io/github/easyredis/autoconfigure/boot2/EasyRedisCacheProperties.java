@@ -18,7 +18,7 @@ package io.github.easyredis.autoconfigure.boot2;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * @EasyCacheable auto-proxy settings.
+ * {@code @EasyCacheable} auto-proxy settings.
  */
 @ConfigurationProperties("easy.redis.cache")
 public class EasyRedisCacheProperties {

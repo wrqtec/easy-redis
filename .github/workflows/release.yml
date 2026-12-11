@@ -54,6 +54,9 @@ jobs:
       - name: Set the real groupId in all project and BOM references
         run: ./scripts/prepare-release.sh
 
+      - name: Test fail-closed release orchestration
+        run: ./scripts/verify-release-scripts.sh
+
       - name: Build ordinary release-artifacts
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
@@ -78,22 +81,12 @@ jobs:
           version: v0.58.1
 
       - name: Scan the generated release SBOM
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
-        with:
-          scan-type: sbom
-          scan-ref: target/easy-redis-sbom.json
-          format: table
-          output: trivy-sbom.txt
-          exit-code: '1'
-          severity: HIGH,CRITICAL
-          scanners: vuln
-          ignore-unfixed: 'false'
-          version: v0.58.1
+        run: ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
 
       - name: Require both Trivy reports
         run: |
           test -s trivy-fs.sarif
-          test -s trivy-sbom.txt
+          test -s target/trivy/sbom.sarif
 
       - name: Upload unsigned release-artifacts
         if: success()
@@ -114,7 +107,7 @@ jobs:
           name: release-security-${{ inputs.version }}
           path: |
             trivy-fs.sarif
-            trivy-sbom.txt
+            target/trivy/sbom.sarif
           if-no-files-found: warn
           retention-days: 30
 
