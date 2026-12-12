@@ -34,6 +34,13 @@ bash scripts/verify-redis-compatibility.sh topologies
 
 # 真实断连、未知结果、Sentinel/Cluster 故障与 Boot 配置重建矩阵
 bash scripts/verify-failure-matrix.sh all
+
+# 独立 JVM 多进程正确性与长时运行（PT1M 只是 smoke）
+bash scripts/verify-multiprocess-stress.sh
+bash scripts/verify-soak.sh PT1M
+
+# 串行真实 Redis 性能矩阵与序列化 JMH
+bash scripts/verify-performance.sh PT10S PT2S
 ```
 
 详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。只读监控的启用、安全边界、Grafana/告警及 opt-in 真实 Chrome 冒烟和采集微基准命令见 [配置与监控文档](docs/config.md#9-只读监控控制台) 与 [观测 runbook](docs/observability/runbook.md)。

@@ -89,6 +89,29 @@ bash scripts/verify-redis-compatibility.sh topologies
 
 该矩阵证明单机 Docker/Testcontainers 可构造的协议和生命周期边界，不等价于跨可用区物理网络分区、宿主机掉电或内核级丢包演练。超时未收到响应时不盲重放非幂等写；最终值与错误码必须同时断言。
 
+多进程正确性使用四个独立 JVM 进程与同一真实 Redis 校验锁计数、幂等唯一 claim 和缓存加载一致性：
+
+```bash
+bash scripts/verify-multiprocess-stress.sh
+```
+
+长时验收分 smoke 与 RC 两种，smoke 不能写成 24h 通过；24h 运行期间不并行性能测试：
+
+```bash
+bash scripts/verify-soak.sh PT1M
+bash scripts/verify-soak.sh PT24H
+```
+
+soak 启动 lock/idempotency/cache/core 四个独立 JVM，执行真实 SCAN/session 关闭、ClientMetricsMonitor 采集、watchdog、订阅和 Toxiproxy 周期重连。监控线程每 5 分钟（smoke 每 20 秒）对代理执行真实 disconnect→reconnect：先断言代理确实拒绝新连接，恢复后再断言探活成功，不允许把 enable 空操作计入故障次数；worker 连接全部经过代理，监控采样走直连端口，避免监控连接被故障打断造成误报。≥1h 的运行要求 worker 报告的 faultErrors 总和大于零，证明故障真实到达客户端且恢复后持续有进展。脚本为 Maven、Surefire fork 和 worker JVM 统一加 `-Xrs`，避免 Windows 注销事件（退出码 0x40010004）在 24h 运行中途杀死 JVM，并要求 JDK 17+（校验 `JAVA_HOME`）。`target/soak-<profile>/summary.properties` 记录每进程进度、faultErrors、heap、线程与最终 Lettuce/连接基线。
+
+性能矩阵与 JMH 使用同一 JDK 17 和串行 Docker 环境，固定 256 MiB G1 heap、Lettuce/Netty/Redis 版本及预热/测量时长：
+
+```bash
+bash scripts/verify-performance.sh PT10S PT2S
+```
+
+`target/performance/summary.tsv` 包含三模式 sync/async、64 B/4 KiB、Pipeline/ZSET、raw Lettuce 基线、锁、缓存与观测开关共 27 个真实 Redis 场景；`jmh-serializer.json` 是 Jackson/Fastjson2/Kryo 的独立 JMH 微基准。`lettuce-comparison.tsv` 分别比较 64 B/4 KiB 的 sync/async 吞吐和 p50；正式 `PT10S` 运行中任一封装开销达到 5% 都使脚本失败，不能用另一指标或另一负载抵消。报告必须同时阅读分位数、吞吐、分配和 GC，短时长运行只验证工具。
+
 ## 4. API 兼容基线
 
 项目尚无公开稳定版本，不能凭空比较“上一版本”。Revapi 在首个稳定 tag 之后使用前一稳定版本作为 `oldVersion`；比较时不允许缺省选择到未经确认的远程版本。具体命令与 CI 门禁在发布工作流落实。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏。
@@ -102,7 +125,10 @@ bash scripts/verify-redis-compatibility.sh topologies
 ```bash
 ./mvnw -Pquality,release-artifacts clean verify
 ./scripts/verify-sbom.sh target/easy-redis-sbom.json
+./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
 ```
+
+`verify-trivy.sh` 使用固定 digest 的 Trivy 同时扫描工作区与聚合 SBOM；任一 HIGH/CRITICAL 即失败。Boot 2.7 当前剩余 OSS 无上兼容修复的 HIGH/CRITICAL 不通过本地 ignore 掩盖，逐项证据与未决处置见 [已知高危依赖与发布阻断](security/known-vulnerabilities.md)；必须记录正式风险接受或升级基线后再发布。
 
 不修改当前工作树的双副本可复现验证：
 
