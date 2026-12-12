@@ -778,6 +778,18 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 - **资源、soak 与性能**：启动/关闭和 generation 重建后检测连接、线程、timer、订阅和类加载泄漏；发布前长时间 soak 与重连风暴；JMH/端到端矩阵记录吞吐、p50/p95/p99/p99.9、分配率、GC、CPU/RSS，并设置可追踪的性能回归预算；
 - **安全与发布验证**：TLS/mTLS、主机名验证、最小 ACL、noeviction 预检、监控鉴权、日志敏感数据扫描、反序列化白名单、SBOM/签名/provenance/可复现构建均设自动化门禁。
 
+### 15.1 多进程与 24h soak 验收基线
+
+多进程正确性测试使用真实独立 JVM，而不是用同进程线程模拟进程隔离。所有 worker 连接同一个真实 Redis 并使用相同物理 key：锁压力测试以非原子的 Redis 读改写计数检测互斥破坏；幂等测试统计跨进程唯一 claim 和业务执行次数；缓存测试验证同一批 miss 的跨进程 single-flight 与结果一致性。每个 worker 独立创建并关闭 WorkScope、client、factory 和 Lettuce resources，父进程校验退出码、逐 worker 报告和最终 Redis 状态，失败日志不得以 skip 放行。
+
+soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严格区分。真实运行持续执行单键命令、ZSet 写入与 SCAN、Pub/Sub、自动续期锁、独立 INFO 采集和进程内指标读取，并周期性制造在途响应丢失以验证 `RESULT_UNKNOWN` 分类、连接重建和订阅恢复。每次故障注入必须先证明连接真正断开（探活断言代理拒绝新连接）再恢复，不允许把仅重新启用代理的空操作计入故障次数；≥1h 的运行必须证明故障真实到达客户端（worker faultErrors 总和大于零）且恢复后持续有进展，监控采样通道与被测故障通道保持隔离。每个采样周期记录 heap/non-heap、线程、类加载、GC、Redis 连接数、Pub/Sub 数、活动 lease、采集错误、操作次数和 unknown 次数；结束时再次检查资源基线并输出机器可读摘要。任何未预期异常、恢复超时、计数不一致或显式资源阈值超限均使报告失败；工具冒烟不得写成 24h 通过，单机 Docker soak 也不宣称覆盖物理跨 AZ 故障。
+
+### 15.2 性能、内存与 GC 验收基线
+
+性能报告必须记录精确机器、JDK、Lettuce/Netty、Redis 镜像、value 大小、同步/异步、并发、预热和测量时长。真实 Redis 矩阵至少覆盖 Standalone/Sentinel/Cluster 的 64B 与 4KiB SET、16 命令 Pipeline、8 成员 ZSet 批次；Standalone 额外运行 Lettuce raw 基线。延迟记录 p50/p95/p99/p99.9、均值及均值 95% 置信半宽，吞吐以“完整调用批次/秒”为单位，Pipeline/ZSet 不把内部命令数伪装成调用吞吐。同步并发 1 与异步 8 outstanding 分开报告，不把单连接异步 outstanding 写成多连接压测。
+
+每次测量前后记录当前线程分配量、GC 次数/耗时、heap/non-heap 和可获取的进程 RSS。正式报告使用固定环境、串行执行且不得与 soak 或其他 Docker 压测共享机器；短时长运行只用于验证工具。未覆盖的 TLS、不同集合规模、读写比例和序列化器必须显式标为未测，不能从单点结果推断端到端生产 SLA。raw 与封装结果的差异按相同场景和分位数比较，超过 5% 时保留原始报告并分析，而不是只选平均值。
+
 **发布门禁：** PR 跑快速单测/装配/Standalone；每日跑全矩阵与故障注入；24h soak、关键故障场景、性能预算、供应链与升级回滚测试是 RC 的强制门禁，失败后不得仅以“已知问题”发布 1.0。Testcontainers 测试较慢是分层执行的理由，不是跳过正确性验证的理由。
 
 ---
