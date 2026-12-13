@@ -86,8 +86,7 @@ class SoakIT {
 		Map<String, Long> lastProgress = new LinkedHashMap<>();
 		Map<String, Properties> initialReports = new LinkedHashMap<>();
 		List<WorkerSample> samples = new ArrayList<>();
-		RedisClient redis = RedisClient
-			.create("redis://" + directEndpoint.getHost() + ":" + directEndpoint.getPort());
+		RedisClient redis = RedisClient.create("redis://" + directEndpoint.getHost() + ":" + directEndpoint.getPort());
 		long started = System.nanoTime();
 		try (StatefulRedisConnection<String, String> connection = redis.connect();
 				BufferedWriter csv = Files.newBufferedWriter(output.resolve("samples.csv"), StandardCharsets.UTF_8)) {
@@ -148,8 +147,9 @@ class SoakIT {
 								&& now - lastProgress.get(kind) > Duration.ofMinutes(2).toNanos()) {
 							dumpThreads(process, output, kind);
 							throw new AssertionError(kind + " made no successful progress for two minutes; attempts="
-									+ current.getProperty("attempts") + ", faultErrors=" + current.getProperty("faultErrors")
-									+ ", lastFaultError=" + current.getProperty("lastFaultError") + ", threadDump="
+									+ current.getProperty("attempts") + ", faultErrors="
+									+ current.getProperty("faultErrors") + ", lastFaultError="
+									+ current.getProperty("lastFaultError") + ", threadDump="
 									+ output.resolve(kind + "-threaddump.txt").toAbsolutePath());
 						}
 					}
@@ -221,8 +221,7 @@ class SoakIT {
 		}
 		assertThat(samples).isNotEmpty();
 		if (requested.compareTo(Duration.ofHours(1)) >= 0) {
-			assertThat(totalFaultErrors)
-				.as("a long soak must prove injected faults actually reached the workers")
+			assertThat(totalFaultErrors).as("a long soak must prove injected faults actually reached the workers")
 				.isPositive();
 		}
 		summary.setProperty("status", "PASS");
@@ -273,10 +272,9 @@ class SoakIT {
 	private static ProcessBuilder process(String kind, int worker, Duration duration, Path output, Path report) {
 		String java = System.getProperty("java.home") + File.separator + "bin" + File.separator + "java";
 		String classPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-		return new ProcessBuilder(java, "-Xrs", "-cp", classPath, SoakWorker.class.getName(), kind,
-				endpoint.getHost(), Integer.toString(endpoint.getPort()), Integer.toString(worker),
-				Long.toString(duration.toMillis()), report.toAbsolutePath().toString(),
-				output.resolve("fault-window.txt").toAbsolutePath().toString())
+		return new ProcessBuilder(java, "-Xrs", "-cp", classPath, SoakWorker.class.getName(), kind, endpoint.getHost(),
+				Integer.toString(endpoint.getPort()), Integer.toString(worker), Long.toString(duration.toMillis()),
+				report.toAbsolutePath().toString(), output.resolve("fault-window.txt").toAbsolutePath().toString())
 			.redirectErrorStream(true)
 			.redirectOutput(output.resolve(kind + ".log").toFile());
 	}
@@ -291,8 +289,7 @@ class SoakIT {
 			String jcmd = System.getProperty("java.home") + File.separator + "bin" + File.separator + "jcmd";
 			// the module compiles at the Java 8 baseline but always runs on JDK 17+
 			long pid = (Long) Process.class.getMethod("pid").invoke(process);
-			Process capture = new ProcessBuilder(jcmd, Long.toString(pid), "Thread.print")
-				.redirectErrorStream(true)
+			Process capture = new ProcessBuilder(jcmd, Long.toString(pid), "Thread.print").redirectErrorStream(true)
 				.redirectOutput(dump.toFile())
 				.start();
 			if (!capture.waitFor(30, TimeUnit.SECONDS)) {
@@ -308,8 +305,8 @@ class SoakIT {
 	}
 
 	/**
-	 * Really drop and restore client connectivity. The probe assertions make every
-	 * fault window provably real instead of trusting an enable-only proxy call.
+	 * Really drop and restore client connectivity. The probe assertions make every fault
+	 * window provably real instead of trusting an enable-only proxy call.
 	 */
 	private static void bounceMasterProxy() throws InterruptedException {
 		String masterId = environment.getTopology().getMaster().getId();

@@ -168,10 +168,8 @@ public final class PerformanceBenchmark {
 		try (StatefulRedisConnection<byte[], byte[]> connection = client.connect(ByteArrayCodec.INSTANCE)) {
 			for (int valueBytes : new int[] { 64, 4096 }) {
 				byte[] value = value(valueBytes).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-				Measurement sync = measure(duration, warmup, 1,
-						(index) -> connection.sync()
-							.set((prefix + "raw:sync:" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8),
-									value),
+				Measurement sync = measure(duration, warmup, 1, (index) -> connection.sync()
+					.set((prefix + "raw:sync:" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8), value),
 						null);
 				write("STANDALONE", "lettuce-raw", "sync-1", valueBytes, 1, sync, output, summary);
 				Measurement async = measure(duration, warmup, 8, null, (index) -> connection.async()
@@ -322,7 +320,8 @@ public final class PerformanceBenchmark {
 
 	private static final class Latencies {
 
-		// 4M samples cost 32MB; beyond that the fixed-heap run must downsample instead of growing
+		// 4M samples cost 32MB; beyond that the fixed-heap run must downsample instead of
+		// growing
 		// until the JVM dies. Periodic thinning keeps percentile estimates unbiased.
 		private static final int MAX_SAMPLES = 1 << 22;
 
@@ -346,9 +345,9 @@ public final class PerformanceBenchmark {
 					}
 					this.size = kept;
 					this.stride *= 2;
-				} else {
-					this.values = Arrays.copyOf(this.values,
-							Math.min(this.values.length * 2, MAX_SAMPLES));
+				}
+				else {
+					this.values = Arrays.copyOf(this.values, Math.min(this.values.length * 2, MAX_SAMPLES));
 				}
 			}
 			this.values[this.size++] = value;
