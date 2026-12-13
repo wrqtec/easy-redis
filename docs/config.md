@@ -272,6 +272,12 @@ Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTri
 
 Boot2/Boot3 也按命名实例通过 `InstanceSpiResolver` 解析 `KeyPrefixStrategy`：实例限定 bean 优先，其次是全局用户 bean，未声明时使用固定 `key-prefix`。动态策略在命令调用线程同步执行，异步任务必须显式捕获并恢复租户上下文；配置变更仍按重启发布。完整 alpha/beta、动态前缀与独立命名实例示例见 `examples/multi-tenant/README.md`。前缀只防止误写，不是授权边界，也不会自动隔离 Pub/Sub channel。
 
+### 6.1 配置兼容与废弃策略（1.0）
+
+Boot2/Boot3 以 annotation processor 合并后的 `META-INF/spring-configuration-metadata.json` 为机器可读基线；`ConfigurationMetadataCompatibilityTests` 将 groups/properties/hints 规范化后，与各自 `src/test/resources/compatibility/configuration-metadata-v1.json` 比较。属性名、类型、默认值、来源和 deprecation 元数据变化必须产生可审查的 fixture diff，description 和排版不作为二进制兼容变化。当前基线没有 deprecated 配置项。
+
+1.x 只允许向后兼容扩展：新增可选属性必须提供保持既有行为的默认值；既有属性不得改名、删除、缩窄取值或悄悄改变类型、默认值与语义。确需演进时，先在代码和 additional metadata 中同步标记 `deprecated-since`、废弃原因和 `replacement`，更新本参考与 fixture；删除只进入新 major，并配套迁移说明。配置 fixture 不能自动更新，禁止用改快照代替兼容评审。在线 expand-contract 与混合版本配置演练属于 ER-512，不因静态元数据一致就宣称已经通过。
+
 ## 7. 多级缓存（M3）
 
 `MultiLevelCache` 是显式 Java API，不依赖 Spring `@Cacheable`。创建时必须提供 loader、实例 serializer 和稳定的 key encoder：

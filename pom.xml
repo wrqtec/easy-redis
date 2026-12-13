@@ -422,6 +422,11 @@
                                             <regex>^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$</regex>
                                             <message>Set -Drevapi.previousVersion to an explicit released baseline.</message>
                                         </requireProperty>
+                                        <requireProperty>
+                                            <property>revapi.previousGroupId</property>
+                                            <regex>^[A-Za-z0-9_.-]+$</regex>
+                                            <message>Set -Drevapi.previousGroupId to the published baseline groupId.</message>
+                                        </requireProperty>
                                     </rules>
                                 </configuration>
                             </execution>
@@ -432,12 +437,15 @@
                         <artifactId>revapi-maven-plugin</artifactId>
                         <version>${revapi-maven-plugin.version}</version>
                         <configuration>
-                            <oldVersion>${revapi.previousVersion}</oldVersion>
-                            <failOnCriticalProblems>true</failOnCriticalProblems>
-                            <failOnProblemsWithSeverity>potentiallyBreaking</failOnProblemsWithSeverity>
+                            <oldArtifacts>
+                                <artifact>${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}</artifact>
+                            </oldArtifacts>
+                            <failCriticality>error</failCriticality>
+                            <failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>
+                            <failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>
                         </configuration>
                         <executions>
-                            <execution><id>check-api-compatibility</id><phase>verify</phase><goals><goal>analyze</goal></goals></execution>
+                            <execution><id>check-api-compatibility</id><phase>verify</phase><goals><goal>check</goal></goals></execution>
                         </executions>
                     </plugin>
                 </plugins>

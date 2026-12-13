@@ -15,9 +15,14 @@
  */
 package io.github.easyredis.serializer.fastjson2;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 
 import io.github.easyredis.core.exception.RedisSerializationException;
 import org.junit.jupiter.api.Test;
@@ -37,17 +42,27 @@ class Fastjson2EasyRedisSerializerTests {
 		.build();
 
 	@Test
-	void goldenFixtureForStringPayloadIsStable() {
-		byte[] bytes = this.serializer.serialize("hello");
-		assertThat(new String(bytes, StandardCharsets.UTF_8))
-			.isEqualTo("{\"v\":1,\"s\":\"fastjson2\",\"t\":\"java.lang.String\",\"p\":\"hello\"}");
+	void goldenV1StringFixtureMatchesWriterExactly() {
+		assertThat(this.serializer.serialize("hello")).containsExactly(fixture("string.envelopeBase64"));
 	}
 
 	@Test
-	void goldenFixtureForEmptyMapPayloadIsStable() {
-		byte[] bytes = this.serializer.serialize(new LinkedHashMap<String, Object>());
-		assertThat(new String(bytes, StandardCharsets.UTF_8))
-			.isEqualTo("{\"v\":1,\"s\":\"fastjson2\",\"t\":\"java.util.LinkedHashMap\",\"p\":{}}");
+	void goldenV1StringFixtureRestoresOriginalValue() {
+		String value = this.serializer.deserializeSelfDescribing(fixture("string.envelopeBase64"));
+		assertThat(value).isEqualTo("hello");
+	}
+
+	@Test
+	void goldenV1EmptyMapFixtureMatchesWriterExactly() {
+		assertThat(this.serializer.serialize(new LinkedHashMap<String, Object>()))
+			.containsExactly(fixture("emptyMap.envelopeBase64"));
+	}
+
+	@Test
+	void goldenV1EmptyMapFixtureRestoresOriginalValue() {
+		Object value = this.serializer.deserializeSelfDescribing(fixture("emptyMap.envelopeBase64"));
+		assertThat(value).isInstanceOf(LinkedHashMap.class);
+		assertThat((Map<?, ?>) value).isEmpty();
 	}
 
 	@Test
@@ -76,6 +91,19 @@ class Fastjson2EasyRedisSerializerTests {
 		Object value = this.serializer.deserializeSelfDescribing(forged);
 		assertThat(value).isInstanceOf(Map.class);
 		assertThat((Map<String, Object>) value).containsKey("@type");
+	}
+
+	private static byte[] fixture(String key) {
+		Properties properties = new Properties();
+		try (InputStream input = Fastjson2EasyRedisSerializerTests.class
+			.getResourceAsStream("/compatibility/serializer-v1.properties")) {
+			assertThat(input).as("Fastjson2 v1 compatibility fixture").isNotNull();
+			properties.load(input);
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+		return Base64.getDecoder().decode(properties.getProperty(key));
 	}
 
 }

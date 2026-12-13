@@ -23,7 +23,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/easy-redis-release-scripts.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 
 fail() { printf 'Release script test error: %s\n' "$1" >&2; exit 1; }
-for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh; do
+for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh; do
   [[ "$(head -n 1 "$ROOT_DIR/scripts/$script")" == '#!/usr/bin/env bash' ]] || \
     fail "$script has an invalid shebang"
 done
@@ -115,5 +115,81 @@ fi
 for workflow in pr nightly release; do
   grep -q 'scripts/verify-trivy.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not wire Trivy"
+  grep -q 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+    fail "$workflow workflow does not wire API compatibility"
 done
-printf 'PASS: release script shebangs, coordinate gates, signature coverage and Trivy workflow wiring are fail-closed.\n'
+[[ "$(grep -c 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/release.yml")" -ge 2 ]] || \
+  fail "unsigned and signed release paths must both verify API compatibility"
+for required in '<goal>check</goal>' '<failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>' \
+  '<failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>' \
+  '${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}'; do
+  grep -qF "$required" "$ROOT_DIR/pom.xml" || fail "Revapi is not fail-closed: $required"
+done
+if grep -q '<goal>analyze</goal>\|<oldGroupId>' "$ROOT_DIR/pom.xml"; then
+  fail "Revapi uses an unsupported goal or oldGroupId parameter"
+fi
+
+api_root="$WORK/api-project"
+mkdir -p "$api_root/scripts" "$api_root/config/compatibility"
+cp "$ROOT_DIR/scripts/verify-api-compatibility.sh" "$api_root/scripts/"
+cat >"$api_root/mvnw" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$API_MAVEN_LOG"
+if [[ " $* " == *' help:evaluate '* ]]; then
+  printf '%s\n' "$FAKE_PROJECT_VERSION"
+  exit 0
+fi
+exit "${FAKE_MAVEN_STATUS:-0}"
+SH
+chmod +x "$api_root/mvnw" "$api_root/scripts/verify-api-compatibility.sh"
+api_baseline="$api_root/config/compatibility/api-baseline.properties"
+export API_MAVEN_LOG="$WORK/api-maven.log"
+printf 'previousVersion=NONE\npreviousGroupId=\n' >"$api_baseline"
+: >"$API_MAVEN_LOG"
+FAKE_PROJECT_VERSION=1.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" \
+  >"$WORK/api-bootstrap.log" || fail "first SNAPSHOT bootstrap was rejected"
+grep -q 'BOOTSTRAP: Revapi NOT RUN' "$WORK/api-bootstrap.log" || \
+  fail "bootstrap did not explicitly report that Revapi was not run"
+if grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG"; then
+  fail "bootstrap unexpectedly invoked Revapi"
+fi
+FAKE_PROJECT_VERSION=1.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null || \
+  fail "first 1.0.0 release bootstrap was rejected"
+if FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+  fail "a later release reused the NONE bootstrap"
+fi
+printf 'previousVersion=NONE\n' >"$api_baseline"
+if FAKE_PROJECT_VERSION=1.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+  fail "an incomplete API baseline was accepted"
+fi
+printf 'previousVersion=1.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
+if FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+  fail "an invalid previous version was accepted"
+fi
+printf 'previousVersion=1.0.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
+: >"$API_MAVEN_LOG"
+FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" \
+  >"$WORK/api-real.log" || fail "a real API baseline was rejected"
+grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG" || fail "a real baseline did not invoke Revapi"
+grep -q -- '-Drevapi.previousGroupId=io.github.realowner' "$API_MAVEN_LOG" || \
+  fail "Revapi did not receive the old groupId"
+grep -q -- '-Drevapi.previousVersion=1.0.0' "$API_MAVEN_LOG" || \
+  fail "Revapi did not receive the old version"
+grep -q -- '-Dmaven.test.skip=true' "$API_MAVEN_LOG" || \
+  fail "the static API check unexpectedly requires test compilation"
+if grep -q 'easy-redis-build-tests\|easy-redis-test-support\|examples/' "$API_MAVEN_LOG"; then
+  fail "the API check includes unpublished modules"
+fi
+if FAKE_PROJECT_VERSION=1.0.1 FAKE_MAVEN_STATUS=1 \
+  "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+  fail "a Revapi/Maven failure was swallowed"
+fi
+if FAKE_PROJECT_VERSION=1.0.1 RELEASE_GROUP_ID=io.github.otherowner \
+  "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+  fail "a release groupId mismatch was accepted"
+fi
+if FAKE_PROJECT_VERSION=1.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+  fail "self-comparison with the current release was accepted"
+fi
+printf 'PASS: release orchestration, signatures, Trivy and API compatibility are fail-closed.\n'

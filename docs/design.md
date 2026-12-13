@@ -89,6 +89,8 @@
 
 **API 边界：** 每个模块明确 `api`（语义化版本承诺）、`spi`（面向扩展者、独立演进）与 `internal`（调用方禁止使用）包，发布 Javadoc 只覆盖 api/spi，Revapi 分别配置兼容规则。所有 Jar 声明稳定的 `Automatic-Module-Name`，禁止 split package；不为了“支持 JPMS”仓促承诺完整模块路径，先保证 classpath 与 automatic module 实测可用。GraalVM native 只在完成 AOT 处理、动态代理/SpEL/序列化 `RuntimeHints` 与 native-image 契约测试后声明支持；虚拟线程只可作为业务执行器选项，不能替代 Netty EventLoop、有界背压或阻塞连接隔离。
 
+**1.0 候选承诺面（ER-511）：** 当前没有公开稳定版本，不能伪造跨版本比较。`PublishedArtifactContractTests` 列出的 16 个发布模块中，现有 public/protected Java 表面在首版前保守纳入兼容评审，`core.spi` 是面向扩展者的 SPI，与普通 API 同样严格；BOM 和空 starter 没有 Java 字节码比较对象，test-support、build-tests 和 examples 不属于发布 API。首版不以大规模改包制造“理想边界”，也不预先添加 `internal` 通配符或宽泛 Revapi ignore；未来缩小承诺面必须在稳定发布前显式评审。Revapi 是唯一的 Java 二进制兼容门禁，不再并列引入 Japicmp 或自维护文本签名。`config/compatibility/api-baseline.properties` 的 `NONE` 仅允许首个 `1.0.0` 及其 SNAPSHOT，且必须报告 `BOOTSTRAP: Revapi NOT RUN`；Central 首次发布后固定真实 groupId/version，后续 PR、nightly、unsigned/signed release 统一执行真实 Revapi，缺失基线、坐标不一致和比较失败均 fail-closed。
+
 ### 2.2 Maven 模块划分
 
 ```
@@ -656,7 +658,7 @@ public User getUser(Long id) { ... }
 7. `CacheReconciler` / `IdempotencyReconciler` —— 版本失效、结果未知等异常路径的对账接口，默认记录并告警，不擅自删除业务数据；
 8. `MeterRegistry` / `ObservationRegistry` / `AuditEventSink` / `LockStateListener` / `RateLimitEventListener` —— 可观测性、锁状态与限流拒绝/失败/fail-open/时钟回拨通知扩展；审计 Sink 失败时管理操作按策略 fail-closed。`RateLimitSettings` 提供实例级窗口容量与状态保留护栏。
 
-设计原则：**扩展点数量克制**，每个 SPI 都对应一个真实用户故事，不为"看起来可扩展"而抽象。`EasyRedisClient` 与 Ops 是调用 API，不鼓励用户自行实现；1.x 新增能力优先通过独立子接口/default 方法演进，并用 Revapi/Japicmp 做二进制兼容门禁。
+设计原则：**扩展点数量克制**，每个 SPI 都对应一个真实用户故事，不为"看起来可扩展"而抽象。`EasyRedisClient` 与 Ops 是调用 API，不鼓励用户自行实现；1.x 新增能力优先通过独立子接口/default 方法演进，并用 Revapi 做二进制兼容门禁。
 
 ---
 
@@ -764,14 +766,14 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 - **依赖收敛**：core 仅依赖 Lettuce + commons-pool2 + slf4j-api；Jackson/Fastjson2/Kryo 在独立模块，starter 默认传递 `easy-redis-serializer-jackson` 及与 Boot 对齐的 Jackson。用户排除默认实现并选择其他序列化器时给出清晰提示，不能出现默认配置缺类；
 - **供应链安全**：从首个公开版本起，CI 执行依赖漏洞/许可证扫描（OWASP Dependency-Check / Trivy）、SAST，发布 CycloneDX SBOM、签名、来源 provenance 与可复现构建校验；高危漏洞按公开 SLA 修复，不因后续版本计划而豁免；
 - **生产检查清单**：文档提供上线 checklist（池容量估算、超时配置、告警接入、降级预案、密码权限、压测），把"企业级"落到可执行的运维动作上；
-- **数据与配置演进**：envelope 的 `formatVersion`、组件 metadata、`meter catalog` 和配置项分别建立兼容策略与 golden fixtures；滚动升级采用 expand/contract（先部署双格式读者，再切写新格式，最后移除旧格式）。旧版本无法读新格式时禁止直接回滚，必须提供降格式迁移或明确回滚屏障；key 前缀/serializer 禁止热切换。
+- **数据与配置演进**：envelope 的 `formatVersion`、组件 metadata、`meter catalog` 和配置项分别建立兼容策略与 golden fixtures。ER-511 固定三序列化器/CacheNull 的静态 v1 字节、KeyCodec 既有固定向量、Bloom 的逻辑 key/SHA-256/bit offsets、Cache 的 key/hash 字段/ARGV/回复/channel/message、Boot2/Boot3 配置元数据和七类错误码声明顺序及稳定 code；fixtures 只能显式评审更新。滚动升级采用 expand/contract（先部署双格式读者，再切写新格式，最后移除旧格式）。旧版本无法读新格式时禁止直接回滚，必须提供降格式迁移或明确回滚屏障；key 前缀/serializer 禁止热切换。静态 golden 不等于跨 release 演练，旧读新写、混合版本和滚动升级由 ER-512 实测。
 - **迁移指引**：提供从 Spring Data Redis / Jedis 迁移的 API、序列化字节、TTL、异常与连接行为对照，以及存量数据兼容验证工具。
 
 ---
 
 ## 15. 测试策略
 
-- **单元与模型测试**：core 纯 Java 测试覆盖不可变配置、KeyCodec、序列化 envelope、异常翻译、游标和重试分类；对锁/幂等/限流/BF/缓存 Lua 建立参考模型和 property-based 边界测试，jcstress 验证本地状态机，ArchUnit/Revapi/Japicmp 固定依赖与二进制兼容；
+- **单元与模型测试**：core 纯 Java 测试覆盖不可变配置、KeyCodec、序列化 envelope、异常翻译、游标和重试分类；对锁/幂等/限流/BF/缓存 Lua 建立参考模型和 property-based 边界测试，jcstress 验证本地状态机，ArchUnit/Revapi 固定依赖与二进制兼容；
 - **四模式契约测试**：Testcontainers 在 Redis 5/6/7/8 支持线复用同一 API TCK；Standalone、Master-Replica、一主两从三哨兵、三主三从 Cluster 分别验证，另跑 slot、拓扑、replica 一致性等模式专属契约，不能因接口相同而假定语义相同；
 - **装配与示例编译**：Boot2/Boot3 `ApplicationContextRunner` 覆盖仅命名实例、default + 命名 Primary 共存、FactoryBean 延迟创建、Primary/别名冲突、SPI 全局/实例隔离、Bean 覆盖、critical/non-critical readiness 聚合、FailureAnalyzer 和默认 Jackson；README/Javadoc 示例进入真实编译与冒烟测试，防止注解示例不可编译；
 - **故障注入**：Toxiproxy、iptables/代理与真实 kill 制造延迟、丢包、非对称分区、DNS/NAT、主从切换、reshard/MOVED/ASK、SCRIPT FLUSH、时钟回拨和磁盘/内存策略异常；验证超时但已执行、部分写、结果 UNKNOWN、**调用方超时后许可仍占用至底层终态/连接关闭**、重连风暴、有界队列和恢复 runbook；

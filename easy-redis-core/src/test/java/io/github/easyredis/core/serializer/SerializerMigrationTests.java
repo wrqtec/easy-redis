@@ -15,8 +15,13 @@
  */
 package io.github.easyredis.core.serializer;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Properties;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
@@ -94,11 +99,13 @@ class SerializerMigrationTests {
 	}
 
 	@Test
-	void cacheNullEnvelopeRoundTrips() {
-		byte[] envelope = CacheNullEnvelope.envelope(1, "jackson");
-		assertThat(new String(envelope, java.nio.charset.StandardCharsets.US_ASCII))
-			.isEqualTo("{\"v\":1,\"s\":\"jackson\",\"n\":true}");
-		assertThat(CacheNullEnvelope.isCacheNull(envelope)).isTrue();
+	void goldenV1CacheNullFixtureMatchesWriterExactly() {
+		assertThat(CacheNullEnvelope.envelope(1, "jackson")).containsExactly(cacheNullFixture());
+	}
+
+	@Test
+	void goldenV1CacheNullFixtureIsReadDirectly() {
+		assertThat(CacheNullEnvelope.isCacheNull(cacheNullFixture())).isTrue();
 	}
 
 	@Test
@@ -135,6 +142,19 @@ class SerializerMigrationTests {
 		assertThat(CacheNullEnvelope
 			.isCacheNull("{\"v\":1,\"s\":\"jackson\",\"n\":false}".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
 			.isFalse();
+	}
+
+	private static byte[] cacheNullFixture() {
+		Properties properties = new Properties();
+		try (InputStream input = SerializerMigrationTests.class
+			.getResourceAsStream("/compatibility/cache-null-v1.properties")) {
+			assertThat(input).as("CacheNull v1 compatibility fixture").isNotNull();
+			properties.load(input);
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+		return Base64.getDecoder().decode(properties.getProperty("envelopeBase64"));
 	}
 
 }

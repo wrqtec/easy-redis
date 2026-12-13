@@ -49,6 +49,10 @@ jobs:
       - name: Compile and test (quality checks on JDK 17+)
         run: ./mvnw --batch-mode --no-transfer-progress "-P${{ matrix.profiles }}" clean verify
 
+      - name: Verify public API compatibility
+        if: matrix.java == '17'
+        run: ./scripts/verify-api-compatibility.sh
+
       - name: Assert JDK module boundary
         shell: bash
         run: |

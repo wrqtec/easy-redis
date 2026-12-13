@@ -114,7 +114,16 @@ bash scripts/verify-performance.sh PT10S PT2S
 
 ## 4. API 兼容基线
 
-项目尚无公开稳定版本，不能凭空比较“上一版本”。Revapi 在首个稳定 tag 之后使用前一稳定版本作为 `oldVersion`；比较时不允许缺省选择到未经确认的远程版本。具体命令与 CI 门禁在发布工作流落实。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏。
+项目尚无公开稳定版本，不能凭空比较“上一版本”。统一入口与失败关闭自测为：
+
+```bash
+bash scripts/verify-api-compatibility.sh
+bash scripts/verify-release-scripts.sh
+```
+
+`config/compatibility/api-baseline.properties` 显式固定旧制品 groupId/version。当前 `previousVersion=NONE` 只对 `1.0.0-SNAPSHOT` 和首个 `1.0.0` 有效，输出必须是 `BOOTSTRAP: Revapi NOT RUN`，不表示已经与旧版本比较通过；其他版本继续使用 `NONE` 会失败。首个 `1.0.0` 在 Maven Central 公开可解析后，立即将两个字段改为该真实制品坐标。此后脚本对明确的 16 个发布模块执行 `-Papi-compatibility`，传入固定 `revapi.previousGroupId` 和 `revapi.previousVersion`，不选择移动 SNAPSHOT，也不编译测试或运行 Docker。旧制品解析失败、缺字段、非法坐标、自比较、release groupId 不一致和 Revapi 失败均会阻断。
+
+PR/nightly 仅在 JDK 17 路径运行该入口；release 的 unsigned 与 signed/deploy 路径都在 staging 前运行。首版 bootstrap 不可作为后续版本的绕过方式。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏；当前没有预先配置的 ignore。
 
 ## 5. 发布
 

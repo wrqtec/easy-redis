@@ -7,7 +7,9 @@
 - 读者拒绝不在读白名单内的格式版本，**永不猜测**未知格式；
 - `s` 锁定 serializerId，禁止热切换序列化器（读到异构 id 直接报错）；
 - 缓存穿透 NULL 是带版本的专用 envelope（`"n":true`，见 `CacheNullEnvelope`），与缺失值、业务空对象、非法 null 输入严格区分；
-- 双格式 golden fixtures 随实现演进保留在各自模块测试中。
+- Jackson、Fastjson2、Kryo 各自在 `src/test/resources/compatibility/serializer-v1.properties` 保存固定 v1 envelope 字节；测试同时验证当前 writer 逐字节一致和当前 reader 直接读取静态样本。core 的 CacheNull 也有独立 v1 fixture，fixture 只能随代码评审显式更新，不能由测试自动重写。
+
+当前只有 v1 静态 golden；这不表示已经存在 v2 writer，也不表示跨 release 的旧读新写/新读旧、双格式滚动升级或降格式迁移已经执行。上述真实跨版本演练和 expand-contract 验收属于 ER-512。
 
 ## 升级（expand-contract）
 

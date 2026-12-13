@@ -15,11 +15,16 @@
  */
 package io.github.easyredis.serializer.jackson;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import io.github.easyredis.core.exception.RedisSerializationException;
 import io.github.easyredis.core.serializer.TypeRef;
@@ -42,10 +47,14 @@ class JacksonEasyRedisSerializerTests {
 		.build();
 
 	@Test
-	void goldenFixtureForStringPayloadIsStable() {
-		byte[] bytes = this.serializer.serialize("hello");
-		assertThat(new String(bytes, StandardCharsets.UTF_8))
-			.isEqualTo("{\"v\":1,\"s\":\"jackson\",\"t\":\"java.lang.String\",\"p\":\"hello\"}");
+	void goldenV1StringFixtureMatchesWriterExactly() {
+		assertThat(this.serializer.serialize("hello")).containsExactly(fixture("string.envelopeBase64"));
+	}
+
+	@Test
+	void goldenV1StringFixtureRestoresOriginalValue() {
+		String value = this.serializer.deserializeSelfDescribing(fixture("string.envelopeBase64"));
+		assertThat(value).isEqualTo("hello");
 	}
 
 	@Test
@@ -132,6 +141,19 @@ class JacksonEasyRedisSerializerTests {
 		assertThatThrownBy(() -> this.serializer.deserialize(broken, String.class))
 			.isInstanceOf(RedisSerializationException.class)
 			.hasMessageContaining("payload");
+	}
+
+	private static byte[] fixture(String key) {
+		Properties properties = new Properties();
+		try (InputStream input = JacksonEasyRedisSerializerTests.class
+			.getResourceAsStream("/compatibility/serializer-v1.properties")) {
+			assertThat(input).as("Jackson v1 compatibility fixture").isNotNull();
+			properties.load(input);
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+		return Base64.getDecoder().decode(properties.getProperty(key));
 	}
 
 }

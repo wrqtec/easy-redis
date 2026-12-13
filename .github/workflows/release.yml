@@ -63,6 +63,9 @@ jobs:
           "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
           -Pquality,release-artifacts,docker-verify clean verify
 
+      - name: Verify public API compatibility before staging
+        run: ./scripts/verify-api-compatibility.sh
+
       - name: Validate the release SBOM and real coordinates
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
 
@@ -215,6 +218,9 @@ jobs:
           ./mvnw --batch-mode --no-transfer-progress
           "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
           -Pquality,release-artifacts,release-signed clean verify
+
+      - name: Recheck public API compatibility in the signed build
+        run: ./scripts/verify-api-compatibility.sh
 
       - name: Sign aggregate SBOM
         env:

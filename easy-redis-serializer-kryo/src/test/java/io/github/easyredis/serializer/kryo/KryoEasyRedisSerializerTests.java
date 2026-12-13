@@ -15,11 +15,14 @@
  */
 package io.github.easyredis.serializer.kryo;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -45,16 +48,14 @@ class KryoEasyRedisSerializerTests {
 		.build();
 
 	@Test
-	void goldenEnvelopeStructureIsStable() {
-		byte[] bytes = this.serializer.serialize("hello");
-		String envelope = new String(bytes, StandardCharsets.UTF_8);
-		// byte-for-byte fixture: any Kryo version bump or registration change that
-		// alters the wire format fails here and must go through the migration policy
-		assertThat(envelope).isEqualTo("{\"v\":1,\"s\":\"kryo\",\"t\":\"java.lang.String\",\"p\":\"A2hlbGzv\"}");
-		String base64 = envelope.substring(envelope.indexOf("\"p\":\"") + 5, envelope.length() - 2);
-		assertThat(Base64.getDecoder().decode(base64)).isNotEmpty();
-		Object roundTrip = this.serializer.deserializeSelfDescribing(bytes);
-		assertThat(roundTrip).isEqualTo("hello");
+	void goldenV1StringFixtureMatchesWriterExactly() {
+		assertThat(this.serializer.serialize("hello")).containsExactly(fixture("string.envelopeBase64"));
+	}
+
+	@Test
+	void goldenV1StringFixtureRestoresOriginalValue() {
+		String value = this.serializer.deserializeSelfDescribing(fixture("string.envelopeBase64"));
+		assertThat(value).isEqualTo("hello");
 	}
 
 	@Test
@@ -120,6 +121,19 @@ class KryoEasyRedisSerializerTests {
 		finally {
 			pool.shutdownNow();
 		}
+	}
+
+	private static byte[] fixture(String key) {
+		Properties properties = new Properties();
+		try (InputStream input = KryoEasyRedisSerializerTests.class
+			.getResourceAsStream("/compatibility/serializer-v1.properties")) {
+			assertThat(input).as("Kryo v1 compatibility fixture").isNotNull();
+			properties.load(input);
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+		return Base64.getDecoder().decode(properties.getProperty(key));
 	}
 
 }
