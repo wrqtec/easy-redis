@@ -19,6 +19,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -116,6 +117,8 @@ final class LockSession {
 
 	private final LongSupplier nanoTime;
 
+	private final Map<String, LockSession> ownerSessions;
+
 	private final AtomicReference<LockState> state = new AtomicReference<>(LockState.ACQUIRING);
 
 	private final Deque<DefaultLockHandle> handles = new ArrayDeque<>();
@@ -132,6 +135,12 @@ final class LockSession {
 
 	LockSession(DefaultEasyRedisLock manager, Handler handler, String lockName, String ownerToken,
 			boolean fencingRequested, boolean watchdogMode, long leaseMillis, LongSupplier nanoTime) {
+		this(manager, handler, lockName, ownerToken, fencingRequested, watchdogMode, leaseMillis, nanoTime, null);
+	}
+
+	LockSession(DefaultEasyRedisLock manager, Handler handler, String lockName, String ownerToken,
+			boolean fencingRequested, boolean watchdogMode, long leaseMillis, LongSupplier nanoTime,
+			Map<String, LockSession> ownerSessions) {
 		this.manager = manager;
 		this.handler = handler;
 		this.lockName = lockName;
@@ -141,6 +150,7 @@ final class LockSession {
 		this.watchdogMode = watchdogMode;
 		this.leaseMillis = leaseMillis;
 		this.nanoTime = nanoTime;
+		this.ownerSessions = ownerSessions;
 	}
 
 	/**
@@ -345,6 +355,17 @@ final class LockSession {
 	void recordServerTime(long serverTimeMillis) {
 		if (serverTimeMillis > 0) {
 			this.lastServerTimeMillis.set(serverTimeMillis);
+		}
+	}
+
+	/**
+	 * Remove this session from its acquiring thread's registry. The registry is
+	 * concurrent because loss may be reported by the watchdog thread, whose own
+	 * {@link ThreadLocal} is unrelated to the acquiring thread.
+	 */
+	void deregisterFromOwner() {
+		if (this.ownerSessions != null) {
+			this.ownerSessions.remove(this.lockName, this);
 		}
 	}
 

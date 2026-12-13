@@ -194,8 +194,9 @@ final class DefaultEasyRedisLock implements EasyRedisLock, LockSession.Handler {
 	private LockSession attemptAcquire(String lockName, LockOptions options) {
 		boolean watchdogMode = options.getLeaseTime() == null;
 		long leaseMillis = watchdogMode ? this.settings.getLeaseTime().toMillis() : options.getLeaseTime().toMillis();
+		Map<String, LockSession> ownerSessions = this.sessionsByThread.get();
 		LockSession session = new LockSession(this, this, lockName, newOwnerToken(), options.isFencingEnabled(),
-				watchdogMode, leaseMillis, this.nanoTime);
+				watchdogMode, leaseMillis, this.nanoTime, ownerSessions);
 		WorkToken admission = admit(lockName);
 		LockScripts.Reply reply;
 		try {
@@ -218,7 +219,7 @@ final class DefaultEasyRedisLock implements EasyRedisLock, LockSession.Handler {
 		}
 		session.markAcquired(reply.getFencingToken(), reply.getServerTimeMillis());
 		this.admissions.put(session, admission);
-		this.sessionsByThread.get().put(lockName, session);
+		ownerSessions.put(lockName, session);
 		this.watchdog.track(session);
 		return session;
 	}
@@ -296,10 +297,7 @@ final class DefaultEasyRedisLock implements EasyRedisLock, LockSession.Handler {
 	}
 
 	private void deregisterSession(LockSession session) {
-		Map<String, LockSession> byName = this.sessionsByThread.get();
-		if (byName.get(session.getLockName()) == session) {
-			byName.remove(session.getLockName());
-		}
+		session.deregisterFromOwner();
 		this.watchdog.untrack(session);
 	}
 

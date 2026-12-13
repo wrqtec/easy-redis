@@ -532,6 +532,8 @@ try (LockHandle lock = redisLock.tryAcquire("order:123", Duration.ofSeconds(3))
 
 - fencing counter 的物理 key 由获取 Lua 在服务端从锁物理 key 推导：取锁 key 第一个非空 `{...}` hash tag（无 tag 则用整个 key），拼成 `{tag}:easyredis:fence`，与锁 key 必然同 slot，且不受实例 key prefix 影响（prefix 对锁模块不可见）。
 - 解锁唤醒通知由 Java 侧在解锁 Lua 返回“已删除”后通过 `PubSubOps.publish` 立即发布（channel `easyredis:lock:notify:<锁名>`，与订阅侧同走实例 channel prefix）；这是对本节“DEL 时发布解锁通知”的等价实现：Pub/Sub 本身 at-most-once，订阅先于获取、定时复查兜底，通知经 Lua 内 PUBLISH 或紧随其后的 Java 发布对等待者无语义差别，而后者避免了脚本 ARGV 携带原始 channel 名绕过序列化器的问题。
+- 等待者注册与唤醒订阅建立是一个失败原子操作：若首次 `subscribe` 抛出异常，必须在同一 registry 临界区内撤销本次 FIFO 节点和全局 waiter 计数、移除空队列并取消未发布的 waiter，再原样抛出异常；不得污染同锁或他锁的既有等待者。否则调用方拿不到注册句柄，无法通过 `finally` 归还预算，瞬时订阅故障会最终伪造为永久 `ER-LOCK-002`。
+- `LOST` 可由看门狗线程异步触发；会话注销必须移除**获取线程**的会话映射，不得读取看门狗自身的 `ThreadLocal`。丢失会话注销后，同线程下一次独立 `tryAcquire` 必须创建全新 owner/session，而不是重入旧 `LOST` 会话；旧 handle 仍按 fail-closed 契约在关闭时报告 `ER-LOCK-001`，`RELEASE_UNKNOWN` 不自动转为新获取。
 - 锁脚本固定注册进 ScriptRegistry（`easyredis.lock.acquire/renew/release/cleanup`），禁止任意 EVAL；脚本返回单一 bulk 字符串协议（`status [fence] <TIME 秒> <TIME 微秒>`），Java 侧据此同时维护 fencing token 与服务器时间观测（后向跳变超过容忍阈值产生 clock drift 告警，但绝不修改本地单调 deadline）。
 - 锁组件错误码族 `ER-LOCK-001`（LOCK_LOST）～`ER-LOCK-008`（CLOCK_DRIFT_DETECTED），消息前缀与 core 的 `ER-xxx` 体系一致；获取结果未知沿用 core 的 `ER-CMD-002`（RESULT_UNKNOWN）。
 

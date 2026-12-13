@@ -169,7 +169,19 @@ final class LockWaiterRegistry {
 			this.waiters.computeIfAbsent(lockName, (name) -> new ArrayDeque<>()).addLast(waiter);
 			this.totalWaiters++;
 			if (!this.subscriptions.containsKey(lockName)) {
-				this.subscriptions.put(lockName, this.subscriptionFactory.subscribe(lockName, this::dispatch));
+				try {
+					this.subscriptions.put(lockName, this.subscriptionFactory.subscribe(lockName, this::dispatch));
+				}
+				catch (RuntimeException | Error ex) {
+					Deque<Waiter> queue = this.waiters.get(lockName);
+					queue.removeLast();
+					this.totalWaiters--;
+					if (queue.isEmpty()) {
+						this.waiters.remove(lockName);
+					}
+					waiter.cancel();
+					throw ex;
+				}
 			}
 		}
 		return waiter;

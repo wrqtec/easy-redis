@@ -90,6 +90,34 @@ class LockWaiterRegistryTests {
 	}
 
 	@Test
+	void failedSubscriptionRollsBackWaiterRegistration() {
+		PubSubStubs.StubPubSubOps pubSub = new PubSubStubs.StubPubSubOps();
+		LockWaiterRegistry registry = newRegistry(pubSub, 1);
+		AtomicInteger subscribeAttempts = new AtomicInteger();
+		registry.setSubscriptionFactory((lockName, dispatcher) -> {
+			if (subscribeAttempts.getAndIncrement() == 0) {
+				throw new IllegalStateException("subscribe failed");
+			}
+			return pubSub.subscribe(LockWaiterRegistry.channelFor(lockName), dispatcher);
+		});
+
+		assertThatThrownBy(() -> registry.register("order:1")).isInstanceOf(IllegalStateException.class)
+			.hasMessage("subscribe failed");
+		assertThat(registry.waiterCount()).isZero();
+		assertThat(registry.subscriptionCount()).isZero();
+		assertThat(pubSub.totalSubscriptions()).isZero();
+
+		LockWaiterRegistry.Waiter waiter = registry.register("order:1");
+		assertThat(registry.waiterCount()).isEqualTo(1);
+		assertThat(registry.subscriptionCount()).isEqualTo(1);
+		registry.deregister(waiter);
+		assertThat(registry.waiterCount()).isZero();
+		assertThat(registry.subscriptionCount()).isZero();
+		assertThat(pubSub.totalSubscriptions()).isZero();
+		assertThat(subscribeAttempts).hasValue(2);
+	}
+
+	@Test
 	void waiterBudgetIsEnforcedAndRecoveredAfterDeregistration() {
 		PubSubStubs.StubPubSubOps pubSub = new PubSubStubs.StubPubSubOps();
 		LockWaiterRegistry registry = newRegistry(pubSub, 2);

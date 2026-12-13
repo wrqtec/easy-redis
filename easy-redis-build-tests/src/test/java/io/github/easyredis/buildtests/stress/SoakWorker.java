@@ -87,6 +87,7 @@ public final class SoakWorker {
 					}
 					faultErrors++;
 					faults = attempts;
+					state.setProperty("lastFaultError", ex.toString());
 					Thread.sleep(50);
 				}
 				if ((attempts % 20) == 0) {

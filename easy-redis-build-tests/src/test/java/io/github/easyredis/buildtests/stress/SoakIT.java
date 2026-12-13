@@ -146,7 +146,11 @@ class SoakIT {
 						}
 						else if ("RUNNING".equals(current.getProperty("status"))
 								&& now - lastProgress.get(kind) > Duration.ofMinutes(2).toNanos()) {
-							throw new AssertionError(kind + " made no progress for two minutes");
+							dumpThreads(process, output, kind);
+							throw new AssertionError(kind + " made no successful progress for two minutes; attempts="
+									+ current.getProperty("attempts") + ", faultErrors=" + current.getProperty("faultErrors")
+									+ ", lastFaultError=" + current.getProperty("lastFaultError") + ", threadDump="
+									+ output.resolve(kind + "-threaddump.txt").toAbsolutePath());
 						}
 					}
 				}
@@ -275,6 +279,32 @@ class SoakIT {
 				output.resolve("fault-window.txt").toAbsolutePath().toString())
 			.redirectErrorStream(true)
 			.redirectOutput(output.resolve(kind + ".log").toFile());
+	}
+
+	/**
+	 * Capture the stalled worker's thread dump before teardown destroys the evidence.
+	 * Best-effort: diagnostics must never mask the original failure.
+	 */
+	private static void dumpThreads(Process process, Path output, String kind) {
+		try {
+			Path dump = output.resolve(kind + "-threaddump.txt");
+			String jcmd = System.getProperty("java.home") + File.separator + "bin" + File.separator + "jcmd";
+			// the module compiles at the Java 8 baseline but always runs on JDK 17+
+			long pid = (Long) Process.class.getMethod("pid").invoke(process);
+			Process capture = new ProcessBuilder(jcmd, Long.toString(pid), "Thread.print")
+				.redirectErrorStream(true)
+				.redirectOutput(dump.toFile())
+				.start();
+			if (!capture.waitFor(30, TimeUnit.SECONDS)) {
+				capture.destroyForcibly();
+			}
+		}
+		catch (IOException | InterruptedException | ReflectiveOperationException ex) {
+			if (ex instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+			}
+			System.err.println("thread dump capture failed for " + kind + ": " + ex);
+		}
 	}
 
 	/**

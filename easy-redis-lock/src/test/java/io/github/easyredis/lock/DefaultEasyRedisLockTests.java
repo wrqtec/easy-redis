@@ -366,6 +366,30 @@ class DefaultEasyRedisLockTests {
 	}
 
 	@Test
+	void watchdogLossAllowsFreshAcquisitionOnTheSameThread() throws Exception {
+		LockTestSupport.StubClient stub = new LockTestSupport.StubClient();
+		acquireOk(stub.scripts());
+		AtomicInteger renewals = new AtomicInteger();
+		stub.scripts().on(LockScripts.RENEW_LOCK_SCRIPT, (keys, args) -> {
+			String status = renewals.incrementAndGet() == 1 ? "0" : "1";
+			return (status + "  1700000000 0").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		});
+		releaseOk(stub.scripts());
+		DefaultEasyRedisLock manager = newManager(stub);
+		LockHandle lost = manager.tryAcquire("order:1", WAIT).orElseThrow(() -> new AssertionError("acquire failed"));
+		awaitCondition(() -> lost.getState() == LockState.LOST, "session lost after renewal loss");
+
+		LockHandle replacement = manager.tryAcquire("order:1", WAIT)
+			.orElseThrow(() -> new AssertionError("fresh acquisition after loss failed"));
+		assertThat(replacement.getOwnerToken()).isNotEqualTo(lost.getOwnerToken());
+		assertThat(replacement.getState()).isEqualTo(LockState.HELD);
+		assertThatThrownBy(lost::close).isInstanceOf(LockLostException.class);
+		replacement.close();
+		assertThat(manager.admissionCount()).isZero();
+		manager.close();
+	}
+
+	@Test
 	void fixedLeaseExpiresToLostOnMonotonicDeadline() throws Exception {
 		LockTestSupport.StubClient stub = new LockTestSupport.StubClient();
 		acquireOk(stub.scripts());
