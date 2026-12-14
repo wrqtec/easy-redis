@@ -6,7 +6,8 @@
 
 当前处于 **M5 进行中**（ER-501）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。Redis 5/6/7/8 精确版本矩阵和真实故障矩阵持续认证断连、未知结果、Sentinel 切换、非空 slot ASK/MOVED 与资源回收。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
 
-- 快速开始：[docs/quickstart.md](docs/quickstart.md)；配置全集：[docs/config.md](docs/config.md)；已知限制：[docs/limitations.md](docs/limitations.md)。
+- 文档导航：[快速开始](docs/quickstart.md) · [组件指南](docs/components.md) · [部署指南](docs/deployment.md) · [安全指南](docs/security.md) · [配置全集](docs/config.md) · [排障指南](docs/troubleshooting.md) · [FAQ](docs/faq.md) · [已知限制](docs/limitations.md)。
+- 可运行示例：`examples/simplest`、`examples/named-multi-instance`、`examples/pubsub`、`examples/pipeline`，以及覆盖锁、限流、幂等、Bloom、Cache 的 [`examples/components`](examples/components/README.md)；真实 Redis 示例通过 `-Pdocker-verify` 执行。
 - Core 与 Boot 2.7：Java 8 字节码基线。
 - Boot 3.x：Java 17 字节码基线。
 - 主构建：JDK 17；额外 CI 使用 JDK 21 和 JDK 25。
@@ -43,7 +44,7 @@ bash scripts/verify-soak.sh PT1M
 bash scripts/verify-performance.sh PT10S PT2S
 ```
 
-详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。`examples/` 下的 smoke 模块只做装配烟雾验证；含真实 Redis 的可运行示例随 ER-150（四模式 TCK）交付。只读监控的启用、安全边界、Grafana/告警及 opt-in 真实 Chrome 冒烟和采集微基准命令见 [配置与监控文档](docs/config.md#9-只读监控控制台) 与 [观测 runbook](docs/observability/runbook.md)。
+详细质量、发布和消费端契约见 [docs/build.md](docs/build.md)。示例模块同时包含无 Redis 的装配测试和使用 Testcontainers 的真实 Redis Failsafe 测试；后者需要 Docker，Docker 不可用会明确失败。只读监控的启用、安全边界、Grafana/告警及 opt-in 真实 Chrome 冒烟和采集微基准命令见 [配置与监控文档](docs/config.md#9-只读监控控制台) 与 [观测 runbook](docs/observability/runbook.md)。
 
 ## 许可
 

@@ -74,10 +74,10 @@
 |---|---|---|---|
 | `tls.enabled` | Boolean | `false` | 是否使用 TLS 连接。 |
 | `tls.verify-peer` | Boolean | `true` | 是否校验对端主机名。仅在受控测试环境可关闭。 |
-| `tls.keystore-path` | String | 无 | **保留字段**，core 转换不消费。双向 TLS 客户端证书通过连接工厂 customizer SPI 提供，不走配置文件（私钥不落配置）。 |
-| `tls.keystore-password` | String | 无 | 保留字段，脱敏。 |
-| `tls.truststore-path` | String | 无 | 保留字段，core 转换不消费；自定义信任材料走 customizer SPI。 |
-| `tls.truststore-password` | String | 无 | 保留字段，脱敏。 |
+| `tls.keystore-path` | String | 无 | **保留字段**，core 与 Boot 均不消费；当前没有通过该属性或公共 customizer 配置 mTLS 客户端证书的入口。 |
+| `tls.keystore-password` | String | 无 | 保留字段，core 与 Boot 均不消费；即使配置也不会加载私钥，仍按敏感值脱敏。 |
+| `tls.truststore-path` | String | 无 | 保留字段，core 与 Boot 均不消费；CA 证书必须导入运行 JVM 的信任库，不能依赖此属性。 |
+| `tls.truststore-password` | String | 无 | 保留字段，core 与 Boot 均不消费；仍按敏感值脱敏。 |
 
 ### 2.4 连接池（`pool.*`）
 
@@ -224,8 +224,6 @@ management:
 ```yaml
 easy:
   redis:
-    mode: standalone                 # default 实例（未配置 instances 时唯一的实例）
-    nodes: 127.0.0.1:6379
     instances:
       session:
         mode: standalone
@@ -238,10 +236,12 @@ easy:
         critical: false              # 辅助实例故障不拖垮 readiness
         cluster:
           max-redirects: 3
-    primary-instance: session        # 未限定符注入路由到 session
+    primary-instance: session        # sessionRedisClient + easyRedisClient 别名
 ```
 
-实例名规则：`[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。命名实例不继承顶层值——`session` 不会拿到顶层的 `nodes`。
+实例名规则：`[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。命名实例不继承顶层值——`session` 不会拿到顶层的 `nodes`。本例没有顶层连接属性，因此没有 default，`session` 可以安全占用 `easyRedisClient` 别名。
+
+若同时配置顶层 `nodes` 与 `primary-instance: session`，default 已占用 `easyRedisClient`，Boot 2/3 会抛出别名冲突并终止启动，不能依赖 bean overriding。需要 default Primary 时删除 `primary-instance`，其他实例通过 `@Qualifier("sessionRedisClient")` 注入；需要命名 Primary 时删除顶层连接属性。
 
 ## 5. 配置热更新
 

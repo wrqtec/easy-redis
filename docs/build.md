@@ -112,6 +112,25 @@ bash scripts/verify-performance.sh PT10S PT2S
 
 `target/performance/summary.tsv` 包含三模式 sync/async、64 B/4 KiB、Pipeline/ZSET、raw Lettuce 基线、锁、缓存与观测开关共 27 个真实 Redis 场景；`jmh-serializer.json` 是 Jackson/Fastjson2/Kryo 的独立 JMH 微基准。`lettuce-comparison.tsv` 分别比较 64 B/4 KiB 的 sync/async 吞吐和 p50；正式 `PT10S` 运行中任一封装开销达到 5% 都使脚本失败，不能用另一指标或另一负载抵消。报告必须同时阅读分位数、吞吐、分配和 GC，短时长运行只验证工具。
 
+### 示例与文档验证（ER-513）
+
+`examples/components` 是锁、限流、幂等、Bloom 和 Cache 的真实 Java 示例；Surefire 覆盖 disabled/lazy wiring，Failsafe 使用 Testcontainers Standalone Redis 执行五组件并断言结果。文档中的短代码块不直接参与编译，编译门禁落在这些真实 Java 源文件上。
+
+```bash
+# 新模块及其依赖的非 Docker 定向门禁
+./mvnw --batch-mode --no-transfer-progress -Pquality -pl examples/components -am verify
+
+# 新模块真实 Redis 门禁；先安装同工作树依赖，避免 reactor 中无关 IT 阻断定向运行
+./mvnw --batch-mode --no-transfer-progress -pl examples/components -am -DskipTests install
+./mvnw --batch-mode --no-transfer-progress -pl examples/components -Pquality,docker-verify verify
+
+# 最终全量验收
+./mvnw --batch-mode --no-transfer-progress -Pquality clean verify
+./mvnw --batch-mode --no-transfer-progress -Pquality,docker-verify clean verify
+```
+
+Docker 不可用必须失败，不能通过 skip 把示例标为已验收。五组件示例只证明 Standalone 真实调用；不宣称 Sentinel、Cluster、TLS 或滚动升级验收通过。
+
 ## 4. API 兼容基线
 
 项目尚无公开稳定版本，不能凭空比较“上一版本”。统一入口与失败关闭自测为：

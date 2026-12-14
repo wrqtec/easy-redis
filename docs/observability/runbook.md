@@ -181,7 +181,7 @@
 - 对账步骤：
   1. 按标签确认 UNKNOWN 集中在哪个实例、哪个命令族、哪个时间窗。
   2. 用慢日志与该窗口的 p99 判断是否先出现延迟/超时（先慢后 UNKNOWN = 超时类；无慢日志直接 UNKNOWN = 连接/拓扑类）。
-  3. 对受影响的业务 key 做幂等性核对：读路径可直接重读校验；写路径依赖业务的幂等设计（v0.1 没有内置幂等框架，M2 幂等组件上线前由业务侧对账）。
+  3. 对受影响的业务 key 做幂等性核对：读路径可重读校验；写路径使用业务唯一约束、外部对账，或已接入的 `IdempotencyStore` 状态与结果回放。`IdempotencyUnknownException`、`EXPIRED_UNKNOWN` 严格按上文“幂等 EXPIRED_UNKNOWN 的人工对账”处理，禁止盲目自动重放。
   4. 若 UNKNOWN 伴随 readiness 变化或连接重建，按下节排查实例健康。
 
 ## Readiness 503 排查路径

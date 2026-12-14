@@ -87,7 +87,45 @@ class LettuceScriptOpsTests {
 		assertThat(harness.callArgs.get(0)[0]).isEqualTo(INCR_SCRIPT.getSha1());
 		byte[][] keys = (byte[][]) harness.callArgs.get(0)[2];
 		assertThat(string(keys[0])).isEqualTo("app:counter");
-		assertThat(harness.callArgs.get(0)[3]).isInstanceOf(byte[][].class);
+		byte[][] arguments = (byte[][]) harness.callArgs.get(0)[3];
+		assertThat(string(arguments[0])).isEqualTo("S:2");
+	}
+
+	@Test
+	void rawScriptArgumentsBypassTheBusinessSerializer() {
+		Harness harness = harness();
+		ScriptManager scripts = new ScriptManager("test");
+		LettuceScriptOps ops = harness.scriptOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT, scripts, false);
+		ops.register(INCR_SCRIPT);
+		byte[] binary = new byte[] { 0, 1, 2 };
+
+		byte[] result = ops.executeRaw("incr-by", Collections.singletonList("counter"),
+				Arrays.asList("raw", 2L, true, 'x', binary));
+
+		assertThat(result).isEqualTo(bytes("S:done"));
+		byte[][] arguments = (byte[][]) harness.callArgs.get(0)[3];
+		assertThat(string(arguments[0])).isEqualTo("raw");
+		assertThat(string(arguments[1])).isEqualTo("2");
+		assertThat(string(arguments[2])).isEqualTo("true");
+		assertThat(string(arguments[3])).isEqualTo("x");
+		assertThat(arguments[4]).containsExactly(0, 1, 2).isNotSameAs(binary);
+	}
+
+	@Test
+	void rawScriptRejectsStructuredAndNullArgumentsBeforeDispatch() {
+		Harness harness = harness();
+		ScriptManager scripts = new ScriptManager("test");
+		scripts.register(INCR_SCRIPT);
+		LettuceScriptOps ops = harness.scriptOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT, scripts, false);
+
+		assertThatThrownBy(() -> ops.executeRaw("incr-by", Collections.singletonList("counter"),
+				Collections.singletonList(new Object())))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("argument 0");
+		assertThatThrownBy(
+				() -> ops.executeRaw("incr-by", Collections.singletonList("counter"), Collections.singletonList(null)))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThat(harness.calls).isEmpty();
 	}
 
 	@Test
@@ -170,6 +208,23 @@ class LettuceScriptOpsTests {
 
 		assertThat(result).isEqualTo("done");
 		assertThat(harness.calls).containsExactly("evalsha");
+	}
+
+	@Test
+	void asyncRawScriptArgumentsBypassTheBusinessSerializer() throws Exception {
+		Harness harness = harness();
+		ScriptManager scripts = new ScriptManager("test");
+		LettuceAsyncScriptOps ops = harness.asyncScriptOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT, scripts,
+				false);
+		scripts.register(INCR_SCRIPT);
+
+		byte[] result = ops.executeRaw("incr-by", Collections.singletonList("counter"), Arrays.asList("raw", 2L))
+			.get(5, TimeUnit.SECONDS);
+
+		assertThat(result).isEqualTo(bytes("S:done"));
+		byte[][] arguments = (byte[][]) harness.callArgs.get(0)[3];
+		assertThat(string(arguments[0])).isEqualTo("raw");
+		assertThat(string(arguments[1])).isEqualTo("2");
 	}
 
 	@Test

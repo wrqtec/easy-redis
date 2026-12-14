@@ -497,7 +497,7 @@
   覆盖旧读新写、配置 expand-contract、序列化 golden fixtures、BF/cache 元数据和滚动发布。
   **验收**：升级与回滚步骤可重复执行；混合版本期间无未声明的数据格式断裂。
 
-- [ ] **ER-513 完成用户文档和示例**
+- [x] **ER-513 完成用户文档和示例**
   完成 README、config、components、四种模式、多实例、锁/限流/幂等/BF/缓存、监控、TLS/ACL、故障处理和 FAQ。
   **验收**：示例编译并通过冒烟；文档明确最终一致、Pub/Sub 丢失、非 RedLock、非 MQ、非分布式事务等边界。
 

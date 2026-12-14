@@ -63,14 +63,19 @@ final class LettuceAsyncScriptOps extends OpsSupport implements AsyncScriptOps {
 
 	@Override
 	public <T> CompletableFuture<T> execute(String name, List<String> keys, List<Object> args, Class<T> resultType) {
-		return executeRaw(name, keys, args).thenApply(raw -> decodeValue(raw, resultType));
+		return executeRegistered(name, keys, args, false).thenApply(raw -> decodeValue(raw, resultType));
 	}
 
 	@Override
 	public CompletableFuture<byte[]> executeRaw(String name, List<String> keys, List<Object> args) {
+		return executeRegistered(name, keys, args, true);
+	}
+
+	private CompletableFuture<byte[]> executeRegistered(String name, List<String> keys, List<Object> args,
+			boolean rawArgs) {
 		LuaScript script = this.scriptManager.require(name);
 		byte[][] encodedKeys = encodeKeys(keys);
-		byte[][] encodedArgs = encodeArgs(args);
+		byte[][] encodedArgs = rawArgs ? encodeRawScriptArgs(args) : encodeArgs(args);
 		enforceScriptSameSlot(encodedKeys);
 		return this.executor.executeAsync("script:evalsha", false, sizeOf(encodedKeys) + sizeOf(encodedArgs),
 				scriptDetail(name),

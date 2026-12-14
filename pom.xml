@@ -315,6 +315,7 @@
                 <module>examples/simplest</module>
                 <module>examples/named-multi-instance</module>
                 <module>examples/cluster</module>
+                <module>examples/components</module>
                 <module>examples/pubsub</module>
                 <module>examples/pipeline</module>
                 <module>examples/graceful-shutdown</module>

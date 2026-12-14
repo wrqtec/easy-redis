@@ -15,6 +15,7 @@
  */
 package io.github.easyredis.lock;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
@@ -314,8 +315,8 @@ final class DefaultEasyRedisLock implements EasyRedisLock, LockSession.Handler {
 
 	private LockScripts.Reply runScript(String name, List<String> keys, List<Object> args) {
 		try {
-			return this.rootScope.capture()
-				.call(() -> LockScripts.Reply.parse(this.client.script().execute(name, keys, args, String.class)));
+			byte[] reply = this.rootScope.capture().call(() -> this.client.script().executeRaw(name, keys, args));
+			return LockScripts.Reply.parse((reply != null) ? new String(reply, StandardCharsets.UTF_8) : null);
 		}
 		catch (RuntimeException ex) {
 			throw ex;

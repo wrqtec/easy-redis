@@ -199,22 +199,27 @@ class BloomFormatCompatibilityTests {
 
 		@Override
 		public <T> T execute(String name, List<String> keys, List<Object> args, Class<T> resultType) {
-			this.calls.add(new ScriptCall(name, keys, args));
-			if (BloomScripts.ENSURE_SCRIPT.equals(name)) {
-				return resultType.cast("0");
-			}
-			if (BloomScripts.CURRENT_SCRIPT.equals(name)) {
-				return resultType.cast(this.fixture.getProperty("current.reply"));
-			}
-			if (BloomScripts.ADD_SCRIPT.equals(name)) {
-				return resultType.cast("7 1");
-			}
-			throw new UnsupportedOperationException(name);
+			byte[] reply = executeRaw(name, keys, args);
+			return (reply != null) ? resultType.cast(new String(reply, StandardCharsets.UTF_8)) : null;
 		}
 
 		@Override
 		public byte[] executeRaw(String name, List<String> keys, List<Object> args) {
-			throw new UnsupportedOperationException(name);
+			this.calls.add(new ScriptCall(name, keys, args));
+			String reply;
+			if (BloomScripts.ENSURE_SCRIPT.equals(name)) {
+				reply = "0";
+			}
+			else if (BloomScripts.CURRENT_SCRIPT.equals(name)) {
+				reply = this.fixture.getProperty("current.reply");
+			}
+			else if (BloomScripts.ADD_SCRIPT.equals(name)) {
+				reply = "7 1";
+			}
+			else {
+				throw new UnsupportedOperationException(name);
+			}
+			return (reply != null) ? reply.getBytes(StandardCharsets.UTF_8) : null;
 		}
 
 		@Override

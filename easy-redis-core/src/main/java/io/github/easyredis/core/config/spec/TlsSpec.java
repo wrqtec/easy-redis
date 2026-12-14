@@ -18,10 +18,10 @@ package io.github.easyredis.core.config.spec;
 /**
  * Binding DTO for TLS properties. This is a binding DTO, not the runtime model — see
  * {@link RedisSpec}. Only {@link #enabled} and {@link #verifyPeer} are consumed by the
- * core conversion ({@link io.github.easyredis.core.config.TlsSettings}); the
- * keystore/truststore fields are reserved for Boot-layer wiring, because custom trust
- * material is deliberately supplied through the connection-factory customizer SPI rather
- * than through properties, so private keys never sit in configuration files.
+ * core conversion ({@link io.github.easyredis.core.config.TlsSettings}). The
+ * keystore/truststore fields are reserved and are not currently consumed by the Boot
+ * layers; trust material must come from the runtime JVM. No public mutual-TLS or custom
+ * native-client configuration recipe is currently provided.
  *
  * @author Easy Redis contributors
  */

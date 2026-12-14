@@ -224,42 +224,36 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 easy:
   redis:
     mode: standalone            # standalone / sentinel / cluster / master-replica
-    host: 127.0.0.1
-    port: 6379
+    nodes: 127.0.0.1:6379
     password: xxx
     database: 0                 # Cluster 只允许 0；非 0 时启动校验失败而非静默忽略
-    timeout: 3s                 # 命令超时
+    command-timeout: 3s
     connect-timeout: 2s
     key-prefix: ""              # 全局 key 前缀，默认空
-    # 注：序列为示意草模型；v0.1 实现中序列化器经 bean/SPI 绑定（CodecBinding 条件装配），
-    # 不存在 easy.redis.serializer 属性键。权威属性全集见 docs/config.md。
+    # 序列化器经 bean/SPI 绑定，不存在 easy.redis.serializer 属性键。
+    # 权威属性全集见 docs/config.md；只配置当前 mode 对应的 cluster/sentinel 子树。
     pool:
       max-active: 32
       max-idle: 16
       min-idle: 4
       max-wait: 1s
-    cluster:
-      max-redirects: 5
-      topology-refresh: 30s     # 定时拓扑刷新
-    sentinel:
-      master: mymaster
-    instances:                  # 多实例：每个 key 是一个实例名，属性结构与上面一致
+    instances:                  # 多实例：每个 key 是一个实例名，配置不继承顶层值
       session:
         mode: sentinel
         sentinel:
           master: mymaster
-        nodes: 10.0.1.1:26379,10.0.1.2:26379
+          nodes: 10.0.1.1:26379,10.0.1.2:26379
       cache:
         mode: standalone
-        host: 10.0.2.1
+        nodes: 10.0.2.1:6379
 ```
 
 ### 5.3 多实例 Bean 注册实现思路
 
 1. 装配模块通过本 Boot 线的 `Binder` **一次性绑定整棵配置树**，完成跨字段校验后生成不可变 `EasyRedisRegistryConfig`。配置绑定、校验和 BeanDefinition 注册只走这一条路径，避免 Registrar、`@ConfigurationProperties` 和 `@Bean` 各自重复绑定；
 2. `ImportBeanDefinitionRegistrar` 只负责声明 BeanDefinition，不在注册阶段连接 Redis。每个实例注册一个 `EasyRedisClientFactoryBean`（`getObjectType()` 明确、singleton、延迟到正常依赖注入阶段创建），由 core 工厂创建 `EasyRedisConnectionFactory` 与稳定 `EasyRedisClient` 路由门面；
-3. **命名与注入**：default 使用 `easyRedisClient`，命名实例使用 `{name}RedisClient`。`primary-instance` 始终只对目标 BeanDefinition 设置 primary；仅当容器不存在 `easyRedisClient` Bean/别名时，才把该名称注册为 Primary 别名。因此 default 与 `primary-instance: session` 共存时，session 通过 primary 参与按类型注入，default 保留 `easyRedisClient` 名称且不再注册重复别名。其他同名 Bean、别名或 primary 冲突默认启动失败，不能依赖 `allow-bean-definition-overriding=true` 静默覆盖。确需用户完全替换时提供显式 `easy.redis.enabled=false` 或 SPI 定制入口；
-4. **默认实例规则**：只有顶层存在连接属性（如 `host`/`nodes`）时才创建 `default`，仅配置 `instances` 时不得隐式连接 `127.0.0.1`。未指定 Primary 且存在 default 时以 default 为 Primary，否则不设 Primary；按类型无 Qualifier 注入在多实例无 Primary 时应失败并提示；
+3. **命名与注入**：default 使用 `easyRedisClient`，命名实例使用 `{name}RedisClient`。`primary-instance` 对目标 BeanDefinition 设置 primary；命名 Primary 仅在容器不存在 `easyRedisClient` Bean/别名时注册该别名。若顶层连接属性已创建 default，再设置 `primary-instance: session` 会因 `easyRedisClient` 已被占用而抛出 `IllegalStateException`，不得跳过冲突或依赖 `allow-bean-definition-overriding=true` 静默覆盖。合法选择是移除顶层隐式 default、只保留命名 Primary，或保留 default Primary 并用 `@Qualifier("{name}RedisClient")` 注入其他实例。确需用户完全替换时提供显式 `easy.redis.enabled=false` 或 SPI 定制入口；
+4. **默认实例规则**：只有顶层存在连接属性（当前为 `nodes`）时才创建 `default`，仅配置 `instances` 时不得隐式连接 `127.0.0.1`。未指定 Primary 且存在 default 时以 default 为 Primary，否则不设 Primary；按类型无 Qualifier 注入在多实例无 Primary 时应失败并提示；
 5. 实例名限制为 `[a-z][a-z0-9-]*`，禁止 `default`、`manager` 等保留名及 Bean 名冲突；实例级配置整体替换，未配置项回退框架默认值而非顶层实例值；
 6. `EasyRedisManager` 只保存实例目录和路由，不持有另一套连接。动态重建由每个 `EasyRedisClient` 内部 generation 完成，Manager 中的对象身份与已注入引用保持稳定。
 
@@ -440,7 +434,7 @@ public void onOrderPaid(OrderEvent event) { ... }
 ### 8.6 Pipeline、Lua、SCAN 与事务的准确边界
 
 - **Pipeline 只是批量发送，不是事务、不保证原子性**。使用独占连接，回调只收集带类型异步句柄，关闭 autoFlush 后统一 flush，在一个总 deadline 内等待。每条命令统一返回 `SUCCESS/FAILED/NOT_SENT/UNKNOWN`，所有模式都携带部分结果，Cluster 另带节点分组；达到 deadline 后停止新增并收集全部句柄终态。只有 autoFlush 已恢复、协议状态正常且所有句柄终态明确时才归还连接，否则关闭/废弃；本地取消 Future 不是服务端未执行证明。批量受 `maxCommands/maxBytes` 双上限约束；
-- **Lua** 的所有 `KEYS` 必须同 slot，由 `KeyCodec` 加前缀，字面 key 禁止。业务连接只执行预注册审核脚本的 `EVALSHA`；独立 `ScriptManager` 使用受控管理连接/凭据在当前目标节点 SCRIPT LOAD，处理扩容、新节点、SCRIPT FLUSH 和 NOSCRIPT，加载成功前业务请求显式失败并告警，**不用业务连接偷偷回退任意 EVAL**。若部署方明确不给运行时脚本管理权限，则 NOSCRIPT 直接抛 `ScriptUnavailableException`。安全边界是可信脚本、参数校验和服务端账号授权，不宣称 Redis 5/6/7 ACL 都能沙箱化 `redis.call()`；EVALSHA 缓存按节点维护；
+- **Lua** 的所有 `KEYS` 必须同 slot，由 `KeyCodec` 加前缀，字面 key 禁止。业务连接只执行预注册审核脚本的 `EVALSHA`；独立 `ScriptManager` 使用受控管理连接/凭据在当前目标节点 SCRIPT LOAD，处理扩容、新节点、SCRIPT FLUSH 和 NOSCRIPT，加载成功前业务请求显式失败并告警，**不用业务连接偷偷回退任意 EVAL**。若部署方明确不给运行时脚本管理权限，则 NOSCRIPT 直接抛 `ScriptUnavailableException`。安全边界是可信脚本、参数校验和服务端账号授权，不宣称 Redis 5/6/7 ACL 都能沙箱化 `redis.call()`；EVALSHA 缓存按节点维护。锁、限流、幂等、Bloom 与缓存的内部 Lua 使用 `ScriptOps.executeRaw`：ARGV 只接受原始字节和字符串/数值/布尔/字符标量，绕过业务值序列化器；回复 bulk-string 按 UTF-8 解码，不得经 `execute(..., String.class)` 进入 Jackson 等业务值序列化器。公开 typed execute 的 ARGV 与结果仍按配置的 serializer 处理业务对象；
 - **SCAN** 的 `ScanCursor` 实现 `AutoCloseable`，提前终止必须释放 generation 引用。单机封装原生游标；Cluster 逐 master 扫描，复合游标包含节点集合、位置、拓扑 epoch 与 generation。epoch 不兼容时抛 `StaleScanCursorException`，只有显式 restart API 才从头扫描，不能无提示拼接两代游标。SCAN 允许重复，resharding 不保证恰好一次；只扫 master。固定前缀写入 MATCH 前按 Redis glob 规则转义，返回结果默认剥离物理前缀、还原逻辑 key；
 - **原生 MULTI/EXEC** 使用有界 direct master 连接，不复用 Cluster/MasterReplica 顶层路由连接。callback 先在本地缓冲命令并校验 Cluster 单 slot，成功返回后才借连接、发送 MULTI 与业务命令；callback 或跨槽校验失败不发送业务命令。EXEC 后逐命令返回真实 outcome，明确无回滚、无跨 slot、无自动重试，也不提供以"分布式事务"命名的 API；
 - **同步优先**：v0.1 只承诺同步 API，内部可使用 Lettuce async 实现；异步/响应式 API 在同步契约稳定后单独评审，避免过早暴露 Lettuce Future 导致封装泄漏。
@@ -650,7 +644,7 @@ public User getUser(Long id) { ... }
 用户可替换的扩展点：真正全局的基础设施 Bean 使用 `@ConditionalOnMissingBean`；**实例级单例策略的内置默认不注册成会被条件注解误判的全局容器 Bean**，而由 `InstanceContext` 在缺少用户候选时提供。容器通过 `ObjectProvider` 分别收集未限定实例的全局 Bean 与 `@EasyRedisInstance("name")` 专属 Bean（该注解以 Spring `@Qualifier` 为元注解，Boot2/Boot3 使用相同语义），专属优先、全局兜底；同层多个单例候选或实例名不存在均启动失败。集合型 SPI 收集全部并按实例过滤、`@Order` 排序，增加一个实例专属 Bean 不得抑制全局默认或其他实例扩展：
 
 1. `EasyRedisSerializer` —— 自定义序列化；
-2. `ConnectionFactoryCustomizer` —— 连接工厂后置定制（如自定义 SSL、DNS 解析）；
+2. `ConnectionFactoryCustomizer` —— 在首次建连前定制公开 `EasyRedisConnectionFactory` 生命周期/超时行为；当前接口不暴露原生 Lettuce client 或 SSL/DNS 建造器，不能把自定义 SSL、DNS 作为已交付用法；
 3. `KeyPrefixStrategy` —— 前缀生成策略（如按租户动态前缀）；
 4. `SlowCommandListener` —— 慢命令自定义处理（接告警系统）；
 5. `LockFailureHandler` / `RateLimitRejectHandler` —— 组件拒绝时的行为（抛异常/返回默认值/降级）；任何 Handler 都不得把"未获得锁"改成"已持锁成功"，限流降级必须受显式 fail-open/fail-closed 策略约束；
@@ -685,7 +679,7 @@ public User getUser(Long id) { ... }
 | 能力 | 实现思路 | 权衡 |
 |---|---|---|
 | **ACL 支持** | 配置项支持 `username` + `password`（Redis 6+ ACL），最小权限账号接入 | 兼容 Redis 5（仅 password），文档给出版本差异说明 |
-| **TLS 加密传输** | Lettuce `SslOptions`：最低 TLS 1.2、优先 1.3，主机名验证默认开启，支持 CA/PEM 与可选 mTLS client key/cert；禁用弱协议/套件，证书/私钥轮换通过受控 generation 重建 | 加密有 CPU 开销；跨机房/跨云必须启用，关闭验证只能显式用于受控测试 |
+| **TLS 加密传输** | 当前通过 RedisURI 提供 `tls.enabled` 与默认开启的 `tls.verify-peer`，信任材料由运行 JVM 提供；keystore/truststore 配置字段保留但尚未接线，公共 customizer 不暴露原生 Lettuce client。最低 TLS 版本、CA/PEM、mTLS 与证书轮换仍是后续安全设计目标，不得作为现有能力或已验收项 | 加密有 CPU 开销；跨机房/跨云必须启用并验证 JVM 信任链，关闭验证只能显式用于受控测试 |
 | **凭据保护** | 密码在任何日志/异常信息/Actuator 端点中脱敏；文档指引与 Jasypt、Nacos 加密配置、Vault 等凭据方案集成（不绑定具体实现） | starter 不自研加密，凭据管理是配置中心/KMS 的职责 |
 | **危险命令管控** | `FLUSHALL/FLUSHDB/CONFIG/DEBUG/SHUTDOWN/KEYS` 不进入业务 API；如确需运维操作，走独立 `EasyRedisAdminClient`，且 `easy.redis.admin.enabled` 默认 `false` | 误调用清库是 Redis 最恶性事故之一；管理面与业务面物理隔离，比"文档警告"有效 |
 | **审计日志** | 管理操作先同步持久化 INTENT，失败则禁止执行；完成后写 OUTCOME，OUTCOME 失败保留 INTENT、将管理结果标 UNKNOWN 并告警对账，不能假装回滚已执行的管理动作。`AuditEventSink` 可提供本地 append-only 缓冲后异步转发 SIEM；业务审计默认关闭 | KMS/SIEM 为扩展点，不自建全局审计平台；审计可用性与管理面可用性存在明确权衡 |

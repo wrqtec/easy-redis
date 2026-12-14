@@ -76,8 +76,6 @@ public class GreetingService {
 ```yaml
 easy:
   redis:
-    mode: standalone
-    nodes: 127.0.0.1:6379
     instances:
       session:
         mode: standalone
@@ -85,11 +83,12 @@ easy:
     primary-instance: session
 ```
 
-- 顶层键定义 `default` 实例；`easy.redis.instances.<name>.*` 定义命名实例，**命名实例不继承顶层任何值**（实例名须匹配 `[a-z][a-z0-9-]*`，保留名 `default`、`manager` 不可用）。
+- `easy.redis.instances.<name>.*` 定义命名实例，**命名实例不继承顶层任何值**（实例名须匹配 `[a-z][a-z0-9-]*`，保留名 `default`、`manager` 不可用）。顶层 `nodes` 等连接键才会创建 `default` 实例；本例只有 `session`。
 - Bean 命名约定：default 实例 → `easyRedisClient`；命名实例 `session` → `sessionRedisClient`。
 - 注入命名实例：`@Qualifier("sessionRedisClient") EasyRedisClient redis`。
-- `easy.redis.primary-instance=session` 把 `session` 的 bean 标记为 `@Primary` 并追加别名 `easyRedisClient`——未加限定符的注入即路由到 `session`。
-- 未显式配置 primary 时，名为 `default` 的实例自动成为 primary；纯命名实例配置下没有 `easyRedisClient`（注入必须带限定符）。
+- `easy.redis.primary-instance=session` 把 `session` 的 bean 标记为 `@Primary`，并在名称未占用时追加别名 `easyRedisClient`——未加限定符的注入即路由到 `session`。
+- **不要同时配置顶层 `nodes` 和 `primary-instance: session`**：前者已经占用 `easyRedisClient`，Boot 2/3 都会因别名冲突 fail-fast。需要 default Primary 时省略 `primary-instance`，并用限定符注入 `sessionRedisClient`。
+- 未显式配置 primary 时，default 自动成为 primary；纯命名实例且未指定 primary 时没有 `easyRedisClient`，注入必须带限定符。
 
 出处：`easy-redis-autoconfigure-boot3` 的 `EasyRedisClientRegistrar`（bean 命名与 primary/别名注册）与 `EasyRedisAutoConfigurationTests`（限定符注入、别名断言）；程序化访问可用 `io.github.easyredis.core.instance.InstanceRegistry`（`get(String)` / `getPrimary()` / `hasPrimary()`）。
 
@@ -151,6 +150,25 @@ management:
 
 用法（配置、注入、`@RedisListener`、多实例）两条线一致。Spring Boot 4 首版明确不支持（见 [limitations.md](limitations.md)）。
 
-## 9. 验证环境的最小烟雾示例
+## 9. 可运行示例
 
-仓库自带 smoke 模块（`examples/boot3-smoke`、`examples/boot2-smoke`）用于装配烟雾验证；含真实 Redis 的可运行示例（多实例、Cluster、Pub/Sub、Pipeline、优雅停机）是 ER-150 的交付物，随四模式 TCK 一起提供。
+以下示例由 JDK 17 reactor 构建；Surefire 验证无 Redis 装配，Failsafe 通过 Testcontainers 执行真实 Redis 集成测试：
+
+```bash
+# 全量非 Docker 门禁
+./mvnw --batch-mode --no-transfer-progress -Pquality clean verify
+
+# 全量真实 Redis 验收；Docker 不可用时 fail-closed
+./mvnw --batch-mode --no-transfer-progress -Pquality,docker-verify clean verify
+```
+
+- [simplest](../examples/simplest)：最小 Boot 3 客户端与 String/JSON。
+- [named-multi-instance](../examples/named-multi-instance)：命名实例、限定符和 Primary。
+- [pubsub](../examples/pubsub)：Pub/Sub 在线发布订阅。
+- [pipeline](../examples/pipeline)：批量命令及完全解析结果。
+- [components](../examples/components/README.md)：锁、限流、幂等、Bloom、Cache 的真实调用和断言。
+- [graceful-shutdown](../examples/graceful-shutdown)：优雅退出。
+
+Cluster 示例目前只验证装配；真实 Cluster CRUD 由 core 的 `ClusterCoreClientContractIT` 覆盖，不要把示例 wiring 测试称为完整 Cluster 功能验收。文档中的 Java 短片段不是独立编译门禁；上述真实 Java 示例源码由 Maven 编译和测试。
+
+更多配置见 [配置参考](config.md)，组件语义见 [组件指南](components.md)，生产部署见 [部署指南](deployment.md)，异常定位见 [排障指南](troubleshooting.md)。

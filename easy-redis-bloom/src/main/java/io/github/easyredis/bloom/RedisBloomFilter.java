@@ -301,7 +301,8 @@ final class RedisBloomFilter implements BloomFilter {
 
 	private String execute(String script, List<Object> args) {
 		try {
-			return this.scope.capture().call(() -> this.client.script().execute(script, this.keys, args, String.class));
+			byte[] reply = this.scope.capture().call(() -> this.client.script().executeRaw(script, this.keys, args));
+			return (reply != null) ? new String(reply, StandardCharsets.UTF_8) : null;
 		}
 		catch (RuntimeException ex) {
 			throw ex;

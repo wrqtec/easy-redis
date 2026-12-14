@@ -15,6 +15,7 @@
  */
 package io.github.easyredis.idempotency;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
@@ -190,7 +191,8 @@ final class RedisIdempotencyStore implements IdempotencyStore {
 
 	private String executeRaw(String script, List<String> keys, List<Object> args) {
 		try {
-			return this.scope.capture().call(() -> this.client.script().execute(script, keys, args, String.class));
+			byte[] reply = this.scope.capture().call(() -> this.client.script().executeRaw(script, keys, args));
+			return (reply != null) ? new String(reply, StandardCharsets.UTF_8) : null;
 		}
 		catch (RuntimeException ex) {
 			throw ex;

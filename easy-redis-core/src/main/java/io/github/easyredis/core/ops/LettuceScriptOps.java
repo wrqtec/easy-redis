@@ -73,15 +73,19 @@ final class LettuceScriptOps extends OpsSupport implements ScriptOps {
 
 	@Override
 	public <T> T execute(String name, List<String> keys, List<Object> args, Class<T> resultType) {
-		byte[] raw = executeRaw(name, keys, args);
+		byte[] raw = executeRegistered(name, keys, args, false);
 		return decodeValue(raw, resultType);
 	}
 
 	@Override
 	public byte[] executeRaw(String name, List<String> keys, List<Object> args) {
+		return executeRegistered(name, keys, args, true);
+	}
+
+	private byte[] executeRegistered(String name, List<String> keys, List<Object> args, boolean rawArgs) {
 		LuaScript script = this.scriptManager.require(name);
 		byte[][] encodedKeys = encodeKeys(keys);
-		byte[][] encodedArgs = encodeArgs(args);
+		byte[][] encodedArgs = rawArgs ? encodeRawScriptArgs(args) : encodeArgs(args);
 		enforceScriptSameSlot(encodedKeys);
 		return this.executor.execute("script:evalsha", RetryMatrix.CommandCategory.LUA, false,
 				sizeOf(encodedKeys) + sizeOf(encodedArgs), scriptDetail(name), connection -> {

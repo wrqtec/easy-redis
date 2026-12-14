@@ -38,10 +38,14 @@ public interface AsyncScriptOps {
 	<T> CompletableFuture<T> execute(String name, List<String> keys, List<Object> args, Class<T> resultType);
 
 	/**
-	 * Execute a registered script asynchronously, returning raw reply bytes.
+	 * Execute a registered script asynchronously without applying the business-value
+	 * serializer. Raw {@code ARGV} values must be {@code byte[]}, {@link String},
+	 * {@link Number}, {@link Boolean} or {@link Character}; strings and scalars use their
+	 * UTF-8 textual representation and byte arrays are copied. Other objects and null
+	 * arguments fail before dispatch.
 	 * @param name the registered script name
 	 * @param keys the {@code KEYS} arguments
-	 * @param args the {@code ARGV} arguments
+	 * @param args the raw {@code ARGV} arguments
 	 * @return a future of the raw reply
 	 */
 	CompletableFuture<byte[]> executeRaw(String name, List<String> keys, List<Object> args);

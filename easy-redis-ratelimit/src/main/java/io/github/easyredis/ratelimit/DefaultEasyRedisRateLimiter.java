@@ -15,6 +15,7 @@
  */
 package io.github.easyredis.ratelimit;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
@@ -100,7 +101,7 @@ final class DefaultEasyRedisRateLimiter implements EasyRedisRateLimiter {
 		if (rule.getAlgorithm() == RateLimitAlgorithm.TOKEN_BUCKET) {
 			List<Object> args = Arrays.<Object>asList(rule.signature(), rule.capacityUnits(), rule.rateUnits(),
 					rule.periodMicros(), rule.costUnits(), ttl);
-			String raw = this.client.script().execute(RateLimitScripts.TOKEN_BUCKET_SCRIPT, keys, args, String.class);
+			String raw = decode(this.client.script().executeRaw(RateLimitScripts.TOKEN_BUCKET_SCRIPT, keys, args));
 			RateLimitScripts.Reply reply = RateLimitScripts.Reply.token(raw);
 			requireStatus(reply, 0, 1);
 			return reply;
@@ -108,7 +109,7 @@ final class DefaultEasyRedisRateLimiter implements EasyRedisRateLimiter {
 		String requestId = UUID.randomUUID().toString();
 		List<Object> args = Arrays.<Object>asList(rule.getCapacity(), rule.periodMicros(), rule.getCost(), requestId,
 				ttl, this.settings.getMaxWindowEntries());
-		String raw = this.client.script().execute(RateLimitScripts.SLIDING_WINDOW_SCRIPT, keys, args, String.class);
+		String raw = decode(this.client.script().executeRaw(RateLimitScripts.SLIDING_WINDOW_SCRIPT, keys, args));
 		RateLimitScripts.Reply reply = RateLimitScripts.Reply.window(raw);
 		if (reply.getStatus() == 2) {
 			throw new EasyRedisRateLimitException(RateLimitErrorCode.WINDOW_BUDGET_EXCEEDED,
@@ -116,6 +117,10 @@ final class DefaultEasyRedisRateLimiter implements EasyRedisRateLimiter {
 		}
 		requireStatus(reply, 0, 1);
 		return reply;
+	}
+
+	private static String decode(byte[] reply) {
+		return (reply != null) ? new String(reply, StandardCharsets.UTF_8) : null;
 	}
 
 	private static void requireStatus(RateLimitScripts.Reply reply, int... expected) {

@@ -1,4 +1,4 @@
-# 限制说明（v0.2 / M2 真实状态）
+# 限制说明（1.0.0-SNAPSHOT / M5 真实状态）
 
 本页只写代码与设计核对过的真实限制，不夸大也不隐瞒。每条尽量给出处。配置全集见 [config.md](config.md)。
 
@@ -47,7 +47,7 @@
 
 ## 序列化与脚本
 
-- **没有 `easy.redis.serializer` 配置键**：序列化器由 bean/SPI 决定（starter 默认 Jackson；声明全局 `EasyRedisSerializer` bean 覆盖；实例级用 `@EasyRedisInstance` 限定符）。设计文档里的 `serializer: jackson` 只是示意图，不是有效属性。
+- **没有 `easy.redis.serializer` 配置键**：序列化器由 bean/SPI 决定（starter 默认 Jackson；声明全局 `EasyRedisSerializer` bean 覆盖；实例级用 `@EasyRedisInstance` 限定符）。配置和设计示例不得写入这个不存在的属性。
 - Kryo 序列化器**必须显式注册类**（`KryoEasyRedisSerializer.builder().register(...)`），不存在「零配置通用 Kryo」。
 - **任意 EVAL 默认关闭**（`scripting.allow-arbitrary-eval=false`）：业务连接只执行预注册审核脚本的 `EVALSHA`；部署方不给运行时脚本管理权限时 `NOSCRIPT` 直接抛 `ScriptUnavailableException`，不会用业务连接偷偷回退任意 EVAL（design.md 13 / ADR-24）。
 
@@ -65,21 +65,21 @@
 - 参数或外部 `generation` 变化使用新的派生状态 key，旧状态按 TTL 回收而不是混用；派生 key 保留原 key 的 Cluster hash tag，脚本始终单 key。限流状态所在实例/所有相关 Cluster master 必须为 `noeviction`，预检未通过时组件 admission 按统一组件契约关闭。
 - `RedisRateLimitIT` 覆盖真实 Lua、并发、SCRIPT FLUSH 后重载、Sentinel 切换和进程故障，仅由 `-Pdocker-verify` 触发；Docker 不可用时不得把未运行宣称为已通过。
 
-## 幂等（M3 进行中）
+## 幂等（已交付）
 
 - Redis 状态保证的是**条件 at-most-once + UNKNOWN 对账**，不保证幂等记录与外部数据库原子提交。业务提交后只有 afterCommit 才写 SUCCESS；回滚保留 PROCESSING，处理租约到期后原子转 EXPIRED_UNKNOWN。提交成功但 Redis 完成回调失败会抛 `IdempotencyUnknownException`，调用方必须对账，不能自动重放业务。
 - `processingTimeout`、`recordRetention` 和 `resultTtl` 是三个不同约束：前者决定未确认处理租约，record retention 决定状态记录寿命，result TTL 只决定可重放载荷寿命。结果先过期只降级为 SUCCESS_WITHOUT_RESULT，不能重新执行；record 删除后的新占位会清理孤儿结果。
 - `IdempotencyTransactions.direct()` 不提供外部数据库事务，只保证业务正常返回后执行完成回调；需要真实提交/回滚边界时使用 Boot2/Boot3 的 `SpringIdempotencyTransactionOperations`。`@Idempotent` 已在 Boot2/Boot3 提供结果重放，`cacheResult` 默认关闭；结果过期、serializer 不匹配或 SUCCESS_WITHOUT_RESULT 都只失败，不重新执行业务。
 - 状态 record/result 所在实例与相关 Cluster master 必须 `noeviction`，Cluster key 必须同 slot。异步主从切换可能回滚幂等记录；这与锁一样属于 Redis 异步复制的已知边界，不能宣称故障期绝对不重复。
 
-## 布隆过滤器（M3 进行中）
+## 布隆过滤器（已交付）
 
 - Bloom `mightContain=true` 只表示可能存在，不能替代数据源查询；当前持久化元数据、hash 算法/version 和 generation 必须完全一致，禁止换参数解释旧位图。元数据与 Bitmap 所在实例/Cluster master 必须 `noeviction` 且同 slot。
 - `estimatedInsertions` 是新增 bit 数形成的近似计数，不是唯一元素数；`isCapacityExceeded` 是容量告警，不会拒绝写入。普通 BF 不支持删除单元素，`clear` 会清空整个位图。
 - 误判率抽样只覆盖固定 SHA-256 算法、目标容量和确定性样本，不是任意数据分布下的绝对上界。
 - 在线重建由 `BloomFilterRebuild` 显式驱动，必须由调用方提供完整原始数据回灌；Bitmap 本身不能反推出原始元素。DUAL 阶段通过同一 Lua 双写避免漏写，CAS 后旧读者依赖 `readGrace` 有界退出；这不是跨应用的全局读写屏障，所有写入方必须使用支持该协议的客户端版本。重建期间 active+candidate 内存受 `maxTotalBitmapBytes` 约束，CAS 前可 abort，CAS 后只能等待 RETIRING 完成。
 
-## 多级缓存（M3 进行中）
+## 多级缓存（已交付）
 
 - Caffeine 只提供进程内 single-flight 和短 TTL；它不是跨节点锁。`localRefreshAfter` 触发异步刷新，stale 仅在显式 `allowStale` 时返回，`staleIfError` 还必须同时开启，不能把 Redis/数据源故障默认吞掉。
 - 本地可变 Expiry 会保留 fresh TTL + staleWindow 的条目，超过 fresh TTL 后默认会回源，而不是永久命中本地。NULL envelope 和版本 tombstone 都是真实命中语义，不能与 miss 混用。
@@ -90,15 +90,16 @@
 
 ## 组件与功能边界
 
-- `easy-redis-cache` 已提供 Caffeine + Redis 引擎、普通 afterCommit 失效和 reconciler；`easy-redis-monitor` 已提供默认关闭、显式角色及 Web/Security 强制装配，以及独立 ACL/连接的 Standalone、Cluster、Sentinel 白名单采集器；只读 API 和页面仍属于后续 M4 任务。`easy-redis-lock` 已提供程序化锁、显式 fencing、`@EasyLock`、失败处理器与 Boot 2.7/3 条件装配；`easy-redis-ratelimit` 已提供定点令牌桶、精确滑窗、`@RateLimiter`、拒绝处理器与双 Boot 条件装配，二者边界分别遵守上节说明。
+- `easy-redis-cache` 已提供 Caffeine + Redis 引擎、普通 afterCommit 失效和 reconciler；`easy-redis-monitor` 已提供默认关闭、显式角色及 Web/Security 强制装配、独立 ACL/连接的 Standalone、Cluster、Sentinel 白名单采集器，以及只读 API 和本地 SPA。PROCESS_INSTANCE 趋势只属于单进程，不能冒充集群历史监控。
+- `easy-redis-lock`、`easy-redis-ratelimit`、`easy-redis-idempotency`、`easy-redis-bloom` 与 `easy-redis-cache` 均已提供程序化 API；锁、限流和幂等还提供 Boot 2.7/3 条件装配的注解入口。组件能力清单和可运行调用见 [components.md](components.md)。
 - 管理面（`EasyRedisAdminClient`）默认关闭（未启用时抛 `AdminOperationDisabledException`）；危险操作有独立护栏（`DangerousOperationException`）。
-- 示例模块（`examples/boot2-smoke`、`boot3-smoke`）只是装配烟雾测试；含真实 Redis 的多实例/Cluster/PubSub/Pipeline/优雅停机示例是 ER-150 的交付物。
-- TLS 的 keystore/truststore 四个 `easy.redis.tls.*-path` 属性 v0.1 为保留位：core 只消费 `enabled`/`verify-peer`，信任材料经 customizer SPI 注入（`RedisTls` / `LettuceConnectionFactory`）。
+- `examples/` 已包含 simplest、多实例、Pub/Sub、Pipeline、优雅退出和五组件真实 Redis 示例。Cluster 示例仅验证 wiring，真实 CRUD 由 core `ClusterCoreClientContractIT` 覆盖；示例测试不等同于完整生产部署验收。
+- TLS 的 keystore/truststore 四个 `easy.redis.tls.*-path` 属性仍为保留位：core 与 Boot 只消费 `enabled`/`verify-peer`，信任材料必须由运行 JVM 提供，公共 customizer 不暴露原生 Lettuce client（`TlsSpec` / `RedisUris`）。CA/PEM、mTLS、TLS 版本策略与真实 TLS 环境验收尚未交付。
 
 ## 配置热更新
 
 - 热更新只允许 [config.md §5](config.md) 列出的命令超时、连接池、慢日志和共享资源字段；其他字段 default-deny。非法候选返回 `FAILED` 并保留旧快照，不能通过一次刷新增删实例或改变 `primary-instance`。
-- M2 的共享资源切换只替换 `ClientResources` 管理代次，并按 lease 延迟释放旧资源；**不会**替换既有 Redis client 或连接 generation，也不宣称所有运行时对象已迁移到新资源。client/connection generation 路由属于 M3 ER-330/331。
+- 当前共享资源切换只替换 `ClientResources` 管理代次，并按 lease 延迟释放旧资源；client/connection generation 路由、SCAN/Scope/PubSub 退役和有界回收已实现，仍须遵守旧 epoch 失效与 drain 边界，不能把刷新理解为无中断替换所有在途工作。
 - Boot 层每次刷新都从 Environment 完整重绑定并校验，而不是合并局部变更。Spring Cloud `EnvironmentChangeEvent` 桥接是可选的；没有 Spring Cloud 时需显式调用 `EasyRedisRefreshTrigger.refresh()`。
 
 ## 指标与观测边界
