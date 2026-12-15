@@ -28,8 +28,8 @@
 ## Pub/Sub 与 `@RedisListener`
 
 - **At-most-once 语义**：Redis Pub/Sub 本身无确认、无重投，离线/重连期间发布的消息丢失；监听器方法必须返回 `void`；单监听器异常被隔离，不影响其他监听器与后续消息；同一 channel 内保序（boot2/boot3 `RedisListener` Javadoc）。
-- `psubscribe`（模式订阅）在 v0.1 未开放：`PubSubOps` 接口只有 `publish` 与按 channel 的 `subscribe(String channel, ...)` 三个重载，没有模式订阅方法。
-- 监听器堆积受容量护栏约束：`capacity.max-pubsub-messages-per-listener`（默认 1024）与 `capacity.max-pubsub-queued-bytes`（默认 8 MiB），超限按背压策略失败/丢弃而不是无限堆积（`CapacitySettings`）。
+- `PubSubOps` 支持精确 channel 与模式订阅；模式匹配、断线重订阅和 `@RedisListener` 均不改变 at-most-once 语义。
+- 监听器堆积受容量护栏约束：`capacity.max-pub-sub-messages-per-listener`（默认 1024）与 `capacity.max-pub-sub-queued-bytes`（默认 8 MiB），超限按监听器背压策略处理而不是无限堆积（`CapacitySettings` / `PubSubOverflowPolicy`）。
 
 ## 部署模式细节
 

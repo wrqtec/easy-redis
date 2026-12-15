@@ -693,6 +693,8 @@ public User getUser(Long id) { ... }
 
 **ER-334 实现注记：** Boot 2/3 动态配置重建通过 `easy.redis.refresh.generation-enabled` 显式启用稳定路由。候选通过 readiness 后以原子 publish 切换到新代；后续参与方失败用上一份完整不可变配置建立回滚代，失败候选不会泄漏连接。每个物理代连同自己的 LettuceConnectionFactory 在 lease drain/超时后关闭；旧 facade 身份保持不变。默认关闭以保留单 client 重建行为。真实验收同时检查刷新代次、故障时保留当前代、retiring/lease 归零以及容器关闭后的线程基线。Pub/Sub 重订阅失败会关闭本次候选并保留可重试的订阅，业务通过失败计数和 publish subscriber 数识别中断，不能把重订阅 timer 当作零丢失承诺。
 
+**ER-514 实现边界：** 当前 Boot refresh 统一入口先由 `HotUpdatePolicy` default-deny 比较完整候选图，`credentials.password` 不在白名单，因此即使开启 `generation-enabled`，密码变更也在调用任何 refresher 或建立候选 client 之前以 `EasyRedisConfigurationException` 拒绝；底层 generation 路由能力不能被描述成已经接通的热密码轮换。当前生产流程只能使用 Redis 6+ ACL 的新旧密码重叠窗口配合受控滚动重启，旧 context 退出后才撤销旧密码；Redis 5 `requirepass` 没有双密码窗口，不承诺零停机。数据节点、Sentinel 与 monitor-only 凭据分别轮换，任何旧密码撤销后的回退都必须重新签发凭据，不能假装自动恢复。
+
 **ER-331 实现注记：** SCAN session 持有原代 lease，`CompositeScanCursor` 快照携带 client generation；旧代到期会显式失效 session，换代后用旧快照 `resume` 也直接失败，必须创建全新 SCAN，不能跨代静默续扫。长生命周期 `EasyRedisWorkScope` 在旧代退出后可重建到新代，但旧 `WorkToken.isValid()` 为 false；锁看门狗在每次 tick 检查 admission token，固定租约与自动续期模式都及时转 LOST，且只让属于已退役代的锁失败。Pub/Sub 在原订阅上重建监听并记录 `resubscribe` 与 `resubscribe.gap`；Timer 的成功样本近似本次中断窗口，失败样本只表示一次重建尝试耗时，失败时消息丢失窗口仍未结束，并在后续 generation 发布时重试，不能当成精确丢消息时长。generation 的 lease 回调、订阅重建和物理 client close 均在 manager 同步锁外执行；maxRetention 到期即触发退出，不等待永久任务主动结束；外部关闭或订阅重建自身仍需受 client 的调用超时约束。退役/到期/订阅重建指标见《指标目录》v4，标签仅使用固定 outcome/resource 值。
 
 - **多环境隔离**：`key-prefix` 按环境区分（`myapp:prod:` / `myapp:staging:`），配合 Spring profile 配置示例；
@@ -753,15 +755,16 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 - **批量与 Pipeline 指引**：文档给出"同节点 N 次 RTT → 约 1 次 RTT"的标准做法与基准数据，Cluster 按节点拆分，不承诺全局一次 RTT 或原子性；
 - **性能基准门槛**：v1.0 发布可复现 JMH/端到端基准矩阵：Standalone/Sentinel/Cluster、不同 key/value/集合大小、单命令/Pipeline、并发连接数、读写比例、序列化/TLS；记录吞吐、p50/p95/p99/p99.9、分配率、GC、CPU/RSS 与置信区间。封装开销目标 <5% 必须按场景和分位数判断，超标需解释与优化，不能只报平均吞吐；
 - **资源隔离**：阻塞命令独立池、Pub/Sub 业务池、每实例连接配额和可选独立 ClientResources；同时识别共享 Redis server、磁盘、网络仍是大故障域，不能宣称客户端隔离可消除所有相互影响。
+- **容量门禁**：容量默认值是防止无界资源的安全上界，不是吞吐、RSS、SLA 或 RTO/RPO 承诺。生产容量以目标命令比例、并发、payload、尾延迟与故障余量的实测为准，按 `pods=ceil(peakOps/s/(合格单 Pod ops/s×目标利用率))` 估算并另计故障/突增余量；同时核算 in-flight、等待调用方/字节、Pipeline 批量、Pub/Sub 队列、阻塞池、连接总量、JVM heap/direct/RSS、网络/CPU 与 Redis maxmemory/碎片/fork/持久化。历史 performance/soak 仅作工具与回归基线，不能代替目标环境压测。
 
 ### 14.7 企业交付与合规
 
 - **兼容矩阵文档**：JDK 8 / 17 / 21 / 25 与 Spring Boot 2.7 / 3.x 按上游支持范围组合，Redis 5 / 6 / 7 / 8 分线实测；Boot 2.7、Redis 5/6 标为 legacy，主线优先 Boot 3 + Redis 7/8。每个单元格记录 OS、Lettuce/Netty 精确版本、测试日期和结果，不写“理论支持”；
 - **依赖收敛**：core 仅依赖 Lettuce + commons-pool2 + slf4j-api；Jackson/Fastjson2/Kryo 在独立模块，starter 默认传递 `easy-redis-serializer-jackson` 及与 Boot 对齐的 Jackson。用户排除默认实现并选择其他序列化器时给出清晰提示，不能出现默认配置缺类；
 - **供应链安全**：从首个公开版本起，CI 执行依赖漏洞/许可证扫描（OWASP Dependency-Check / Trivy）、SAST，发布 CycloneDX SBOM、签名、来源 provenance 与可复现构建校验；高危漏洞按公开 SLA 修复，不因后续版本计划而豁免；
-- **生产检查清单**：文档提供上线 checklist（池容量估算、超时配置、告警接入、降级预案、密码权限、压测），把"企业级"落到可执行的运维动作上；
-- **数据与配置演进**：envelope 的 `formatVersion`、组件 metadata、`meter catalog` 和配置项分别建立兼容策略与 golden fixtures。ER-511 固定三序列化器/CacheNull 的静态 v1 字节、KeyCodec 既有固定向量、Bloom 的逻辑 key/SHA-256/bit offsets、Cache 的 key/hash 字段/ARGV/回复/channel/message、Boot2/Boot3 配置元数据和七类错误码声明顺序及稳定 code；fixtures 只能显式评审更新。滚动升级采用 expand/contract（先部署双格式读者，再切写新格式，最后移除旧格式）。旧版本无法读新格式时禁止直接回滚，必须提供降格式迁移或明确回滚屏障；key 前缀/serializer 禁止热切换。静态 golden 不等于跨 release 演练，旧读新写、混合版本和滚动升级由 ER-512 实测。
-- **迁移指引**：提供从 Spring Data Redis / Jedis 迁移的 API、序列化字节、TTL、异常与连接行为对照，以及存量数据兼容验证工具。
+- **生产检查清单**：文档提供上线 checklist（容量实测、不可变制品、超时配置、告警触达、降级预案、最小 ACL/TLS、备份恢复、停机、轮换、回滚触发器与双人复核），把"企业级"落到可执行的运维动作上；本地 Docker 结果不代替真实预生产环境的 SIGTERM/Pod、Alertmanager、容量和恢复签收。
+- **数据与配置演进**：envelope 的 `formatVersion`、组件 metadata、`meter catalog` 和配置项分别建立兼容策略与 golden fixtures。ER-511 固定三序列化器/CacheNull 的静态 v1 字节、KeyCodec 既有固定向量、Bloom 的逻辑 key/SHA-256/bit offsets、Cache 的 key/hash 字段/ARGV/回复/channel/message、Boot2/Boot3 配置元数据和七类错误码声明顺序及稳定 code；fixtures 只能显式评审更新。滚动升级采用 expand/contract（先部署双格式读者，再切写新格式，最后移除旧格式）。旧版本无法读新格式时禁止直接回滚，必须提供降格式迁移或明确回滚屏障；key 前缀/serializer 禁止热切换。配置 generation 回滚不等于应用版本回滚；静态 golden 既不等于旧 release 能读取新数据，也不等于跨 release 演练。回滚前必须保留非空组件状态并处理锁丢失、幂等/命令 UNKNOWN 等对账事项；旧读新写、混合版本和滚动升级由 ER-512 实测。
+- **迁移指引**：easy-redis 不是 Spring Data Redis 或 Jedis 的 drop-in 替代；迁移按盘点与兼容分类、expand/双跑、灰度切流、观察和 contract/退迁设置门禁。旧新客户端的配置、连接与生命周期独立；默认 Jackson envelope 不能直接读取旧 raw String/JDK/Spring JSON 字节。格式不兼容时由应用转换并写独立新 namespace，保留旧客户端与旧数据用于回退读取；生产并发写必须选择写冻结、双写、版本/fencing 或对账，新侧产生权威写入后不能只切配置回滚。Spring Data/Jedis 的 API、TTL、异常、Cluster slot、Pipeline/事务/PubSub/Scan 差异及静态值迁移示例见 `docs/migration.md`，不引入伪造透明兼容的生产 raw serializer。
 
 ---
 

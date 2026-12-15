@@ -34,12 +34,14 @@ import org.junit.jupiter.api.Test;
 import io.lettuce.core.resource.ClientResources;
 
 import io.github.easyredis.core.config.ClientResourcesSettings;
+import io.github.easyredis.core.config.Credentials;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.config.PoolSettings;
 import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.config.SlowLogSettings;
+import io.github.easyredis.core.exception.EasyRedisConfigurationException;
 import io.github.easyredis.core.transport.SharedClientResources;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -113,6 +115,31 @@ class DefaultEasyRedisRefreshPortTests {
 		assertThat(port.getRegistryConfig().getInstanceNames()).containsExactly("default");
 		assertThatThrownBy(() -> port.register("added", recorder("added", new ArrayList<>(), false)))
 			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void passwordChangeFailsBeforeAnyRefresher() {
+		DefaultEasyRedisRefreshPort port = port(registry(config("default", 1)));
+		AtomicInteger applies = new AtomicInteger();
+		port.register("default", new EasyRedisInstanceRefresher() {
+			@Override
+			public void apply(EasyRedisInstanceConfig previous, EasyRedisInstanceConfig candidate) {
+				applies.incrementAndGet();
+			}
+		});
+		EasyRedisRegistryConfig previous = port.getRegistryConfig();
+		EasyRedisInstanceConfig candidate = EasyRedisInstanceConfig.builder("default", RedisMode.STANDALONE)
+			.nodes(Collections.singletonList(RedisNodeAddress.of("127.0.0.1", 6379)))
+			.credentials(Credentials.of(null, "new-password".toCharArray()))
+			.build();
+
+		EasyRedisRefreshResult result = port.refresh(registry(candidate));
+
+		assertThat(result.isSuccess()).isFalse();
+		assertThat(result.getEvent().getFailureType()).isEqualTo(EasyRedisConfigurationException.class.getName());
+		assertThat(result.getEvent().getFailureMessage()).contains("credentials.password", "restart is required");
+		assertThat(applies).hasValue(0);
+		assertThat(port.getRegistryConfig()).isSameAs(previous);
 	}
 
 	@Test

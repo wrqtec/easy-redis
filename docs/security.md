@@ -31,6 +31,14 @@ easy:
 
 核心 `Credentials` 对密码字符数组做防御复制，实例关闭时尝试清零，`toString()` 只显示 `password=******`。这不表示绑定过程中的字符串、环境变量、Secret 后端或 JVM 转储已被擦除。
 
+### 1.1 密码轮换边界
+
+`credentials.password` 属于 default-deny 字段；即使 `easy.redis.refresh.generation-enabled=true`，刷新也会在调用 refresher 或建立候选 client 之前以 `EasyRedisConfigurationException` 拒绝密码变化，保留当前配置和 client。生产轮换必须使用受控 Secret 发布和滚动重启，不得通过 refresh、反射或内部 transport 绕过。
+
+Redis 6+ 为同一 ACL 用户追加新密码并暂时保留旧密码，完成全部 context 滚动和旧进程盘点后再撤旧密码；Redis 5 `requirepass` 没有重叠窗口，需要维护窗。数据面、`sentinel-password` 和 monitor-only 凭据分别轮换。完整操作、回退及证据要求见[生产运行手册](production.md#5-凭据轮换)。
+
+`EasyRedisRollingPasswordRotationIT` 在 `docker-verify` 下使用真实 Standalone Redis 验证 ACL 双密码窗口、旧 context 先退出、撤旧密码后新 client 继续可用和旧密码被拒绝；该用例不代表 Sentinel、Kubernetes 或跨版本轮换已通过。
+
 <a id="er-513-security-acl"></a>
 ## 2. ACL 最小权限
 
@@ -131,4 +139,4 @@ easy-redis 默认不重试，并且 `RESULT_UNKNOWN` 永不自动重放。真实
 - [ ] 容量上限、命令/连接超时、readiness 和优雅停机经过故障与 SIGTERM 演练；超时和重试没有被误写为安全或一致性承诺。
 - [ ] 按发布安全流程检查依赖漏洞、SBOM、镜像和签名；现有高危依赖及发布阻断状态见[安全通告与已知漏洞](security/known-vulnerabilities.md)。
 
-**本次 ER-513 只编写文档，没有新增密码轮换、ACL、TLS 握手或其他真实安全验收。** 上述清单中的环境项必须以目标部署的实际测试和记录关闭。
+**ER-514 只新增本地真实 Standalone ACL 密码轮换演练；没有新增 TLS 握手、Sentinel/Kubernetes 轮换或其他目标环境安全验收。** 上述清单中的环境项必须以目标部署的实际测试和记录关闭。

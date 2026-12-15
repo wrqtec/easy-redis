@@ -131,6 +131,27 @@ bash scripts/verify-performance.sh PT10S PT2S
 
 Docker 不可用必须失败，不能通过 skip 把示例标为已验收。五组件示例只证明 Standalone 真实调用；不宣称 Sentinel、Cluster、TLS 或滚动升级验收通过。
 
+### 迁移与密码轮换演练（ER-514）
+
+`examples/migration` 编译旧 `StringRedisTemplate` 读取 raw value/PTTL、应用转换、`EasyRedisClient` 写独立新 namespace 的真实适配路径；Failsafe 使用 Testcontainers 验证新值/TTL 和旧源不变。该非发布示例为匹配 Boot 3.5 的 Spring Data Redis 显式使用 Lettuce 6.6.0.RELEASE，不改变发布模块的 6.1.x 基线，也不扩展 ER-500 的认证矩阵。`EasyRedisRollingPasswordRotationIT` 在真实 Standalone Redis 上演练 ACL 双密码滚动；core 回归则钉死密码在任何刷新组件调用前被 default-deny 拒绝。
+
+```bash
+# 非 Docker：迁移示例及其依赖
+./mvnw --batch-mode --no-transfer-progress -Pquality -pl examples/migration -am verify
+
+# 真实 Redis：先安装同工作树依赖，再只运行目标模块，避免无关 IT 阻断定向验收
+./mvnw --batch-mode --no-transfer-progress -pl examples/migration -am -DskipTests install
+./mvnw --batch-mode --no-transfer-progress -pl examples/migration -Pquality,docker-verify verify
+
+./mvnw --batch-mode --no-transfer-progress -pl easy-redis-autoconfigure-boot3 -am -DskipTests install
+./mvnw --batch-mode --no-transfer-progress -pl easy-redis-autoconfigure-boot3 -Pquality,docker-verify -Dit.test=EasyRedisRollingPasswordRotationIT verify
+
+# 密码热更新 fail-closed 回归（在 core 模块内指定测试，不向无该测试的依赖模块传播过滤）
+./mvnw --batch-mode --no-transfer-progress -f easy-redis-core/pom.xml -Pquality -Dtest=DefaultEasyRedisRefreshPortTests test
+```
+
+最终仍运行完整 `-Pquality clean verify` 与 `-Pquality,docker-verify clean verify`。上述演练只覆盖同构建、本地 Docker、独立新 namespace 和 Standalone ACL；不证明通用 Jedis 数据自动迁移、并发双写无冲突、真实预生产容量、Kubernetes/Sentinel 轮换或跨 release 滚动升级通过。
+
 ## 4. API 兼容基线
 
 项目尚无公开稳定版本，不能凭空比较“上一版本”。统一入口与失败关闭自测为：

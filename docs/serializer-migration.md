@@ -14,7 +14,7 @@
 ## 升级（expand-contract）
 
 1. **Expand（部署新读者）**：新版本先通过 `SerializerMigrationPolicy.migrating(writeVersion, readVersions, listener)` 打开迁移窗口——写入版本不变或升级，读白名单显式包含新旧两个版本。白名单必须包含写入版本，否则启动期配置校验失败。
-2. **观察**：`SerializerMigrationListener.onLegacyFormatRead` 指标（接入 Micrometer 后见 ER-130 指标目录）反映存量旧格式读取量；`onRejectedFormat` 反映被拒的未知格式。
+2. **观察**：由应用显式实现并接线 `SerializerMigrationListener`，把 `onLegacyFormatRead` 与 `onRejectedFormat` 回调转成 Micrometer 指标或审计事件，用于观察存量旧格式读取和未知格式拒绝。库不会自动注册这些 meter；没有 listener 接线时不得宣称迁移指标已经生效。
 3. **Contract（收敛）**：旧格式读取量归零并完成存量数据迁移（读改写）后，将读白名单收敛回 `strict(writeVersion)`。
 
 ## 回滚

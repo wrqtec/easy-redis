@@ -98,14 +98,17 @@ final class HotUpdatePolicy {
 				if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
 					continue;
 				}
+				String child = path.isEmpty() ? field.getName() : path + "." + field.getName();
 				try {
 					field.setAccessible(true);
-					String child = path.isEmpty() ? field.getName() : path + "." + field.getName();
 					compareValue(child, field.get(previous), field.get(candidate), changes);
+				}
+				catch (EasyRedisConfigurationException ex) {
+					throw ex;
 				}
 				catch (ReflectiveOperationException | RuntimeException ex) {
 					throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_INVALID_VALUE,
-							"Cannot compare configuration field '" + path + "' for hot update", ex);
+							"Cannot compare configuration field '" + child + "' for hot update", ex);
 				}
 			}
 			type = type.getSuperclass();
