@@ -9,6 +9,8 @@
 
 **当前状态：15 项 HIGH/CRITICAL 尚未修复，也未获风险接受；ER-510 和发布门禁保持失败。** 本文不是风险接受书，不用 scanner ignore 隐藏这些结果。接受风险必须由发布负责人明确记录范围、理由、责任人和到期复审日期；在此之前不得把本清单解释为允许发布。
 
+下列升级是 2026-12-10 扫描时的历史处置记录，不是当前维护线、支持期限或兼容承诺；新扫描和维护政策不会追溯性重置这些未决项。后续处置同时遵守[1.x 维护与安全响应政策](../maintenance.md)。
+
 ## 已完成的无上兼容升级
 
 Jackson 2.21.7、Micrometer 1.15.12、AssertJ 3.27.7、Netty 4.1.137.Final、Boot 2 的 Framework 5.3.39、Security 5.7.14、Logback 1.2.13、SnakeYAML 2.2，以及构建工具 fast-json-patch 3.1.1 已应用并通过相关 Boot 2/Boot 3、示例与质量回归。升级后 SBOM 有 112 个 components，官方 CycloneDX 1.6 schema 校验通过。

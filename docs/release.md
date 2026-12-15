@@ -15,6 +15,8 @@
 
 完整门禁、空 API Javadoc 边界和凭据要求见 [build.md](build.md)。发布前还必须完成目标版本的 Docker 四模式、跨 Boot/JDK、Revapi、Trivy、可复现和外部消费端验证；skip 或不可用的检查不得写成通过。
 
+维护窗口、EOL 与安全响应以 [maintenance.md](maintenance.md) 为准。每个 PR 必须通过完整 reactor 的 `dependency-review`，登记依赖差异不等于兼容证明。首个 GA 前，项目所有者还必须把该检查设为外部 required check，并开通、验证真实私密漏洞报告入口和负责人；当前这些外部能力均未配置，不能宣称已经具备。
+
 ---
 
 ## v0.1 发布检查单
@@ -231,3 +233,5 @@ JDK17单线程微基准实测：INFO解析100,000次为233,941.879 ops/s、4,274
 2026-12-15 推进 ER-514 迁移与生产运行手册：新增 Spring Data Redis/Jedis API、序列化、TTL、异常和连接生命周期迁移指南，以及容量工作表、上线门禁、Alertmanager/SIGTERM 演练、ACL 轮换、UNKNOWN 对账与四类回滚的企业生产手册。新增 `examples/migration`，使用独立 `StringRedisTemplate` 与 `EasyRedisClient` 读取旧 raw value/PTTL、执行应用转换并写不同物理 key，验证默认 Jackson envelope、目标 TTL 和旧源不变；2项无 Redis 装配测试及1项真实 Standalone Failsafe IT 均0 failure/error/skipped。该非发布示例为匹配 Boot 3.5 的 Spring Data Redis 使用 Lettuce 6.6.0.RELEASE，不改变发布模块的6.1.x基线，也不扩展 ER-500 认证矩阵。
 
 密码轮换保持 fail-closed：`HotUpdatePolicy` 保留嵌套禁止字段的真实路径，`credentials.password` 在任何 refresher/候选 client 前被拒绝；core 新增回归验证 refresher 未调用且旧 registry 不变。新增 `EasyRedisRollingPasswordRotationIT`，在真实 Standalone Redis 上演练 ACL 新旧密码重叠、旧新 context 并存、先关闭旧 context、撤旧密码后新 client 持续可用及旧凭据 `WRONGPASS`，1项0 failure/error/skipped。JDK 17 下完整 `-Pquality clean verify` 与 `-Pquality,docker-verify clean verify` 均为30个模块 BUILD SUCCESS，分别耗时05:14和12:10；首轮格式失败及最终日志归档在 `target/er514/`。本地示例和 ACL 演练不等于真实预生产迁移、Alertmanager、Pod/SIGTERM、容量、滚动升级或备份恢复签收，ER-514 因此保持未勾选。
+
+2026-12-16 完成 ER-522 维护政策与依赖演进门禁：公开最新 1.y.x 全量修复、前一 minor 自新 minor GA 起90个自然日的严重缺陷/安全修复窗口、EOL、Boot 2 legacy、依赖准入和严重/高危响应目标；当前无 GA，目标尚未投入运行，不虚构支持日期。新增 `scripts/verify-dependency-diff.sh` 和 PR `dependency-review`，使用 head Wrapper/JDK17/dependency-plugin3.8.1 比较完整 verbose reactor 树；差异只接受精确 SHA-256 五列登记，登记不证明兼容。自测覆盖直接/传递/scope/路径/冲突、错误登记、CRLF、冷解析、JDK/Maven/空树/diff 失败和目录安全，发布脚本自测及 YAML 解析通过。真实 base/head 比较最终为 `PASS_NO_DEPENDENCY_CHANGE`，两树 SHA-256 均为 `f17e28279f87946adb333b9d166908487a319af274938170e0c4ed5e5e186809`；首轮冷解析伪差异保留并转化为预热回归，未删除 scope 信息。JDK17完整 `-Pquality clean verify` 为30个模块 BUILD SUCCESS，耗时10:21，日志与证据在 `target/er522/`。未实际运行 GitHub PR job；外部 required check、私密漏洞渠道及接收验证仍是首个 GA 前阻断项。Boot 4 继续不支持，由 ER-523 独立评估。

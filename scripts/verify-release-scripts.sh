@@ -23,7 +23,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/easy-redis-release-scripts.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 
 fail() { printf 'Release script test error: %s\n' "$1" >&2; exit 1; }
-for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh; do
+for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh verify-dependency-diff.sh; do
   [[ "$(head -n 1 "$ROOT_DIR/scripts/$script")" == '#!/usr/bin/env bash' ]] || \
     fail "$script has an invalid shebang"
 done
@@ -192,4 +192,14 @@ fi
 if FAKE_PROJECT_VERSION=1.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "self-comparison with the current release was accepted"
 fi
-printf 'PASS: release orchestration, signatures, Trivy and API compatibility are fail-closed.\n'
+
+"$ROOT_DIR/scripts/verify-dependency-diff.sh" --self-test >"$WORK/dependency-review.log" || \
+  fail "dependency graph review self-tests failed"
+for required in 'dependency-review:' 'github.event.pull_request.base.sha' \
+  'github.event.pull_request.merge_commit_sha' 'verify-dependency-diff.sh --self-test' \
+  '--base-dir "$GITHUB_WORKSPACE/dependency-base"' \
+  '--head-dir "$GITHUB_WORKSPACE/dependency-head"' 'Upload dependency graph evidence' 'if: always()'; do
+  grep -qF -- "$required" "$ROOT_DIR/.github/workflows/pr.yml" || \
+    fail "PR dependency review is not wired correctly: $required"
+done
+printf 'PASS: release orchestration, signatures, Trivy, API compatibility and dependency review are fail-closed.\n'

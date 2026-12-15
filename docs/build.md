@@ -165,6 +165,36 @@ bash scripts/verify-release-scripts.sh
 
 PR/nightly 仅在 JDK 17 路径运行该入口；release 的 unsigned 与 signed/deploy 路径都在 staging 前运行。首版 bootstrap 不可作为后续版本的绕过方式。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏；当前没有预先配置的 ignore。
 
+### 4.1 依赖树差异门禁
+
+`dependency-review` 对 PR base 与待合并图的完整 Maven reactor 依赖树做确定性比较。它发现直接/传递依赖、scope、模块路径及冲突省略信息变化，不负责证明兼容；兼容仍由维护评审和原有 API/JDK/Boot/Redis/格式/真实消费者/供应链门禁分别验证。
+
+本地使用两个独立、绝对路径的源码目录，输出目录必须不存在或为空：
+
+```bash
+bash scripts/verify-dependency-diff.sh \
+  --base-dir /absolute/path/to/base \
+  --head-dir /absolute/path/to/head \
+  --output-dir /absolute/path/to/new-output
+```
+
+脚本使用 head 的 Maven Wrapper、JDK 17、固定 `maven-dependency-plugin:3.8.1` 和当前 `revision`，先对两侧完整 reactor 做保留日志的预解析，再分别采集正式 verbose `dependency:tree`。预解析避免首次冷解析对相同 scope 产生不同 verbose 标注；不会删除这些标注。树内容不排序，只把 CRLF 规范化为 LF，避免丢失 scope、路径和冲突信息。两侧 Maven 失败、缺失/空树、比较失败或输出目录不安全均直接失败。
+
+独立 `--self-test` 使用 fake JDK/Maven 覆盖相同树、直接/传递/scope/路径/冲突变化、精确登记与失效、CRLF、冷解析、JDK 版本、非法 TSV、Maven/空树/diff 失败和目录安全，不需要网络或本机 JDK：
+
+```bash
+bash scripts/verify-dependency-diff.sh --self-test
+```
+
+- 无差异：输出 `PASS_NO_DEPENDENCY_CHANGE`，不需要登记。
+- 有差异：默认失败；只有 head 的 `config/compatibility/dependency-updates.tsv` 中存在与两棵树精确 SHA-256 匹配的有效登记，才输出 `REGISTERED_DEPENDENCY_CHANGE — COMPATIBILITY NOT PROVEN`。
+- 登记文件严格为五列 TSV：`base_tree_sha256`、`head_tree_sha256`、`reason`、`compatibility_impact`、`verification`。首行表头，其余每行都完整校验；空字段、非法 hash、历史或不匹配 pair 都会失败。后续任意额外依赖变化会使旧登记自动失效。
+- Maven verbose 的冲突省略节点不能描述为实际选中的运行时版本。该门禁也不能发现相同版本号下远端制品被替换，不替代 SBOM、Trivy、Wrapper/workflow 审查或人工批准。
+
+输出目录保留 base/head 树、diff、SHA-256、Maven 日志和匹配登记。普通代码变化且依赖图不变时不产生无意义登记；不得为了让检查变绿而伪造 hash 或跳过 Maven。PR 工作流始终上传这些证据；仓库所有者还需在外部平台把 `dependency-review` 配为必需检查，平台状态不能由脚本假定。
+
+维护窗口、依赖版本准入、Boot 2 边界和响应目标见[1.x 维护与安全响应政策](maintenance.md)。
+
 ## 5. 发布
 
 发布前必须替换开发坐标并核实 `io.github.<owner>` namespace、GitHub URL/SCM、许可证版权、真实 tag 与签名。GPG 私钥、Passphrase、Central Token 缺失必须失败。M0 只建立 fail-closed 流程，不会执行真实发布，也不会生成或上传签名。

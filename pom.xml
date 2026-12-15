@@ -131,7 +131,7 @@
                 <artifactId>slf4j-api</artifactId>
                 <version>${slf4j.version}</version>
             </dependency>
-            <!-- micrometer is optional in core: metrics are a no-op without a registry; 1.11.x -->
+            <!-- micrometer is optional in core: metrics are a no-op without a registry; 1.15.x -->
             <!-- keeps JDK 8 runtime compatibility while matching the Boot 3 line -->
             <dependency>
                 <groupId>io.micrometer</groupId>
