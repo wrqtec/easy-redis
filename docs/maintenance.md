@@ -82,9 +82,9 @@ Boot 2.7、Java 8 和 `javax.*` 是 legacy 支持线，不等于停止适用修�
 
 ## 6. Boot 4 独立评估入口
 
-首版继续**不支持 Spring Boot 4**，不给出日期或版本承诺。后续评估由未完成的 **ER-523** 跟踪，并先更新 ADR-28；不得通过修改一个 Boot 属性或发布补丁把 Boot 4 悄悄加入 1.x。
+首版继续**不支持 Spring Boot 4**，不给出日期或版本承诺。**ER-523** 已完成独立评估并更新 ADR-28，结论为直接依赖升级不通过；后续实施由 ER-524、ER-525、ER-526 跟踪。不得通过修改一个 Boot 属性或发布补丁把 Boot 4 悄悄加入 1.x。
 
-评估记录至少包括：目标 Boot 4/Framework 7/Jakarta/JDK 精确版本，独立自动装配与条件边界，公共 API/配置/metadata、序列化与错误契约，Lettuce/Netty/Micrometer/Jackson 依赖闭包，AOT/原生镜像影响，以及 Boot 2/3 回归和真实 Redis 四模式矩阵。只有 ADR 和独立任务验收完成后才能调整支持声明。
+[评估记录](boot4-evaluation.md)包括目标 Boot 4/Framework 7/Jakarta/JDK 精确版本，独立自动装配与条件边界，公共契约，Lettuce/Netty/Micrometer/Jackson 依赖闭包，AOT 和真实 Redis 四模式结果；未执行的配置 metadata、native-image 与完整兼容认证明确留给后续任务。只有独立实现和真实矩阵验收完成后才能调整支持声明。
 
 ## 7. 维护记录责任
 

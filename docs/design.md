@@ -182,11 +182,13 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 
 **关键认知：主要差异集中在装配壳层。** 连接管理、API 封装、序列化、组件算法与 Boot 版本无关；Actuator、AOP、Web、AOT 等适配仍按支持矩阵独立认证，不能用“99%”掩盖兼容工作。
 
-**版本现状（2026-11-18 核实）：** Spring Boot 4.0 已正式发布，基线为 Java 17、Spring Framework 7、Jakarta EE 11 / Servlet 6.1。**首版明确只支持 Boot 2.7 / 3.x，不支持 Boot 4**；后续如需增加，必须新建独立装配模块并完成真实编译、认证和兼容矩阵，不能以“Boot 3.x 以上理论兼容”代替实现。首版在识别到 Boot 4 环境时应给出明确的不支持提示，而不是带着未验证装配继续运行。
+**版本现状（2026-12-16 核实）：** Spring Boot 当前稳定版为 4.2.0，对应 Spring Framework 7.1.0，基线为 Java 17、Jakarta EE 11 / Servlet 6.1；官方同时列出 4.1.3 和 4.0.10，但本项目首个候选只评估 4.2.0，不外推其他 minor。**当前发布线仍只支持 Boot 2.7.18 / 3.5.16，不支持 Boot 4**。ER-523 的编译、上下文、Redis 或 AOT 探针即使通过，也只形成实施依据，不等于支持发布；必须新建独立装配模块并完成真实认证，不能以“Boot 3.x 以上理论兼容”代替实现。现有 Boot 3 在识别到 Boot 4 环境时应给出明确的不支持提示，而不是带着未验证装配继续运行；当前尚无该版本守卫，作为已确认的后续缺口处理。
 
 ### 4.2 实现方案
 
-- **单代码基线 + 两个装配模块**：core 以 JDK 8 API/字节码为基线（JDK 9+ 编译使用 `--release 8`，JDK 8 CI 原生编译或配合 API 检查），Boot3 装配模块以 17 编译并依赖同一个 core；仅用 `source/target=8` 不够，因为它不能阻止误用高版本 JDK API；
+- **单代码基线 + 按 Boot 主线隔离的装配模块**：core 以 JDK 8 API/字节码为基线（JDK 9+ 编译使用 `--release 8`，JDK 8 CI 原生编译或配合 API 检查），Boot3 装配模块以 17 编译并依赖同一个 core；仅用 `source/target=8` 不够，因为它不能阻止误用高版本 JDK API。Boot 4 后续只能新增 `easy-redis-autoconfigure-boot4` / `easy-redis-spring-boot4-starter`，不得向 Boot 2/3 artifact 混入 Boot 4 依赖；官方迁移指南同样不建议一个 artifact 同时支持 Boot 3/4；
+- **Boot 4 候选边界**：ER-523 只评估 Boot 4.2.0 / Framework 7.1.0 / Java 17，以及其 BOM 管理的 Spring Data Redis 4.2.0、Lettuce 7.8.0.RELEASE、Netty 4.2.20.Final、Micrometer 1.18.0、Jackson 3.1.8 与 Jackson 2.21.8。Boot 的 Health、Security、Observation、Web MVC 自动配置已迁移到新包/模块，必须逐项适配并测试；Jackson 2 easy-redis envelope 与 Boot Jackson 3 的共存需要真实证明，现有序列化格式不得改变；
+- **自动发现基线缺口**：当前 Boot 2/3 的 `AutoConfiguration.imports` 只登记主装配、Monitor 和 Jackson，Observation/Refresh 自动配置没有经 `@Import` 等链路进入自动发现；显式实例化它们的单元测试不能证明应用装配。现有 Boot 3 也没有 Boot 4 版本守卫。后续任务必须分别修复当前线自动发现与不支持诊断，Boot 4 探针不得通过复制遗漏或跳过这些场景制造通过；
 - **配置模型分离**：core 只接受不可变、完整校验后的 `EasyRedisConfig`/`InstanceConfig`；Boot2/Boot3 各自维护自己的绑定 DTO 与 `Binder`，映射器显式生成 core 配置。可变绑定 DTO 不进入 core，也不在不同 Boot 线之间伪装成同一个 `@ConfigurationProperties` 类；
 - 发布物用 artifactId 区分：`easy-redis-spring-boot-starter`（Boot 3 主线）与 `easy-redis-spring-boot2-starter`。两条 starter **互斥**，同classpath出现时启动失败并给出依赖排除建议，而不是让两套自动配置竞争；
 - **组件也隔离 Spring 版本**：锁、限流、幂等、BF 的算法和缓存引擎保持 JDK 8、零 Spring 依赖，自定义注解独立存在；AOP、SpEL、BeanPostProcessor、Actuator、事务同步放入对应装配壳。monitor 分别提供 `javax.servlet`/`jakarta.servlet` Web 适配；
@@ -850,7 +852,13 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 | ADR-25 | 所有队列、Pipeline、游标、阻塞池和 drain 都有条数/字节/时间硬上限，不提供 unlimited | 企业级故障期必须可预测地快速失败，不能靠堆内存吸收无限请求 | 已确认（企业级新增） |
 | ADR-26 | 组件正确性 keyspace 默认强制 noeviction 预检；严格状态不可与可驱逐业务缓存混用 | 锁、幂等、限流和 BF bitmap 被驱逐会静默破坏语义 | 已确认（企业级新增） |
 | ADR-27 | 指标、慢日志、核心告警/runbook、SBOM/签名从首个公开版本交付，关键故障测试是 RC 硬门禁 | 可观测性、安全与可恢复性不是事后增强项 | 已确认（企业级新增） |
-| ADR-28 | 首版仅支持 Spring Boot 2.7/3.x，明确不支持 Boot 4；发布坐标暂保留 `io.github.<owner>` 参数位 | Boot 4 需要独立 Spring Framework 7 装配与认证，不纳入首版范围；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | 已确认（Owner 决策） |
+| ADR-28 | 首版仅支持 Spring Boot 2.7/3.x，明确不支持 Boot 4；发布坐标暂保留 `io.github.<owner>` 参数位 | Boot 4 需要独立 Spring Framework 7 装配与认证，不纳入首版范围；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | 已确认；ER-523 评估不改变支持状态 |
+
+**ADR-28 / ER-523 评估基线（2026-12-16）**：候选为 Spring Boot **4.2.0**、Spring Framework **7.1.0**、Java **17**，Servlet **6.1**；官方系统要求为 Java 17–27、GraalVM 25+，但本项目只先实测 Java 17，native-image 不在本轮承诺内。候选依赖以 Boot 4.2.0 BOM 为准，不允许为了通过探针而任意挑选其他依赖版本。独立实现必须复用 core/算法/序列化器，而非建立第二套业务逻辑；Boot 2/3/4 starter 互斥，绑定 DTO、条件装配、配置 metadata、AOT 和 consumer 分别验证。
+
+官方依据：[Boot 4.2.0 System Requirements](https://docs.spring.io/spring-boot/system-requirements.html)、[Boot 4.0 Migration Guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)、[Boot 4.2.0 API](https://docs.spring.io/spring-boot/api/java/allclasses-index.html) 与 [Boot 4.2.0 BOM](https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom)。Boot 4.0.10 / Framework 7.0.11 和 4.1.3 仅为官方其他稳定线信息，不在首轮候选范围；Boot 4.2.0 探针结果不得外推到这些版本。
+
+**ER-523 评审结论：** 直接依赖升级不通过。临时适配可编译且 Standalone、Master/Replica、Sentinel 契约通过，但 Lettuce 7 的 Cluster 初始节点连接语义导致现有 fail-fast 配置触发 `ER-CMD-002`；Boot 3/4 又共同暴露 `easyRedisRegistryConfig` instance supplier 的既有 AOT 缺陷。诊断性 `ACCEPT_COMMANDS` 不是修复，不改变断连契约。完整结果见 [Boot 4 独立评估](boot4-evaluation.md)；后续先完成 ER-524 当前线自动发现/AOT、ER-525 Lettuce 7 核心兼容，再由 ER-526 独立实现 Boot 4 装配。当前支持声明不变。
 
 ### 外部待定参数（不阻塞设计与编码）
 

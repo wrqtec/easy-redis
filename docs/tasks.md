@@ -521,9 +521,22 @@
   **验收**：维护规则公开且不会通过依赖升级悄悄破坏 1.x 兼容性。
   **结果（2026-12-16）**：维护政策、完整 reactor 依赖树门禁、精确 hash 登记和 PR 证据上传已完成；真实 base/head 无依赖差异，发布脚本/门禁自测和 JDK17 全量质量构建通过。GitHub required check 与私密漏洞渠道仍是首个 GA 前的外部阻断项，不记为已配置；Boot4 由 ER-523 独立评估。
 
-- [ ] **ER-523 独立评估 Spring Boot 4 支持**
+- [x] **ER-523 独立评估 Spring Boot 4 支持**
   先更新 ADR-28，再评估 Boot 4/Framework 7/Jakarta/JDK 精确基线、独立装配、公共契约、依赖闭包、AOT 和真实 Redis 矩阵；不得借依赖补丁把 Boot 4 悄悄加入 1.x。
   **验收**：设计与独立实施任务经评审后明确支持版本和真实验证结果；评估前仍不支持 Boot 4，不承诺日期。
+  **结果（2026-12-16）**：Boot 4.2.0/Framework 7.1.0/Java 17 隔离探针完成，直接依赖升级不通过，当前支持声明不变。临时生产源码适配可编译，Standalone、Master/Replica、Sentinel 契约通过；Cluster 受 Lettuce 7 初始节点连接与 fail-fast 语义差异阻断。Boot 3/4 均暴露 `easyRedisRegistryConfig` instance supplier 的既有 AOT 缺陷。诊断性 `ACCEPT_COMMANDS` 只用于根因确认，不作为修复；native-image、其他 minor/JDK 和完整 metadata 认证未执行。详见 [Boot 4 独立评估](boot4-evaluation.md)。
+
+- [ ] **ER-524 修复当前 Boot 装配完整性与 AOT 基线**
+  修复 Boot 2/3 Observation/Refresh 自动发现缺口及 Boot 3 `easyRedisRegistryConfig` instance supplier 的 AOT 处理；通过公开自动装配链路验证条件、别名和配置，不只显式实例化自动配置。
+  **验收**：Boot 2/3 现有测试与全量质量门禁通过，Boot 3 独立 consumer 的 AOT 上下文处理通过；不改变公共配置语义，不把 Boot 4 混入当前 artifact。
+
+- [ ] **ER-525 完成 Lettuce 7 核心传输兼容设计**
+  复用 Lettuce 6/7 共有 API，解决 Cluster 初始节点连接就绪、命令超时及动态更新差异；保留 `REJECT_COMMANDS`、有界等待、未知结果、取消和资源关闭语义，不以 `ACCEPT_COMMANDS` 或扩大重放规避失败。
+  **验收**：Lettuce 6.1.10/7.8 双基线编译和真实 Redis 四模式契约通过，故障注入及 Boot 2/3 既有基线无回归；设计评审明确运行时依赖升级边界。
+
+- [ ] **ER-526 独立实现 Spring Boot 4 装配与认证**
+  在 ER-524、ER-525 完成后新增 `easy-redis-autoconfigure-boot4` / starter，适配 Framework 7、Health、Security、Observation、Web Server 和 Jackson 2/3；当前 Boot 3 artifact 在 Boot 4 环境必须给出明确不支持诊断，starter 互斥。
+  **验收**：独立 consumer 的配置绑定、metadata、自动发现、公共/序列化/错误契约、AOT 和真实 Redis 四模式矩阵通过，Boot 2/3 回归通过；只认证明确列出的 Boot 4 minor 与 JDK，验收前仍不支持 Boot 4。
 
 ---
 
