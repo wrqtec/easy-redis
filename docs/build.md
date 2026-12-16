@@ -25,7 +25,7 @@
 4. Mycila License check：源文件 Apache-2.0 头。
 5. 架构测试：core、组件、Redis 实现、序列化、Boot 2/3 的依赖方向。
 6. 制品测试：BOM 不管理第三方；发布模块有 Javadoc/JAR；Java 8/17 字节码。
-7. Invoker 隔离消费：真实安装到临时本地仓库，再验证 BOM 正例、第三方缺版本负例和 Boot 2 外部消费端。
+7. Invoker 隔离消费：真实安装到临时本地仓库，再验证 BOM 正例、第三方缺版本负例和 Boot 2/3 外部消费端；Boot 3 同时执行 AOT 生成、编译、生成上下文启动和普通启动。
 
 ```bash
 JAVA_HOME=/path/to/jdk-17 ./mvnw clean verify
@@ -33,7 +33,15 @@ JAVA_HOME=/path/to/jdk-17 ./mvnw -Pquality spring-javaformat:apply
 JAVA_HOME=/path/to/jdk-17 ./mvnw -Pquality license:format
 ```
 
-`src/it` 是 Invoker 消费端测试，不进入发布反应堆。隔离构建使用独立本地仓库，避免“同反应堆能看到，所以消费者也一定能看到”的假阳性。
+`src/it` 是 Invoker 消费端测试，不进入发布反应堆。隔离构建使用独立本地仓库，避免“同反应堆能看到，所以消费者也一定能看到”的假阳性。Boot 3 consumer 的 AOT 测试在单一 application classloader 的独立 JVM 中刷新生成上下文，避免测试类加载器改变 runtime package；生成源码、资源、类文件和运行日志保留在 consumer 的 `target/aot-verification/<run-id>`，可直接审阅实际执行内容。
+
+安装当前反应堆制品后，可独立复现同一 consumer 门禁；直接运行与 Invoker 均执行测试，不用 `skip` 代替 AOT 验证：
+
+```bash
+JAVA_HOME=/path/to/jdk-17 ./mvnw -f src/it/boot3-consumer/pom.xml clean verify
+```
+
+该门禁不是 GraalVM native-image 验收。
 
 ## 3. Profile 边界
 

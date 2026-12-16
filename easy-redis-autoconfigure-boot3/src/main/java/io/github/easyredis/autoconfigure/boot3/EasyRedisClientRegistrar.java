@@ -19,26 +19,26 @@ import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.config.InstanceNames;
 import io.github.easyredis.core.config.spec.SpecConverter;
 
-import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.support.AutowireCandidateQualifier;
-import org.springframework.beans.factory.config.BeanDefinition;
-import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.config.ConstructorArgumentValues;
+import org.springframework.beans.factory.support.AutowireCandidateQualifier;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
-import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.core.Ordered;
-import org.springframework.core.PriorityOrdered;
+import org.springframework.context.annotation.ImportBeanDefinitionRegistrar;
 import org.springframework.core.env.Environment;
+import org.springframework.core.type.AnnotationMetadata;
+import org.springframework.util.Assert;
 
 /**
  * Declares one lazy {@link EasyRedisClientFactoryBean} per configured redis instance.
- * Runs before any singleton is created and never touches Redis: connections are
- * established on first use of the client. The {@code easy.redis} tree is bound directly
- * from the {@link Environment} because this registrar runs before
- * configuration-properties bean post-processing is available; validation and conversion
- * go through the core {@link SpecConverter}, the single conversion path.
+ * Runs during configuration-class parsing, before singleton creation, and never touches
+ * Redis. It obtains the single validated {@link EasyRedisRegistryConfig} bean declared by
+ * {@link EasyRedisAutoConfiguration}; binding and conversion still use {@link Binder} and
+ * {@link SpecConverter}. Because clients and aliases are ordinary bean definitions,
+ * Spring AOT preserves the same registration model without replaying this registrar at
+ * runtime.
  *
  * <p>
  * Bean naming follows the core contract: the {@code default} instance is exposed as
@@ -49,7 +49,7 @@ import org.springframework.core.env.Environment;
  *
  * @author Easy Redis contributors
  */
-final class EasyRedisClientRegistrar implements BeanDefinitionRegistryPostProcessor, PriorityOrdered {
+final class EasyRedisClientRegistrar implements ImportBeanDefinitionRegistrar, BeanFactoryAware {
 
 	static final String REGISTRY_CONFIG_BEAN_NAME = "easyRedisRegistryConfig";
 
@@ -57,29 +57,20 @@ final class EasyRedisClientRegistrar implements BeanDefinitionRegistryPostProces
 
 	static final String BIND_PREFIX = "easy.redis";
 
-	private final EasyRedisRegistryConfig registryConfig;
+	private BeanFactory beanFactory;
 
-	EasyRedisClientRegistrar(Environment environment) {
-		EasyRedisProperties properties = Binder.get(environment)
-			.bind(BIND_PREFIX, EasyRedisProperties.class)
-			.orElseGet(EasyRedisProperties::new);
-		this.registryConfig = SpecConverter.toRegistryConfig(properties);
+	@Override
+	public void setBeanFactory(BeanFactory beanFactory) {
+		this.beanFactory = beanFactory;
 	}
 
 	@Override
-	public int getOrder() {
-		return Ordered.LOWEST_PRECEDENCE;
-	}
-
-	@Override
-	public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) throws BeansException {
-		RootBeanDefinition configDefinition = new RootBeanDefinition(EasyRedisRegistryConfig.class,
-				() -> this.registryConfig);
-		configDefinition.setRole(BeanDefinition.ROLE_INFRASTRUCTURE);
-		registry.registerBeanDefinition(REGISTRY_CONFIG_BEAN_NAME, configDefinition);
-
-		String primaryName = this.registryConfig.getPrimaryName();
-		for (String instanceName : this.registryConfig.getInstanceNames()) {
+	public void registerBeanDefinitions(AnnotationMetadata importingClassMetadata, BeanDefinitionRegistry registry) {
+		Assert.state(this.beanFactory != null, "BeanFactory must be available before redis client registration");
+		EasyRedisRegistryConfig registryConfig = this.beanFactory.getBean(REGISTRY_CONFIG_BEAN_NAME,
+				EasyRedisRegistryConfig.class);
+		String primaryName = registryConfig.getPrimaryName();
+		for (String instanceName : registryConfig.getInstanceNames()) {
 			String beanName = clientBeanName(instanceName);
 			if (registry.isBeanNameInUse(beanName)) {
 				throw new IllegalStateException("Bean name '" + beanName + "' required by redis instance '"
@@ -107,17 +98,17 @@ final class EasyRedisClientRegistrar implements BeanDefinitionRegistryPostProces
 		}
 	}
 
-	@Override
-	public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {
-		// nothing to do: all declarations happened in the registry phase
-	}
-
 	/**
-	 * The validated registry configuration captured at registration time.
+	 * Bind and validate the single registry configuration snapshot shared by all
+	 * infrastructure beans.
+	 * @param environment the environment
 	 * @return the registry configuration
 	 */
-	EasyRedisRegistryConfig registryConfig() {
-		return this.registryConfig;
+	static EasyRedisRegistryConfig bindRegistryConfig(Environment environment) {
+		EasyRedisProperties properties = Binder.get(environment)
+			.bind(BIND_PREFIX, EasyRedisProperties.class)
+			.orElseGet(EasyRedisProperties::new);
+		return SpecConverter.toRegistryConfig(properties);
 	}
 
 	/**

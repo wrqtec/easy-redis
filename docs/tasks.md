@@ -526,9 +526,10 @@
   **验收**：设计与独立实施任务经评审后明确支持版本和真实验证结果；评估前仍不支持 Boot 4，不承诺日期。
   **结果（2026-12-16）**：Boot 4.2.0/Framework 7.1.0/Java 17 隔离探针完成，直接依赖升级不通过，当前支持声明不变。临时生产源码适配可编译，Standalone、Master/Replica、Sentinel 契约通过；Cluster 受 Lettuce 7 初始节点连接与 fail-fast 语义差异阻断。Boot 3/4 均暴露 `easyRedisRegistryConfig` instance supplier 的既有 AOT 缺陷。诊断性 `ACCEPT_COMMANDS` 只用于根因确认，不作为修复；native-image、其他 minor/JDK 和完整 metadata 认证未执行。详见 [Boot 4 独立评估](boot4-evaluation.md)。
 
-- [ ] **ER-524 修复当前 Boot 装配完整性与 AOT 基线**
+- [x] **ER-524 修复当前 Boot 装配完整性与 AOT 基线**
   修复 Boot 2/3 Observation/Refresh 自动发现缺口及 Boot 3 `easyRedisRegistryConfig` instance supplier 的 AOT 处理；通过公开自动装配链路验证条件、别名和配置，不只显式实例化自动配置。
   **验收**：Boot 2/3 现有测试与全量质量门禁通过，Boot 3 独立 consumer 的 AOT 上下文处理通过；不改变公共配置语义，不把 Boot 4 混入当前 artifact。
+  **结果（2026-12-16）**：两条 Boot 线均通过公开 `@EnableAutoConfiguration` 验证完整发现；Boot 3 改为静态配置 `@Bean` 与标准 `ImportBeanDefinitionRegistrar + BeanFactoryAware`，单一配置快照及客户端语义保持不变。独立 consumer 的 AOT 生成、编译、独立 JVM 上下文刷新和普通启动通过。JDK17完整 `-Pquality clean verify` 与 `-Pquality,docker-verify clean verify` 均为30个模块 BUILD SUCCESS，分别耗时08:05和15:05；红绿日志与验收证据见 `target/er524/`。未执行 native-image，Boot 4 仍由 ER-526 独立实现。
 
 - [ ] **ER-525 完成 Lettuce 7 核心传输兼容设计**
   复用 Lettuce 6/7 共有 API，解决 Cluster 初始节点连接就绪、命令超时及动态更新差异；保留 `REJECT_COMMANDS`、有界等待、未知结果、取消和资源关闭语义，不以 `ACCEPT_COMMANDS` 或扩大重放规避失败。

@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.AutowireCandidateQualifier;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -143,7 +144,10 @@ class EasyRedisAutoConfigurationTests {
 				// injection.
 				assertThat(context).hasNotFailed();
 				assertThat(context.getBeanFactory().getBeanDefinition("sessionRedisClient").isLazyInit()).isTrue();
-				assertThat(context.getBean("easyRedisClientRegistrar")).isNotNull();
+				assertThat(context).doesNotHaveBean("easyRedisClientRegistrar");
+				assertThat(context.getBeanFactory().getBeanDefinition("easyRedisRegistryConfig").getRole())
+					.isEqualTo(BeanDefinition.ROLE_INFRASTRUCTURE);
+				assertThat(context.getBeanFactory().containsSingleton("sessionRedisClient")).isFalse();
 			});
 	}
 

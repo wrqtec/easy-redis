@@ -83,7 +83,9 @@ org.springframework.beans.factory.aot.AotBeanProcessingException:
 Error processing bean with name 'easyRedisRegistryConfig': instance supplier is not supported
 ```
 
-证据：`boot4-context-aot-probe.log`、`boot3-baseline-aot-class-generator.log`。这是当前线已有的 AOT 缺陷，不是 Boot 4 新回归；两条线均不得宣称 AOT 或 native-image 通过。native-image 本轮未执行。
+证据：`boot4-context-aot-probe.log`、`boot3-baseline-aot-class-generator.log`。这是评估时当前线已有的 AOT 缺陷，不是 Boot 4 新回归；两条线在该时点均不得宣称 AOT 或 native-image 通过。native-image 本轮未执行。
+
+> 后续状态：ER-524 已修复 Boot 3 的 instance supplier 根因，并由独立 consumer 验证 AOT 生成、编译及独立 JVM 上下文刷新；这不会追溯改变上述 ER-523 证据。Boot 4 仍未重新评估，native-image 仍未认证。
 
 ## 5. 评审决定与后续门禁
 

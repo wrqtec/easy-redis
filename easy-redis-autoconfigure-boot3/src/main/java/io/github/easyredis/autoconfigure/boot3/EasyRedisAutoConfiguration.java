@@ -44,6 +44,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Role;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.core.env.Environment;
@@ -58,6 +59,7 @@ import org.springframework.core.env.Environment;
  * @author Easy Redis contributors
  */
 @AutoConfiguration
+@Import(EasyRedisClientRegistrar.class)
 @ConditionalOnClass({ EasyRedisClient.class, io.lettuce.core.RedisClient.class })
 @ConditionalOnProperty(name = "easy.redis.enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(EasyRedisProperties.class)
@@ -66,16 +68,17 @@ public class EasyRedisAutoConfiguration {
 	private static final Log logger = LogFactory.getLog(EasyRedisAutoConfiguration.class);
 
 	/**
-	 * Registers the per-instance lazy client factory beans. Also publishes the validated
-	 * {@link EasyRedisRegistryConfig} as an infrastructure bean. Binds from the
-	 * environment directly because registry post-processors run before
-	 * configuration-properties binding applies to beans.
+	 * Publishes the single validated configuration snapshot used by client registration,
+	 * refresh and the remaining infrastructure. A static bean method avoids early
+	 * instantiation of the auto-configuration class and is supported by Spring AOT
+	 * without an instance supplier.
 	 * @param environment the environment
-	 * @return the registrar
+	 * @return the validated registry configuration
 	 */
 	@Bean
-	static EasyRedisClientRegistrar easyRedisClientRegistrar(Environment environment) {
-		return new EasyRedisClientRegistrar(environment);
+	@Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+	static EasyRedisRegistryConfig easyRedisRegistryConfig(Environment environment) {
+		return EasyRedisClientRegistrar.bindRegistryConfig(environment);
 	}
 
 	/**
