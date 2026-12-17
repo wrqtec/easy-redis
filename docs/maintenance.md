@@ -71,6 +71,12 @@ PR 的 `dependency-review` 使用独立 base/head checkout、同一 JDK 17、hea
 
 该门禁不检测相同版本号下远端制品内容被替换，也不替代 Wrapper、Maven 插件和 workflow 自身的安全审查。完整操作和产物解释见[工程构建](build.md#41-依赖树差异门禁)。
 
+### 4.3 Lettuce 运行时依赖边界
+
+发布 POM 默认继续使用 Lettuce `6.1.10.RELEASE` / Netty `4.1.137.Final`，不因兼容验证而静默升级所有用户。ER-525 为 core/monitor 增加 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final` 的独立双版本门禁；只有同一份生产制品通过七份四模式/故障契约、实际依赖树核验和既有 Boot2/Boot3 全量回归后，才可把该精确组合登记为已验证。
+
+该登记不外推为任意 Lettuce 7.x、任意 Netty 组合、Boot2/Boot3 starter 的 7.8 端到端认证或 Boot 4 支持。后续修改 Lettuce/Netty 默认版本、认证组合或传递依赖时，必须重新执行依赖差异登记和[双版本门禁](build.md#lettuce-双版本核心兼容er-525)，不能用一次历史通过替代新图验证。
+
 ## 5. Boot 2 legacy 边界
 
 Boot 2.7、Java 8 和 `javax.*` 是 legacy 支持线，不等于停止适用修复：

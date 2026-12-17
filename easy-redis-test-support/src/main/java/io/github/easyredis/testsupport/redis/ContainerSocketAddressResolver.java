@@ -14,29 +14,26 @@
  * limitations under the License.
  */
 
-package io.github.easyredis.core.contract;
+package io.github.easyredis.testsupport.redis;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 
-import io.github.easyredis.testsupport.redis.RedisAddressResolver;
-import io.github.easyredis.testsupport.redis.RedisEndpoint;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.resource.SocketAddressResolver;
 
 /**
- * Maps container-announced addresses (network aliases on internal ports, as used by the
- * Cluster and Sentinel fixtures) to the host-reachable endpoints of the Testcontainers
- * topology. Addresses that were not announced by the fixture — the host-mapped
- * seed/client endpoints — pass through to the default DNS resolution.
+ * Maps container-announced addresses to host-reachable endpoints. This internal
+ * test-support class is compiled against the consumer's selected Lettuce version so
+ * shared contract bytecode does not link a removed RedisURI accessor.
  *
  * @author Easy Redis contributors
  */
-final class ContainerSocketAddressResolver extends SocketAddressResolver {
+public final class ContainerSocketAddressResolver extends SocketAddressResolver {
 
 	private final RedisAddressResolver delegate;
 
-	ContainerSocketAddressResolver(RedisAddressResolver delegate) {
+	public ContainerSocketAddressResolver(RedisAddressResolver delegate) {
 		super();
 		this.delegate = delegate;
 	}

@@ -229,11 +229,12 @@ abstract class ServerMonitorContract {
 	}
 
 	private static RedisURI uri(RedisEndpoint endpoint, String username, String password) {
-		RedisURI uri = RedisURI.create(endpoint.getHost(), endpoint.getPort());
-		uri.setUsername(username);
-		uri.setPassword(password);
-		uri.setTimeout(Duration.ofSeconds(2));
-		return uri;
+		return RedisURI.builder()
+			.withHost(endpoint.getHost())
+			.withPort(endpoint.getPort())
+			.withAuthentication(username, password)
+			.withTimeout(Duration.ofSeconds(2))
+			.build();
 	}
 
 	private static RedisNodeAddress address(RedisEndpoint endpoint) {

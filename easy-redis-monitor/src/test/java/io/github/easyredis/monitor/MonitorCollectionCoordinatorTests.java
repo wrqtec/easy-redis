@@ -110,7 +110,7 @@ class MonitorCollectionCoordinatorTests {
 	void timeoutKeepsLastValueAndHoldsThePermitUntilTheProbeExits() throws Exception {
 		AtomicInteger calls = new AtomicInteger();
 		CountDownLatch release = new CountDownLatch(1);
-		MonitorCollectionCoordinator<String> coordinator = new MonitorCollectionCoordinator<>(settings(false, 1, 30));
+		MonitorCollectionCoordinator<String> coordinator = new MonitorCollectionCoordinator<>(settings(false, 1, 1000));
 		try {
 			coordinator.register("main", () -> {
 				if (calls.incrementAndGet() == 1) {

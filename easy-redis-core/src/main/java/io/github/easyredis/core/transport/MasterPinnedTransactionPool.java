@@ -139,7 +139,6 @@ final class MasterPinnedTransactionPool implements AutoCloseable {
 		RedisURI uri = RedisUris.directUri(this.config, target.host, target.port);
 		RedisClient client = RedisClient.create(this.resources, uri);
 		client.setOptions(LettuceConnectionFactory.baseOptions(this.config));
-		client.setDefaultTimeout(this.config.getCommandTimeout());
 		return client;
 	}
 
@@ -187,7 +186,6 @@ final class MasterPinnedTransactionPool implements AutoCloseable {
 				if (result == null) {
 					result = RedisClient.create(this.resources, RedisUris.sentinelUri(this.config));
 					result.setOptions(LettuceConnectionFactory.baseOptions(this.config));
-					result.setDefaultTimeout(this.config.getCommandTimeout());
 					this.sentinelClient = result;
 				}
 			}
@@ -267,11 +265,11 @@ final class MasterPinnedTransactionPool implements AutoCloseable {
 
 	void updateCommandTimeout(Duration timeout) {
 		for (RedisClient client : this.clients.values()) {
-			client.setDefaultTimeout(timeout);
+			LettuceConnectionFactory.updateCommandTimeout(client, timeout);
 		}
 		RedisClient sentinel = this.sentinelClient;
 		if (sentinel != null) {
-			sentinel.setDefaultTimeout(timeout);
+			LettuceConnectionFactory.updateCommandTimeout(sentinel, timeout);
 		}
 	}
 

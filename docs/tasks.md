@@ -531,9 +531,10 @@
   **验收**：Boot 2/3 现有测试与全量质量门禁通过，Boot 3 独立 consumer 的 AOT 上下文处理通过；不改变公共配置语义，不把 Boot 4 混入当前 artifact。
   **结果（2026-12-16）**：两条 Boot 线均通过公开 `@EnableAutoConfiguration` 验证完整发现；Boot 3 改为静态配置 `@Bean` 与标准 `ImportBeanDefinitionRegistrar + BeanFactoryAware`，单一配置快照及客户端语义保持不变。独立 consumer 的 AOT 生成、编译、独立 JVM 上下文刷新和普通启动通过。JDK17完整 `-Pquality clean verify` 与 `-Pquality,docker-verify clean verify` 均为30个模块 BUILD SUCCESS，分别耗时08:05和15:05；红绿日志与验收证据见 `target/er524/`。未执行 native-image，Boot 4 仍由 ER-526 独立实现。
 
-- [ ] **ER-525 完成 Lettuce 7 核心传输兼容设计**
+- [x] **ER-525 完成 Lettuce 7 核心传输兼容设计**
   复用 Lettuce 6/7 共有 API，解决 Cluster 初始节点连接就绪、命令超时及动态更新差异；保留 `REJECT_COMMANDS`、有界等待、未知结果、取消和资源关闭语义，不以 `ACCEPT_COMMANDS` 或扩大重放规避失败。
   **验收**：Lettuce 6.1.10/7.8 双基线编译和真实 Redis 四模式契约通过，故障注入及 Boot 2/3 既有基线无回归；设计评审明确运行时依赖升级边界。
+  **结果（2026-12-17）**：core/monitor 已迁移到共有 URI builder、凭据/TLS/timeout API；Cluster 初始 WRITE 与 READ 连接按同一 command-timeout deadline 就绪，失败取消并关闭连接。独立 consumer 对 Lettuce 6.1.10.RELEASE/Netty 4.1.137.Final 和 7.8.0.RELEASE/Netty 4.2.20.Final 各运行七份真实四模式、故障与 resharding 套件，各80项通过且零跳过。JDK17完整 `-Pquality,docker-verify clean verify` 的30个模块 BUILD SUCCESS，耗时13:12；证据见 `target/lettuce-compatibility/`。默认 Lettuce 6.1 依赖不变，starter 7.8、Boot 4 与 native-image 未认证。
 
 - [ ] **ER-526 独立实现 Spring Boot 4 装配与认证**
   在 ER-524、ER-525 完成后新增 `easy-redis-autoconfigure-boot4` / starter，适配 Framework 7、Health、Security、Observation、Web Server 和 Jackson 2/3；当前 Boot 3 artifact 在 Boot 4 环境必须给出明确不支持诊断，starter 互斥。

@@ -66,6 +66,21 @@ jobs:
       - name: Verify public API compatibility before staging
         run: ./scripts/verify-api-compatibility.sh
 
+      - name: Require a working Docker daemon for Lettuce contracts
+        run: docker info
+
+      - name: Verify both exact Lettuce lines
+        run: bash scripts/verify-lettuce-compatibility.sh all
+
+      - name: Upload Lettuce compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lettuce-core-compatibility
+          path: target/lettuce-compatibility/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Validate the release SBOM and real coordinates
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
 

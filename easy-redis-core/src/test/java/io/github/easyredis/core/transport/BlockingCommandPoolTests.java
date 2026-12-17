@@ -200,12 +200,21 @@ class BlockingCommandPoolTests {
 			return io.lettuce.core.ClientOptions.create();
 		}
 
+		public void addListener(io.lettuce.core.RedisConnectionStateListener listener) {
+		}
+
+		public void removeListener(io.lettuce.core.RedisConnectionStateListener listener) {
+		}
+
+		public io.lettuce.core.codec.ByteArrayCodec getCodec() {
+			return io.lettuce.core.codec.ByteArrayCodec.INSTANCE;
+		}
+
 		@Override
 		public io.lettuce.core.resource.ClientResources getResources() {
 			return null;
 		}
 
-		@Override
 		public void reset() {
 		}
 

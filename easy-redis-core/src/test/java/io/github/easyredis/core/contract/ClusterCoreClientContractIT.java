@@ -17,6 +17,7 @@
 package io.github.easyredis.core.contract;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -24,13 +25,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.github.easyredis.core.config.ClusterSettings;
+import io.github.easyredis.core.config.EasyRedisInstanceConfig;
+import io.github.easyredis.core.config.ReadPreference;
+import io.github.easyredis.core.config.RedisMode;
+import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.exception.CrossSlotException;
 import io.github.easyredis.core.exception.EasyRedisErrorCode;
 import io.github.easyredis.core.exception.EasyRedisException;
 import io.github.easyredis.core.ops.MultiHandle;
 import io.github.easyredis.core.ops.MultiResult;
+import io.github.easyredis.core.transport.EasyRedisClientResources;
+import io.github.easyredis.core.transport.LettuceConnectionFactory;
+import io.github.easyredis.testsupport.redis.ContainerSocketAddressResolver;
 import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
+import io.github.easyredis.testsupport.redis.RedisNodeRole;
+import io.github.easyredis.testsupport.redis.RedisTopology;
+import io.lettuce.core.cluster.PartitionSelectorException;
 import io.lettuce.core.cluster.SlotHash;
+import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
+import io.lettuce.core.resource.ClientResources;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -53,6 +67,62 @@ class ClusterCoreClientContractIT extends CoreClientContract {
 	@Override
 	protected RedisDeploymentMode deploymentMode() {
 		return RedisDeploymentMode.CLUSTER;
+	}
+
+	@Test
+	@Order(99)
+	void replicaReadConnectionIsReadyBeforeItsFirstCommand() {
+		client().string().set("{replica-readiness}key", "value");
+		RedisTopology topology = environment().getTopology();
+		List<RedisNodeAddress> nodes = new ArrayList<>();
+		topology.getNodes(RedisNodeRole.MASTER)
+			.forEach(node -> nodes
+				.add(RedisNodeAddress.of(node.getClientEndpoint().getHost(), node.getClientEndpoint().getPort())));
+		EasyRedisInstanceConfig config = EasyRedisInstanceConfig.builder("cluster-replica-ready", RedisMode.CLUSTER)
+			.nodes(nodes)
+			.cluster(ClusterSettings.defaults())
+			.readPreference(ReadPreference.REPLICA)
+			.commandTimeout(Duration.ofSeconds(10))
+			.build();
+		ClientResources lettuceResources = ClientResources.builder()
+			.socketAddressResolver(new ContainerSocketAddressResolver(topology.addressResolver()))
+			.build();
+		LettuceConnectionFactory replicaFactory = null;
+		try {
+			long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+			while (true) {
+				replicaFactory = new LettuceConnectionFactory(config,
+						EasyRedisClientResources.external(lettuceResources));
+				String response;
+				try {
+					StatefulRedisClusterConnection<byte[], byte[]> connection = (StatefulRedisClusterConnection<byte[], byte[]>) replicaFactory
+						.getReadConnection();
+					response = connection.sync().ping();
+				}
+				catch (PartitionSelectorException ex) {
+					// A fresh Cluster can report replica offset zero until its first
+					// replication event. Wait for a read candidate, never for a failed
+					// connection or an UNKNOWN command result.
+					replicaFactory.close();
+					replicaFactory = null;
+					if (System.nanoTime() >= deadline) {
+						throw ex;
+					}
+					java.util.concurrent.locks.LockSupport.parkNanos(Duration.ofMillis(25).toNanos());
+					continue;
+				}
+				// Replica reads are eventually consistent; PING proves readiness without
+				// incorrectly requiring an immediate read of the triggering write.
+				assertThat(response).isEqualTo("PONG");
+				break;
+			}
+		}
+		finally {
+			if (replicaFactory != null) {
+				replicaFactory.close();
+			}
+			lettuceResources.shutdown();
+		}
 	}
 
 	@Test

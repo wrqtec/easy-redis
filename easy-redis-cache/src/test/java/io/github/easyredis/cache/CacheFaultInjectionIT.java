@@ -102,7 +102,7 @@ class CacheFaultInjectionIT {
 				.remoteTtl(Duration.ofMillis(100))
 				.nullTtl(Duration.ofMillis(50))
 				.localTtl(Duration.ofMillis(10))
-				.localRefreshAfter(Duration.ofMillis(5))
+				.localRefreshAfter(Duration.ofMillis(10))
 				.staleWindow(Duration.ZERO)
 				.ttlJitter(Duration.ZERO)
 				.build();

@@ -23,7 +23,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/easy-redis-release-scripts.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 
 fail() { printf 'Release script test error: %s\n' "$1" >&2; exit 1; }
-for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh verify-dependency-diff.sh; do
+for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh verify-dependency-diff.sh verify-lettuce-compatibility.sh; do
   [[ "$(head -n 1 "$ROOT_DIR/scripts/$script")" == '#!/usr/bin/env bash' ]] || \
     fail "$script has an invalid shebang"
 done
@@ -117,6 +117,8 @@ for workflow in pr nightly release; do
     fail "$workflow workflow does not wire Trivy"
   grep -q 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not wire API compatibility"
+  grep -q 'scripts/verify-lettuce-compatibility.sh all' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+    fail "$workflow workflow does not wire both Lettuce compatibility lines"
 done
 [[ "$(grep -c 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/release.yml")" -ge 2 ]] || \
   fail "unsigned and signed release paths must both verify API compatibility"
@@ -202,4 +204,4 @@ for required in 'dependency-review:' 'github.event.pull_request.base.sha' \
   grep -qF -- "$required" "$ROOT_DIR/.github/workflows/pr.yml" || \
     fail "PR dependency review is not wired correctly: $required"
 done
-printf 'PASS: release orchestration, signatures, Trivy, API compatibility and dependency review are fail-closed.\n'
+printf 'PASS: release orchestration, signatures, Trivy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'

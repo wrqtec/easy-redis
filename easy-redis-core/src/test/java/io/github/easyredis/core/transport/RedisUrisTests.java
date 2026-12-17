@@ -55,8 +55,7 @@ class RedisUrisTests {
 		assertThat(uri.getHost()).isEqualTo("redis.internal");
 		assertThat(uri.getPort()).isEqualTo(6380);
 		assertThat(uri.getDatabase()).isEqualTo(3);
-		assertThat(uri.getUsername()).isEqualTo("svc-cache");
-		assertThat(uri.getPassword()).isEqualTo("s3cret".toCharArray());
+		RedisUriCredentialsAssertions.assertCredentials(uri, "svc-cache", "s3cret".toCharArray());
 		assertThat(uri.getTimeout()).isEqualTo(Duration.ofMillis(1500));
 		assertThat(uri.isSsl()).isFalse();
 	}
@@ -95,6 +94,7 @@ class RedisUrisTests {
 		EasyRedisInstanceConfig config = EasyRedisInstanceConfig.builder("orders", RedisMode.SENTINEL)
 			.sentinel(sentinel)
 			.credentials(Credentials.of("svc-orders", "data-pw".toCharArray()))
+			.commandTimeout(Duration.ofMillis(1700))
 			.database(5)
 			.build();
 
@@ -104,11 +104,13 @@ class RedisUrisTests {
 			.extracting(RedisURI::getHost)
 			.containsExactly("s1.internal", "s2.internal", "s3.internal");
 		// business credentials authenticate against data nodes
-		assertThat(uri.getUsername()).isEqualTo("svc-orders");
-		assertThat(uri.getPassword()).isEqualTo("data-pw".toCharArray());
+		RedisUriCredentialsAssertions.assertCredentials(uri, "svc-orders", "data-pw".toCharArray());
 		// sentinel credentials only against the sentinels
-		assertThat(uri.getSentinels())
-			.allSatisfy(node -> assertThat(node.getPassword()).isEqualTo("sentinel-pw".toCharArray()));
+		assertThat(uri.getSentinels()).allSatisfy(node -> {
+			RedisUriCredentialsAssertions.assertCredentials(node, null, "sentinel-pw".toCharArray());
+			assertThat(node.getTimeout()).isEqualTo(Duration.ofMillis(1700));
+		});
+		assertThat(uri.getTimeout()).isEqualTo(Duration.ofMillis(1700));
 		assertThat(uri.getDatabase()).isEqualTo(5);
 	}
 

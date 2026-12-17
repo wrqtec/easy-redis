@@ -112,6 +112,20 @@ bash scripts/verify-soak.sh PT24H
 
 soak 启动 lock/idempotency/cache/core 四个独立 JVM，执行真实 SCAN/session 关闭、ClientMetricsMonitor 采集、watchdog、订阅和 Toxiproxy 周期重连。监控线程每 5 分钟（smoke 每 20 秒）对代理执行真实 disconnect→reconnect：先断言代理确实拒绝新连接，恢复后再断言探活成功，不允许把 enable 空操作计入故障次数；worker 连接全部经过代理，监控采样走直连端口，避免监控连接被故障打断造成误报。≥1h 的运行要求 worker 报告的 faultErrors 总和大于零，证明故障真实到达客户端且恢复后持续有进展。脚本为 Maven、Surefire fork 和 worker JVM 统一加 `-Xrs`，避免 Windows 注销事件（退出码 0x40010004）在 24h 运行中途杀死 JVM，并要求 JDK 17+（校验 `JAVA_HOME`）。`target/soak-<profile>/summary.properties` 记录每进程进度、faultErrors、heap、线程与最终 Lettuce/连接基线。
 
+### Lettuce 双版本核心兼容（ER-525）
+
+发布坐标仍以 Lettuce `6.1.10.RELEASE` / Netty `4.1.137.Final` 为默认依赖线；额外认证的 core/monitor 运行线是 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final`。两条线运行同一批七份真实契约：Standalone、Master/Replica、Sentinel、Cluster 四模式，Standalone/Sentinel 故障注入及 Cluster resharding。JDK、Docker、依赖版本或报告不符合时门禁失败，不能跳过。
+
+```bash
+export JAVA_HOME='/path/to/jdk-17'
+bash scripts/verify-lettuce-compatibility.sh all
+# 仅重跑一条线：bash scripts/verify-lettuce-compatibility.sh 7.8
+```
+
+脚本用隔离的 `*-lettuce-compat-SNAPSHOT` 坐标安装同工作树 core、test-jar 和 test-support，不覆盖正常发布坐标；7.8 路径会 clean install 同坐标的 core/monitor/test-support 与 test-jar，确保 consumer 实际加载该版本制品，同时保留 6.1 证据。consumer 固定直接依赖和 Netty BOM，脚本核验实际解析树，不只看传入参数。日志、七份 Surefire XML、依赖树和汇总保存在 `target/lettuce-compatibility/`；PR、Nightly 和 release 均执行完整双版本门禁。
+
+该认证只覆盖 core/monitor 与所列 Redis 场景，不等于 Boot2/Boot3 starter 在 Lettuce 7.8 下完成端到端认证，也不构成 Spring Boot 4、其他 Lettuce/Netty 版本或 native-image 支持声明。
+
 性能矩阵与 JMH 使用同一 JDK 17 和串行 Docker 环境，固定 256 MiB G1 heap、Lettuce/Netty/Redis 版本及预热/测量时长：
 
 ```bash

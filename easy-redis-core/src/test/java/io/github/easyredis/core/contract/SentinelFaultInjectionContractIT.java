@@ -36,6 +36,7 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.transport.EasyRedisClientResources;
 import io.github.easyredis.core.transport.LettuceConnectionFactory;
+import io.github.easyredis.testsupport.redis.ContainerSocketAddressResolver;
 import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
 import io.github.easyredis.testsupport.redis.RedisEndpoint;
 import io.github.easyredis.testsupport.redis.RedisNodeRole;
@@ -51,7 +52,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-final class SentinelFaultInjectionContractIT {
+class SentinelFaultInjectionContractIT {
 
 	private static RedisTestEnvironment environment;
 

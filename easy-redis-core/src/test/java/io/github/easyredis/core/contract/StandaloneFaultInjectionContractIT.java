@@ -46,6 +46,7 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.transport.EasyRedisClientResources;
 import io.github.easyredis.core.transport.LettuceConnectionFactory;
+import io.github.easyredis.testsupport.redis.ContainerSocketAddressResolver;
 import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
 import io.github.easyredis.testsupport.redis.RedisNode;
 import io.github.easyredis.testsupport.redis.RedisTestConfig;
@@ -258,6 +259,7 @@ class StandaloneFaultInjectionContractIT {
 		CompletableFuture<Long> command = CompletableFuture.supplyAsync(() -> draining.string().increment("drain-key"));
 		Thread.sleep(150);
 		CompletableFuture<Void> closing = CompletableFuture.runAsync(draining::close);
+		awaitClosed(draining);
 		try {
 			assertThatThrownBy(() -> draining.string().get("drain-key", String.class))
 				.isInstanceOf(ScopeInvalidatedException.class);
@@ -362,6 +364,14 @@ class StandaloneFaultInjectionContractIT {
 	private static double gaugeValue(String name) {
 		Gauge gauge = registry.find(name).tags("instance", INSTANCE).gauge();
 		return (gauge != null) ? gauge.value() : 0;
+	}
+
+	private static void awaitClosed(DefaultEasyRedisClient candidate) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+		while (!candidate.isClosed() && System.nanoTime() < deadline) {
+			Thread.sleep(10);
+		}
+		assertThat(candidate.isClosed()).isTrue();
 	}
 
 	private static void awaitGauge(String name, double expected) throws Exception {

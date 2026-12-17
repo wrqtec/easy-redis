@@ -42,48 +42,42 @@ final class MonitorRedisUris {
 	}
 
 	static RedisURI dataUri(EasyRedisInstanceConfig config, String host, int port, Duration timeout) {
-		RedisURI uri = RedisURI.create(host, port);
-		apply(uri, config.getCredentials());
-		uri.setDatabase(config.getDatabase());
-		uri.setTimeout(timeout);
+		RedisURI.Builder builder = RedisURI.builder().withHost(host).withPort(port);
+		apply(builder, config.getCredentials());
+		builder.withDatabase(config.getDatabase()).withTimeout(timeout);
 		if (config.getTls().isEnabled()) {
-			uri.setSsl(true);
-			uri.setVerifyPeer(config.getTls().isHostnameVerification());
+			builder.withSsl(true).withVerifyPeer(config.getTls().isHostnameVerification());
 		}
-		return uri;
+		return builder.build();
 	}
 
 	static RedisURI sentinelUri(EasyRedisInstanceConfig config, Duration timeout,
 			MonitorAddressResolver addressResolver) {
 		SentinelSettings sentinel = config.getSentinel();
-		List<RedisNodeAddress> nodes = sentinel.getNodes();
-		RedisNodeAddress first = addressResolver.resolve(nodes.get(0).getHost(), nodes.get(0).getPort());
-		RedisURI.Builder builder = RedisURI.Builder.sentinel(first.getHost(), first.getPort(), sentinel.getMasterId());
-		for (int i = 1; i < nodes.size(); i++) {
-			RedisNodeAddress node = addressResolver.resolve(nodes.get(i).getHost(), nodes.get(i).getPort());
-			builder.withSentinel(node.getHost(), node.getPort());
+		RedisURI.Builder builder = RedisURI.builder().withSentinelMasterId(sentinel.getMasterId());
+		for (RedisNodeAddress node : sentinel.getNodes()) {
+			RedisNodeAddress resolved = addressResolver.resolve(node.getHost(), node.getPort());
+			RedisURI.Builder child = RedisURI.builder()
+				.withHost(resolved.getHost())
+				.withPort(resolved.getPort())
+				.withTimeout(timeout);
+			apply(child, sentinel.getSentinelCredentials());
+			builder.withSentinel(child.build());
 		}
-		builder.withDatabase(config.getDatabase());
-		RedisURI uri = builder.build();
-		for (RedisURI sentinelNode : uri.getSentinels()) {
-			apply(sentinelNode, sentinel.getSentinelCredentials());
-			sentinelNode.setTimeout(timeout);
-		}
-		apply(uri, config.getCredentials());
-		uri.setTimeout(timeout);
+		builder.withDatabase(config.getDatabase()).withTimeout(timeout);
+		apply(builder, config.getCredentials());
 		if (config.getTls().isEnabled()) {
-			uri.setSsl(true);
-			uri.setVerifyPeer(config.getTls().isHostnameVerification());
+			builder.withSsl(true).withVerifyPeer(config.getTls().isHostnameVerification());
 		}
-		return uri;
+		return builder.build();
 	}
 
-	private static void apply(RedisURI uri, Credentials credentials) {
-		if (credentials.getUsername() != null) {
-			uri.setUsername(credentials.getUsername());
+	private static void apply(RedisURI.Builder builder, Credentials credentials) {
+		if (credentials.getUsername() != null && credentials.getPassword() != null) {
+			builder.withAuthentication(credentials.getUsername(), credentials.getPassword());
 		}
-		if (credentials.getPassword() != null) {
-			uri.setPassword(credentials.getPassword());
+		else if (credentials.getPassword() != null) {
+			builder.withPassword(credentials.getPassword());
 		}
 	}
 

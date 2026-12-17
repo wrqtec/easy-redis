@@ -23,6 +23,7 @@ import io.lettuce.core.ClientOptions;
 import io.lettuce.core.ReadFrom;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
+import io.lettuce.core.TimeoutOptions;
 import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.cluster.ClusterClientOptions;
 import io.lettuce.core.cluster.ClusterTopologyRefreshOptions;
@@ -124,12 +125,10 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 						// node's configured hostname. Both identify the same Redis node.
 						.validateClusterNodeMembership(false)
 						.build());
-					clusterClient.setDefaultTimeout(this.config.getCommandTimeout());
 					return clusterClient;
 				case SENTINEL: {
 					RedisClient redisClient = RedisClient.create(resources, this.sentinelUri);
 					redisClient.setOptions(base);
-					redisClient.setDefaultTimeout(this.config.getCommandTimeout());
 					return redisClient;
 				}
 				default: {
@@ -141,7 +140,6 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 					// a RedisURI to derive their target from.
 					RedisClient redisClient = RedisClient.create(resources, this.dataUris.get(0));
 					redisClient.setOptions(base);
-					redisClient.setDefaultTimeout(this.config.getCommandTimeout());
 					return redisClient;
 				}
 			}
@@ -172,7 +170,18 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 		return ClientOptions.builder()
 			.socketOptions(io.lettuce.core.SocketOptions.builder().connectTimeout(config.getConnectTimeout()).build())
 			.disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
+			.timeoutOptions(TimeoutOptions.enabled(config.getCommandTimeout()))
 			.build();
+	}
+
+	static void updateCommandTimeout(RedisClient client, Duration timeout) {
+		client.setOptions(client.getOptions().mutate().timeoutOptions(TimeoutOptions.enabled(timeout)).build());
+	}
+
+	static void updateCommandTimeout(RedisClusterClient client, Duration timeout) {
+		client.setOptions(ClusterClientOptions.builder(client.getOptions())
+			.timeoutOptions(TimeoutOptions.enabled(timeout))
+			.build());
 	}
 
 	/**
@@ -259,12 +268,9 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 
 	private StatefulConnection<byte[], byte[]> connect(ReadFrom readFrom) {
 		switch (this.config.getMode()) {
-			case CLUSTER: {
-				StatefulRedisClusterConnection<byte[], byte[]> connection = ((RedisClusterClient) this.client)
-					.connect(ByteArrayCodec.INSTANCE);
-				connection.setReadFrom(readFrom);
-				return connection;
-			}
+			case CLUSTER:
+				return prepareClusterConnection(((RedisClusterClient) this.client).connect(ByteArrayCodec.INSTANCE),
+						readFrom, this.config.getCommandTimeout(), this.config.getName());
 			case SENTINEL: {
 				StatefulRedisMasterReplicaConnection<byte[], byte[]> connection = MasterReplica
 					.connect((RedisClient) this.client, ByteArrayCodec.INSTANCE, this.sentinelUri);
@@ -279,6 +285,25 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 			}
 			default:
 				return ((RedisClient) this.client).connect(ByteArrayCodec.INSTANCE, this.dataUris.get(0));
+		}
+	}
+
+	static StatefulRedisClusterConnection<byte[], byte[]> prepareClusterConnection(
+			StatefulRedisClusterConnection<byte[], byte[]> connection, ReadFrom readFrom, Duration commandTimeout,
+			String instanceName) {
+		try {
+			connection.setReadFrom(readFrom);
+			// The host/port overload completes shared physical connections without
+			// installing slot-writer/read-cache entries. Lettuce remains the sole owner
+			// of those caches and their synchronization.
+			ClusterConnectionReadiness.awaitReady(connection.getPartitions(), readFrom, null, commandTimeout,
+					instanceName, connection::getConnectionAsync,
+					predicate -> connection.async().readonly(predicate).commands().ping());
+			return connection;
+		}
+		catch (RuntimeException | Error ex) {
+			closeQuietly(connection);
+			throw ex;
 		}
 	}
 
@@ -317,7 +342,12 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 	 */
 	public synchronized void updateCommandTimeout(Duration timeout) {
 		checkOpen();
-		this.client.setDefaultTimeout(timeout);
+		if (this.client instanceof RedisClusterClient) {
+			updateCommandTimeout((RedisClusterClient) this.client, timeout);
+		}
+		else {
+			updateCommandTimeout((RedisClient) this.client, timeout);
+		}
 		if (this.transactionPool != null) {
 			this.transactionPool.updateCommandTimeout(timeout);
 		}

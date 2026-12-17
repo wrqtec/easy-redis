@@ -54,6 +54,7 @@ import io.github.easyredis.core.transport.EasyRedisClientResources;
 import io.github.easyredis.core.transport.LettuceConnectionFactory;
 import io.github.easyredis.core.transport.SharedClientResources;
 import io.lettuce.core.AbstractRedisClient;
+import io.lettuce.core.TimeoutOptions;
 import io.lettuce.core.resource.ClientResources;
 import org.junit.jupiter.api.Test;
 
@@ -369,7 +370,9 @@ class EasyRedisRefreshAutoConfigurationTests {
 		try {
 			Field field = LettuceConnectionFactory.class.getDeclaredField("client");
 			field.setAccessible(true);
-			return ((AbstractRedisClient) field.get(factory)).getDefaultTimeout();
+			AbstractRedisClient client = (AbstractRedisClient) field.get(factory);
+			TimeoutOptions.TimeoutSource source = client.getOptions().getTimeoutOptions().getSource();
+			return Duration.ofNanos(source.getTimeUnit().toNanos(source.getTimeout(null)));
 		}
 		catch (ReflectiveOperationException ex) {
 			throw new AssertionError("Cannot inspect Lettuce command timeout", ex);
