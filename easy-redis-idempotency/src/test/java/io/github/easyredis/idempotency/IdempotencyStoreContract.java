@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
@@ -303,6 +304,33 @@ abstract class IdempotencyStoreContract {
 		assertThat(this.store.discardUnknown(discardedUnknown)).isTrue();
 		assertThat(this.store.find(discardKey)).isEmpty();
 		assertThat(this.store.acquire(discard).isAcquired()).isTrue();
+	}
+
+	@Test
+	void deferredAfterCommitReturnsProcessingSnapshotAndCommitsOnRealStore() throws Exception {
+		String key = "{idem:deferred}.order";
+		IdempotencyRequest request = request(key, Duration.ofSeconds(1), Duration.ofSeconds(3));
+		AtomicReference<Runnable> afterCommit = new AtomicReference<>();
+		IdempotencyTransactionOperations transactions = new IdempotencyTransactionOperations() {
+			@Override
+			public <T> T execute(IdempotencyTransactionCallback<T> callback) throws Exception {
+				return callback.doInTransaction(afterCommit::set);
+			}
+
+			@Override
+			public boolean isAfterCommitPending() {
+				return true;
+			}
+		};
+		IdempotencyExecution<String> execution = new IdempotencyExecutor(this.store).execute(request, transactions,
+				() -> "committed");
+		assertThat(execution.isExecuted()).isTrue();
+		assertThat(execution.getBusinessResult()).contains("committed");
+		assertThat(execution.getRecord().getState()).isEqualTo(IdempotencyState.PROCESSING);
+		assertThat(this.store.find(key).get().getState()).isEqualTo(IdempotencyState.PROCESSING);
+		afterCommit.get().run();
+		assertThat(this.store.find(key).get().getState()).isEqualTo(IdempotencyState.SUCCESS_WITHOUT_RESULT);
+		assertThat(this.store.findResult(key)).isEmpty();
 	}
 
 	@Test

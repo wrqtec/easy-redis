@@ -29,4 +29,15 @@ public interface IdempotencyTransactionOperations {
 	 */
 	<T> T execute(IdempotencyTransactionCallback<T> callback) throws Exception;
 
+	/**
+	 * Return whether {@link #execute(IdempotencyTransactionCallback)} returned normally
+	 * while its afterCommit callbacks remain registered on an active outer transaction.
+	 * This is queried only when no completion callback ran. The default is deliberately
+	 * fail-closed for existing custom adapters.
+	 * @return true only for a real pending outer transaction
+	 */
+	default boolean isAfterCommitPending() {
+		return false;
+	}
+
 }

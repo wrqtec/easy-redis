@@ -105,4 +105,10 @@ public final class SpringIdempotencyTransactionOperations implements Idempotency
 
 	}
 
+	@Override
+	public boolean isAfterCommitPending() {
+		return TransactionSynchronizationManager.isActualTransactionActive()
+				&& TransactionSynchronizationManager.isSynchronizationActive();
+	}
+
 }

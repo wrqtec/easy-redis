@@ -24,6 +24,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * Boot 3 observation auto-configuration. It is completely inactive without the optional
@@ -35,6 +36,7 @@ import org.springframework.context.annotation.Bean;
  */
 @AutoConfiguration(after = EasyRedisAutoConfiguration.class,
 		afterName = "org.springframework.boot.actuate.autoconfigure.observation.ObservationAutoConfiguration")
+@Conditional(SupportedSpringBootVersionCondition.class)
 @ConditionalOnClass({ ObservationRegistry.class, EasyRedisObservation.class })
 public class EasyRedisObservationAutoConfiguration {
 

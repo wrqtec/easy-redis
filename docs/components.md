@@ -85,6 +85,7 @@ IdempotencyClaim claim = store.acquire(request);
 - 获得执行权的请求完成业务后调用 `complete`，使用 `IdempotencyCompletion.withResult(...)` 保存可回放结果；结果使用自描述序列化。
 - `CLAIMED`/`REJECTED`、处理超时、恢复与结果未知是不同状态，不能把“重复请求未获得执行权”解释为业务已成功。
 - 组件不代替业务唯一约束、数据库事务或对下游副作用的幂等处理。
+- Boot 2/3 声明式幂等加入已有 Spring 事务时，业务方法先取得原返回值，幂等记录保持 `PROCESSING`；最外层事务成功提交后才写 `SUCCESS`。外层回滚不写成功，底层提交或 afterCommit 完成失败必须暴露 `COMMIT_UNKNOWN` 并按原 key 对账；不得把业务已返回解释为事务已提交。返回 PROCESSING 前还会确认本次事务回调确实执行且 afterCommit 已注册；外围事务的线程状态本身不能证明业务已运行，自定义事务适配器跳过回调时仍 fail-closed。
 
 完整 claim → complete → duplicate/result replay 见 [`ComponentsDemo`](../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。
 

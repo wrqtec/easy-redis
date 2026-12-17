@@ -16,6 +16,7 @@
 package io.github.easyredis.idempotency;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -65,18 +66,25 @@ public final class IdempotencyExecutor {
 		}
 		AtomicReference<IdempotencyRecord> completed = new AtomicReference<>();
 		AtomicReference<Object> businessResult = new AtomicReference<>();
+		AtomicBoolean callbackInvoked = new AtomicBoolean();
+		AtomicBoolean afterCommitRegistered = new AtomicBoolean();
 		T result = transactions.execute(context -> {
+			callbackInvoked.set(true);
 			context.afterCommit(() -> completeAfterCommit(request, businessResult.get(), completed, completionFactory));
+			afterCommitRegistered.set(true);
 			T value = business.execute();
 			businessResult.set(value);
 			return value;
 		});
 		IdempotencyRecord record = completed.get();
-		if (record == null) {
-			throw new IdempotencyUnknownException(request,
-					"transaction returned without confirming the idempotency afterCommit callback");
+		if (record != null) {
+			return IdempotencyExecution.executed(result, record);
 		}
-		return IdempotencyExecution.executed(result, record);
+		if (callbackInvoked.get() && afterCommitRegistered.get() && transactions.isAfterCommitPending()) {
+			return IdempotencyExecution.executed(result, claim.getRecord());
+		}
+		throw new IdempotencyUnknownException(request,
+				"transaction returned without confirming the idempotency afterCommit callback");
 	}
 
 	private <T> void completeAfterCommit(IdempotencyRequest request, Object businessResult,

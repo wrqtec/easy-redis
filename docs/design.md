@@ -182,7 +182,7 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 
 **关键认知：主要差异集中在装配壳层。** 连接管理、API 封装、序列化、组件算法与 Boot 版本无关；Actuator、AOP、Web、AOT 等适配仍按支持矩阵独立认证，不能用“99%”掩盖兼容工作。
 
-**版本现状（2026-12-16 核实）：** Spring Boot 当前稳定版为 4.2.0，对应 Spring Framework 7.1.0，基线为 Java 17、Jakarta EE 11 / Servlet 6.1；官方同时列出 4.1.3 和 4.0.10，但本项目首个候选只评估 4.2.0，不外推其他 minor。**当前发布线仍只支持 Boot 2.7.18 / 3.5.16，不支持 Boot 4**。ER-523 的编译、上下文、Redis 或 AOT 探针即使通过，也只形成实施依据，不等于支持发布；必须新建独立装配模块并完成真实认证，不能以“Boot 3.x 以上理论兼容”代替实现。现有 Boot 3 在识别到 Boot 4 环境时应给出明确的不支持提示，而不是带着未验证装配继续运行；当前尚无该版本守卫，作为已确认的后续缺口处理。
+**版本现状（2026-12-16 核实）：** Spring Boot 当前稳定版为 4.2.0，对应 Spring Framework 7.1.0，基线为 Java 17、Jakarta EE 11 / Servlet 6.1；官方同时列出 4.1.3 和 4.0.10，但本项目首个候选只评估 4.2.0，不外推其他 minor。**当前发布线仍只支持 Boot 2.7.18 / 3.5.16，不支持 Boot 4**。ER-523 的编译、上下文、Redis 或 AOT 探针即使通过，也只形成实施依据，不等于支持发布；必须新建独立装配模块并完成真实认证，不能以“Boot 3.x 以上理论兼容”代替实现。Boot 3 的自动发现、全部公开自动配置直接导入和 AOT 处理统一使用基于 `SpringBootVersion` 的 fail-closed 守卫：Boot 4+、未知或非法版本均启动失败并给出独立 Boot 4 模块与当前支持矩阵的迁移指引，不能只守主入口、静默 back off 或继续运行未验证装配。版本守卫不是 Boot 4 支持；完整 ER-526 按项目所有者决定暂缓。
 
 ### 4.2 实现方案
 
@@ -579,7 +579,7 @@ public OrderResponse submit(OrderRequest request) { ... }
 
 - 独立 `easy-redis-idempotency` 模块承载程序化存储 API；事务同步和注解 AOP 分别由 ER-301/302 接入。请求指纹使用带密钥 HMAC-SHA-256，对操作、幂等 key、租户、主体和调用方已规范化的 payload 做长度前缀编码，避免分隔符歧义；模块不记录密钥或原始 payload。
 - 主记录 Hash 与同 slot 的结果 Hash 分开设置 TTL：主记录保存状态、owner token、generation、指纹和 Redis TIME 计算的 processingUntil，recordRetention 只控制主记录；resultTtl 只控制可选结果。结果先过期时，后续原子检查将 SUCCESS_WITH_RESULT 迁移为 SUCCESS_WITHOUT_RESULT，而不是重新执行业务。新占位会清理可能残留的旧结果，防止前一代结果串用。
-- ER-301 在幂等模块内保持框架中立：`IdempotencyExecutor` 先获取占位，再通过 `IdempotencyTransactionOperations` 执行业务，并向回调上下文注册一次 afterCommit。Boot2/Boot3 分别提供 Spring `TransactionOperations` 适配；业务回滚不写成功，保留原租约直至 UNKNOWN。afterCommit 的存储失败向调用方抛 `IdempotencyUnknownException`，明确业务可能已经提交，禁止把它当可重试异常自动重放。结果载荷写入留到 ER-302，ER-301 只写 `SUCCESS_WITHOUT_RESULT`。
+- ER-301 在幂等模块内保持框架中立：`IdempotencyExecutor` 先获取占位，再通过 `IdempotencyTransactionOperations` 执行业务，并向回调上下文注册一次 afterCommit。Boot2/Boot3 分别提供 Spring `TransactionOperations` 适配；业务回滚不写成功，保留原租约直至 UNKNOWN。适配器必须区分“外层事务合法延迟回调”和“适配器根本没有执行回调”：只有本次回调确实执行、afterCommit 已注册且真实外层事务仍处于 active synchronization 时，业务结果才可带 PROCESSING 快照返回；外围事务的线程状态本身不是业务已执行的证据，自定义 `TransactionOperations` 跳过回调时必须抛 UNKNOWN。没有 completed 且不满足上述 pending 证据同样抛 UNKNOWN。PROCESSING 快照不会随后续提交自动更新，调用方须查询 store 获取最终状态。afterCommit 的存储失败向最外层提交方抛 `IdempotencyUnknownException`，明确业务可能已经提交，禁止把它当可重试异常自动重放；方法返回后的底层提交异常同样不得写 SUCCESS。结果载荷写入留到 ER-302，ER-301 只写 `SUCCESS_WITHOUT_RESULT`。
 - ER-302 使用注解既定的 `processingTimeout`、`recordRetention`、`cacheResult` 与独立 `resultTtl`（默认 5m）；只有 `cacheResult=true` 才在 afterCommit 内通过 `IdempotencyCompletionFactory` 序列化并写结果，序列化/存储失败同样暴露 UNKNOWN。单个结果由 `maxResultBytes` 限制（默认 1 MiB），超限在提交后暴露 UNKNOWN，不静默降级为无结果；记录总容量由 recordRetention、Redis 内存和 noeviction 运维约束，不引入第二个本地缓存。重放按方法的实际返回 `Type` 和匹配的 `EasyRedisSerializer.serializerId()` 解码；serializer 不匹配或结果 TTL 已到期按 SUCCESS_WITHOUT_RESULT 处理并抛 `AlreadyCompletedException`，不得重新执行业务。PROCESSING 抛 `IdempotencyProcessingException`，EXPIRED_UNKNOWN 继续要求对账。key、tenant、subject 由 Boot 侧显式 SpEL 求值，不隐式读取认证上下文，不内置或记录 HMAC 密钥。
 - ER-303 对账只允许操作 EXPIRED_UNKNOWN：`IdempotencyStore.reconcileSuccess(expected)` 用于已核实业务提交，`discardUnknown(expected)` 用于已核实业务未提交。两者都以完整 expected record 的 owner、generation、fingerprint 做 Lua CAS，其他状态或不匹配返回 false，不删除、不伪造成功；传输失败保持 UNKNOWN，绝不自动重放业务。UNKNOWN 通过 `find` 查询，通过 ER-IDEM-006 异常和运行手册告警处理。
 

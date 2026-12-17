@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +87,38 @@ class IdempotencyExecutorTests {
 	}
 
 	@Test
+	void outerTransactionReturnsProcessingSnapshotAndCompletesAfterCommit() throws Exception {
+		FakeStore store = new FakeStore(true);
+		AtomicInteger calls = new AtomicInteger();
+		AtomicReference<Runnable> afterCommit = new AtomicReference<>();
+		IdempotencyTransactionOperations deferred = new IdempotencyTransactionOperations() {
+			@Override
+			public <T> T execute(IdempotencyTransactionCallback<T> callback) throws Exception {
+				return callback.doInTransaction(afterCommit::set);
+			}
+
+			@Override
+			public boolean isAfterCommitPending() {
+				return true;
+			}
+		};
+
+		IdempotencyExecution<String> execution = new IdempotencyExecutor(store).execute(request(), deferred, () -> {
+			calls.incrementAndGet();
+			return "business-result";
+		});
+
+		assertThat(execution.isExecuted()).isTrue();
+		assertThat(execution.getBusinessResult()).contains("business-result");
+		assertThat(execution.getRecord().getState()).isEqualTo(IdempotencyState.PROCESSING);
+		assertThat(store.completions).hasValue(0);
+		assertThat(afterCommit.get()).isNotNull();
+		afterCommit.get().run();
+		assertThat(store.completions).hasValue(1);
+		assertThat(calls).hasValue(1);
+	}
+
+	@Test
 	void missingAfterCommitCallbackFailsClosedAsUnknown() {
 		FakeStore store = new FakeStore(true);
 		IdempotencyTransactionOperations brokenAdapter = new IdempotencyTransactionOperations() {
@@ -99,6 +132,30 @@ class IdempotencyExecutorTests {
 			.isInstanceOf(IdempotencyUnknownException.class)
 			.hasMessageContaining("without confirming");
 		assertThat(store.completions.get()).isZero();
+	}
+
+	@Test
+	void skippedTransactionCallbackCannotFailOpenAsPending() {
+		FakeStore store = new FakeStore(true);
+		AtomicInteger businessCalls = new AtomicInteger();
+		IdempotencyTransactionOperations brokenAdapter = new IdempotencyTransactionOperations() {
+			@Override
+			public <T> T execute(IdempotencyTransactionCallback<T> callback) {
+				return null;
+			}
+
+			@Override
+			public boolean isAfterCommitPending() {
+				return true;
+			}
+		};
+
+		assertThatThrownBy(() -> new IdempotencyExecutor(store).execute(request(), brokenAdapter, () -> {
+			businessCalls.incrementAndGet();
+			return "must-not-run";
+		})).isInstanceOf(IdempotencyUnknownException.class).hasMessageContaining("without confirming");
+		assertThat(businessCalls).hasValue(0);
+		assertThat(store.completions).hasValue(0);
 	}
 
 	@Test

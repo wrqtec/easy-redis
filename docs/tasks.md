@@ -1,7 +1,7 @@
 # Easy Redis 实施任务文档
 
 > 上游设计：[design.md](./design.md)
-> 当前状态：设计已确认，任务尚未开始实施。
+> 当前状态：核心能力已实施并持续验收；安全、真实升级与发布门禁待完成。
 > 首版范围：Spring Boot 2.7 / 3.x；**不支持 Spring Boot 4**。
 > 发布坐标：暂保留 `io.github.<owner>`，GitHub owner / Maven Central namespace 后续统一替换。
 
@@ -363,9 +363,10 @@
   使用 owner token、请求指纹、processingUntil、retention 和 Lua 原子状态迁移。
   **验收**：同 key 不同指纹拒绝；占位有效期、保留期和结果 TTL 不混用。
 
-- [ ] **ER-301 实现四状态与事务同步**
+- [x] **ER-301 实现四状态与事务同步**
   支持 SUCCESS_WITH_RESULT、SUCCESS_WITHOUT_RESULT、PROCESSING、EXPIRED_UNKNOWN；SUCCESS 只在事务 afterCommit 写入。
   **验收**：回滚、外围事务、方法返回但提交失败、结果未知和保留期清理均有测试。
+  **2026-12-17 复核**：修复加入真实外围事务时 afterCommit 合法延后却被内层误报 COMMIT_UNKNOWN 的缺陷；pending 时返回 PROCESSING 快照，并要求本次回调确实执行且 afterCommit 已注册，自定义事务适配器跳过回调仍保持 UNKNOWN。Boot2/3 代理事务测试、Standalone/Cluster 各 11 项真实 Redis 契约及完整质量/Docker reactor 通过。
 
 - [x] **ER-302 实现可选结果缓存与 @Idempotent**
   结果缓存可关闭，明确容量、大小、TTL 和序列化限制；默认失败保留占位，RELEASE 仅用于无副作用业务。
@@ -496,6 +497,11 @@
 - [ ] **ER-512 验证升级、回滚与混合版本**
   覆盖旧读新写、配置 expand-contract、序列化 golden fixtures、BF/cache 元数据和滚动发布。
   **验收**：升级与回滚步骤可重复执行；混合版本期间无未声明的数据格式断裂。
+
+- [x] **ER-527 为 Boot 3 装配增加 Boot 4 fail-closed 版本守卫**
+  自动发现、全部公开入口的直接导入和 AOT 处理统一拒绝 Boot 4+ 与未知/非法版本，提供完整迁移诊断和 Boot 4.2.0 隔离 consumer；只明确不支持，不增加 Boot 4 支持声明。
+  **验收**：Boot 3 正常启动/AOT 不回归，Boot 4 每条入口均明确失败，依赖树证明使用真实 Boot 4.2.0 与 Boot 3 artifact。
+  **2026-12-17 结果**：Boot 4.2.0 隔离 consumer 的 5 个直接入口、AOT、自动发现及 `easy.redis.enabled=false` 均明确拒绝，FailureAnalyzer 给出当前支持版本和移除/迁移建议；5 个 Invoker consumer 与完整 30 模块 quality/Docker reactor 全部通过。
 
 - [x] **ER-513 完成用户文档和示例**
   完成 README、config、components、四种模式、多实例、锁/限流/幂等/BF/缓存、监控、TLS/ACL、故障处理和 FAQ。

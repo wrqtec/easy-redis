@@ -43,6 +43,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Role;
@@ -59,6 +60,7 @@ import org.springframework.core.env.Environment;
  * @author Easy Redis contributors
  */
 @AutoConfiguration
+@Conditional(SupportedSpringBootVersionCondition.class)
 @Import(EasyRedisClientRegistrar.class)
 @ConditionalOnClass({ EasyRedisClient.class, io.lettuce.core.RedisClient.class })
 @ConditionalOnProperty(name = "easy.redis.enabled", havingValue = "true", matchIfMissing = true)

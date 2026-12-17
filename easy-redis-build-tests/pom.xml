@@ -199,6 +199,7 @@
                         <pomInclude>bom-negative/pom.xml</pomInclude>
                         <pomInclude>boot2-consumer/pom.xml</pomInclude>
                         <pomInclude>boot3-consumer/pom.xml</pomInclude>
+                        <pomInclude>boot4-version-guard-consumer/pom.xml</pomInclude>
                     </pomIncludes>
                 </configuration>
                 <executions>

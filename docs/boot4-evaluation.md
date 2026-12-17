@@ -95,6 +95,8 @@ Error processing bean with name 'easyRedisRegistryConfig': instance supplier is 
 
 1. **ER-524**：修复当前 Boot 2/3 自动发现与 AOT 基线缺口，明确 Observation/Refresh 自动装配和 `instance supplier` 处理，补充当前线回归。
 2. **ER-525**：完成 Lettuce 7 core 传输兼容设计；Cluster 不得放松断连语义，必须通过 Lettuce 6.1.10/7.8 双基线及真实 Redis 四模式矩阵。
-3. **ER-526**：在上述阻断解除后新增独立 `easy-redis-autoconfigure-boot4` / starter，完成版本守卫、配置 metadata、Jackson 2/3、AOT/consumer、公共契约与 CI 认证。只有该任务验收后才能修改支持声明。
+3. **ER-526**：在上述阻断解除后新增独立 `easy-redis-autoconfigure-boot4` / starter，完成配置 metadata、Jackson 2/3、AOT/consumer、公共契约与 CI 认证。只有该任务验收后才能修改支持声明；版本守卫由 ER-527 独立提前实施，完整 Boot 4 支持仍按项目所有者决定暂缓。
+
+> 后续状态（2026-12-17）：ER-524 已完成当前 Boot 2/3 自动发现与 AOT 修复，ER-525 已完成限定的 Lettuce 6.1.10/7.8 core 传输兼容。ER-527 新增 Boot 4.2.0 隔离负例 consumer，验证现有 Boot 3 artifact 在自动发现、五个公开入口直接导入、全局禁用和 AOT 路径上均明确拒绝；该结果只证明 fail-closed，不改变本评估的 Boot 4 NO-GO 结论。
 
 当前支持边界仍以[限制说明](limitations.md)为准，设计决策见[设计文档 ADR-28](design.md)，任务状态见[任务清单](tasks.md)。完整原始日志和探针摘要保存在本地 `target/er523/`，该目录不作为发布制品或跨版本兼容证据。

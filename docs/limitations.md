@@ -6,7 +6,7 @@
 
 | 项 | 限制 | 出处 |
 |---|---|---|
-| Spring Boot | 只支持 Boot 2.7 / 3.x，**不支持 Boot 4**（Boot 4 需独立 Spring Framework 7 装配与认证，未纳入首版；识别到 Boot 4 环境应明确提示而非带病运行） | design.md 2 节 / ADR-28 |
+| Spring Boot | 只支持 Boot 2.7.18 / 3.5.16，**不支持 Boot 4**。Boot 3 artifact 的自动发现、五个公开入口直接导入及 AOT 处理遇到 Boot 4、未知或非法版本均明确失败并给出迁移指引；该守卫不表示 Boot 4 已获支持 | design.md 2 节 / ADR-28 |
 | JDK | Core、Boot 2.7 装配：Java 8+；Boot 3 装配与示例：Java 17+；CI 附加 JDK 21 / 25 | design.md 2 节 |
 | Redis 服务端 | 兼容矩阵按 Redis 5 / 6 / 7 / 8 分线实测；`username` + `password`（ACL）需 Redis 6+，Redis 5 仅支持 password；Boot 2.7 + Redis 5/6 标 legacy，主线 Boot 3 + Redis 7/8 | design.md 8.1 / 19.6 |
 | Lettuce | 发布默认锁定 6.1.10.RELEASE / Netty 4.1.137.Final；core/monitor 另有 7.8.0.RELEASE / Netty 4.2.20.Final 精确组合的独立门禁，其他版本及 starter 7.8 端到端组合未认证 | build.md 的 Lettuce 双版本核心兼容 |

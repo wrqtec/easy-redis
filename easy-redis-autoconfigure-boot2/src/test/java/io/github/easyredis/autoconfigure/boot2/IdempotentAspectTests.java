@@ -39,6 +39,7 @@ import io.github.easyredis.core.serializer.EasyRedisSerializer;
 import io.github.easyredis.idempotency.AlreadyCompletedException;
 import io.github.easyredis.idempotency.IdempotencyClaim;
 import io.github.easyredis.idempotency.IdempotencyCompletion;
+import io.github.easyredis.idempotency.IdempotencyCompletionException;
 import io.github.easyredis.idempotency.IdempotencyConflictException;
 import io.github.easyredis.idempotency.IdempotencyFailurePolicy;
 import io.github.easyredis.idempotency.IdempotencyPayloadCanonicalizer;
@@ -61,6 +62,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -131,6 +133,68 @@ class IdempotentAspectTests {
 			assertThatThrownBy(service::releaseRollback).isInstanceOf(IllegalStateException.class);
 			assertThat(store.find("release")).isEmpty();
 			assertThat(context.getBean(IdempotentAdvisor.class).getOrder()).isEqualTo(-200);
+		}
+	}
+
+	@Test
+	void joinedOuterTransactionReturnsProcessingAndCommitsSuccessAtOuterBoundary() {
+		try (AnnotationConfigApplicationContext context = openContext()) {
+			BusinessService service = context.getBean(BusinessService.class);
+			InMemoryStore store = context.getBean(InMemoryStore.class);
+			TransactionTemplate outer = new TransactionTemplate(context.getBean(TestTransactionManager.class));
+			String result = outer.execute(status -> {
+				String value = service.done();
+				assertThat(store.find("done").get().getState()).isEqualTo(IdempotencyState.PROCESSING);
+				return value;
+			});
+			assertThat(result).isEqualTo("done");
+			assertThat(store.find("done").get().getState()).isEqualTo(IdempotencyState.SUCCESS_WITHOUT_RESULT);
+			assertThat(target(service).doneCalls).hasValue(1);
+		}
+	}
+
+	@Test
+	void outerRollbackNeverWritesSuccess() {
+		try (AnnotationConfigApplicationContext context = openContext()) {
+			BusinessService service = context.getBean(BusinessService.class);
+			InMemoryStore store = context.getBean(InMemoryStore.class);
+			TransactionTemplate outer = new TransactionTemplate(context.getBean(TestTransactionManager.class));
+			outer.executeWithoutResult(status -> {
+				assertThat(service.done()).isEqualTo("done");
+				status.setRollbackOnly();
+			});
+			assertThat(store.find("done").get().getState()).isEqualTo(IdempotencyState.PROCESSING);
+			assertThat(target(service).doneCalls).hasValue(1);
+		}
+	}
+
+	@Test
+	void outerCommitFailureDoesNotRunAfterCommit() {
+		try (AnnotationConfigApplicationContext context = openContext()) {
+			BusinessService service = context.getBean(BusinessService.class);
+			InMemoryStore store = context.getBean(InMemoryStore.class);
+			TestTransactionManager manager = context.getBean(TestTransactionManager.class);
+			RuntimeException commitFailure = new IllegalStateException("database commit failed");
+			manager.commitFailure = commitFailure;
+			TransactionTemplate outer = new TransactionTemplate(manager);
+			assertThatThrownBy(() -> outer.execute(status -> service.done())).isSameAs(commitFailure);
+			assertThat(store.find("done").get().getState()).isEqualTo(IdempotencyState.PROCESSING);
+			assertThat(target(service).doneCalls).hasValue(1);
+		}
+	}
+
+	@Test
+	void outerAfterCommitFailureSurfacesUnknownAtCommitBoundary() {
+		try (AnnotationConfigApplicationContext context = openContext()) {
+			BusinessService service = context.getBean(BusinessService.class);
+			InMemoryStore store = context.getBean(InMemoryStore.class);
+			store.completionFailure = new IdempotencyCompletionException("completion storage failed");
+			TransactionTemplate outer = new TransactionTemplate(context.getBean(TestTransactionManager.class));
+			assertThatThrownBy(() -> outer.execute(status -> service.done())).isInstanceOfSatisfying(
+					IdempotencyUnknownException.class,
+					ex -> assertThat(ex.getCause()).isSameAs(store.completionFailure));
+			assertThat(store.find("done").get().getState()).isEqualTo(IdempotencyState.PROCESSING);
+			assertThat(target(service).doneCalls).hasValue(1);
 		}
 	}
 
@@ -309,6 +373,8 @@ class IdempotentAspectTests {
 
 		private final Map<String, IdempotencyResult> results = new ConcurrentHashMap<>();
 
+		private RuntimeException completionFailure;
+
 		@Override
 		public synchronized IdempotencyClaim acquire(IdempotencyRequest request) {
 			IdempotencyRecord current = this.records.get(request.getKey());
@@ -326,6 +392,9 @@ class IdempotentAspectTests {
 
 		@Override
 		public synchronized IdempotencyRecord complete(IdempotencyCompletion completion) {
+			if (this.completionFailure != null) {
+				throw this.completionFailure;
+			}
 			IdempotencyRequest request = completion.getRequest();
 			IdempotencyRecord current = this.records.get(request.getKey());
 			if (current.getState() != IdempotencyState.PROCESSING) {
@@ -395,21 +464,38 @@ class IdempotentAspectTests {
 
 		private static final long serialVersionUID = 1L;
 
+		private RuntimeException commitFailure;
+
+		private final Object transaction = new Object();
+
+		private boolean active;
+
 		@Override
 		protected Object doGetTransaction() {
-			return new Object();
+			return this.transaction;
+		}
+
+		@Override
+		protected boolean isExistingTransaction(Object transaction) {
+			return this.active;
 		}
 
 		@Override
 		protected void doBegin(Object transaction, org.springframework.transaction.TransactionDefinition definition) {
+			this.active = true;
 		}
 
 		@Override
 		protected void doCommit(DefaultTransactionStatus status) {
+			this.active = false;
+			if (this.commitFailure != null) {
+				throw this.commitFailure;
+			}
 		}
 
 		@Override
 		protected void doRollback(DefaultTransactionStatus status) {
+			this.active = false;
 		}
 
 	}
