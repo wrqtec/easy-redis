@@ -60,11 +60,11 @@ run_trivy() {
 # The filesystem scan covers npm locks and other non-Maven inputs. The release
 # SBOM scan also covers Maven optional/test dependencies omitted by Trivy's
 # default filesystem development-dependency suppression.
-run_trivy fs --scanners vuln --severity HIGH,CRITICAL \
+run_trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
     --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
     "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/fs.sarif" .
 [[ -s "$REPORT_DIR/fs.sarif" ]] || { echo 'FAIL Trivy did not create the filesystem SARIF report' >&2; exit 1; }
-run_trivy sbom --severity HIGH,CRITICAL "${DB_ARGS[@]}" \
+run_trivy sbom --severity HIGH,CRITICAL --exit-code 1 "${DB_ARGS[@]}" \
     --format sarif --output "/src/$REPORT_REL/sbom.sarif" "/src/$SBOM_REL"
 [[ -s "$REPORT_DIR/sbom.sarif" ]] || { echo 'FAIL Trivy did not create the SBOM SARIF report' >&2; exit 1; }
 printf 'PASS Trivy filesystem and release SBOM scans: no HIGH/CRITICAL findings\n'

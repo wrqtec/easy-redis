@@ -62,7 +62,8 @@ set -euo pipefail
 if [[ "$1" == info ]]; then
   exit 0
 fi
-printf '%s\n' "$*" >>"$DOCKER_LOG"
+invocation="$*"
+printf '%s\n' "$invocation" >>"$DOCKER_LOG"
 output=
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == --output ]]; then
@@ -78,6 +79,9 @@ if [[ "${DOCKER_CREATE_REPORTS:-1}" == 1 ]]; then
   mkdir -p "$(dirname "$target")"
   printf '{"runs":[]}\n' >"$target"
 fi
+if [[ "${DOCKER_SCAN_FAILURE:-0}" == 1 && "$invocation" == *'--exit-code 1'* ]]; then
+  exit 1
+fi
 SH
 chmod +x "$WORK/bin/docker"
 export WORK_ROOT="$WORK" DOCKER_LOG="$WORK/docker.log"
@@ -85,12 +89,19 @@ if DOCKER_CREATE_REPORTS=0 PATH="$WORK/bin:$PATH" \
   "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >/dev/null 2>&1; then
   fail "Trivy wrapper accepted missing SARIF reports"
 fi
+: >"$WORK/docker.log"
 PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-trivy.sh" \
   target/easy-redis-sbom.json target/trivy >"$WORK/trivy.log" || \
   fail "complete Trivy fixture was rejected"
 grep -q ' sbom ' "$WORK/docker.log" || fail "release SBOM scan was not invoked"
 grep -q '/src/target/trivy/sbom.sarif /src/target/easy-redis-sbom.json' "$WORK/docker.log" || \
   fail "Trivy SBOM input/output paths are incorrect"
+[[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 2 ]] || \
+  fail "both Trivy scans must return nonzero on HIGH/CRITICAL findings"
+if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
+  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >/dev/null 2>&1; then
+  fail "Trivy wrapper accepted a HIGH/CRITICAL scanner failure"
+fi
 
 if env -u RELEASE_OWNER -u RELEASE_GROUP_ID -u RELEASE_VERSION \
   "$ROOT_DIR/scripts/check-release-environment.sh" --artifacts >/dev/null 2>&1; then

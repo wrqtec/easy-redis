@@ -1,44 +1,62 @@
-# 已知高危依赖与发布阻断
+# Known vulnerabilities and disposition
 
-本清单记录 2026-12-10 使用 Trivy 0.58.1（镜像 digest `sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7`）对 `target/easy-redis-sbom.json` 的实际扫描结果。复现入口：
+> 目的：保留可复核的漏洞处置证据。本文件不是忽略列表，不能把未修复漏洞标记为安全通过。
 
-```bash
-./mvnw -Pquality,release-artifacts clean verify
-./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
-```
+## 1. 当前扫描结果
 
-**当前状态：15 项 HIGH/CRITICAL 尚未修复，也未获风险接受；ER-510 和发布门禁保持失败。** 本文不是风险接受书，不用 scanner ignore 隐藏这些结果。接受风险必须由发布负责人明确记录范围、理由、责任人和到期复审日期；在此之前不得把本清单解释为允许发布。
+**2026-12-17 重新扫描仍未通过。** 使用固定 Trivy 0.58.1 镜像和官方 Public ECR 漏洞数据库，对 `target/easy-redis-sbom.json` 的 112 个组件扫描得到 **15 条 HIGH/CRITICAL 结果**：Boot 2 依赖线 13 条，Boot 3 依赖线 2 条。原始报告为 `target/er510/trivy/sbom.sarif`；SBOM 本身已通过 CycloneDX 1.6 官方 schema 和发布不变量验证。
 
-下列升级是 2026-12-10 扫描时的历史处置记录，不是当前维护线、支持期限或兼容承诺；新扫描和维护政策不会追溯性重置这些未决项。后续处置同时遵守[1.x 维护与安全响应政策](../maintenance.md)。
+| 依赖线 | 组件 / 当前版本 | CVE | 级别 | Trivy 报告的修复版本 |
+|---|---|---|---|---|
+| Boot 2 | spring-boot 2.7.18 | CVE-2025-22235 | HIGH | 3.3.11、3.4.5 |
+| Boot 2 | spring-boot 2.7.18 | CVE-2026-40973 | HIGH | 3.5.14、4.0.6 |
+| Boot 2 | spring-security-crypto 5.7.14 | CVE-2025-22228 | HIGH | 5.7.16 及多个新线版本 |
+| Boot 2 | spring-security-web 5.7.14 | CVE-2026-22732 | CRITICAL | 6.5.9、7.0.4 |
+| Boot 2 | spring-core 5.3.39 | CVE-2025-41249 | HIGH | 6.2.11 |
+| Boot 2 | spring-expression 5.3.39 | CVE-2026-41849 | HIGH | 未列出 |
+| Boot 2 | spring-expression 5.3.39 | CVE-2026-41850 | HIGH | 6.2.19、7.0.8 |
+| Boot 2 | spring-web 5.3.39 | CVE-2016-1000027 | CRITICAL | 6.0.0 |
+| Boot 2 | spring-webmvc 5.3.39 | CVE-2024-38816 | HIGH | 6.1.13 |
+| Boot 2 | spring-webmvc 5.3.39 | CVE-2024-38819 | HIGH | 6.1.14 |
+| Boot 2 | spring-webmvc 5.3.39 | CVE-2026-41842 | HIGH | 6.2.19、7.0.8 |
+| Boot 2 | spring-webmvc 5.3.39 | CVE-2026-41845 | HIGH | 6.2.19、7.0.8 |
+| Boot 2 | spring-webmvc 5.3.39 | CVE-2026-47884 | CRITICAL | 7.0.9 |
+| Boot 3 | spring-webmvc 6.2.19 | CVE-2026-47884 | CRITICAL | 7.0.9 |
+| Boot 3 | spring-webmvc 6.2.19 | CVE-2026-47890 | CRITICAL | 7.0.9 |
 
-## 已完成的无上兼容升级
+这些结果不能被“Starter 默认关闭”“仅库依赖”或“未启动 Web 容器”整体驳回。逐条源码可达性分析只能作为正式风险接受的输入，不能代替升级，也不能把不相关模块的扫描结果删除。
 
-Jackson 2.21.7、Micrometer 1.15.12、AssertJ 3.27.7、Netty 4.1.137.Final、Boot 2 的 Framework 5.3.39、Security 5.7.14、Logback 1.2.13、SnakeYAML 2.2，以及构建工具 fast-json-patch 3.1.1 已应用并通过相关 Boot 2/Boot 3、示例与质量回归。升级后 SBOM 有 112 个 components，官方 CycloneDX 1.6 schema 校验通过。
+Boot 2 的一个 Security CVE 虽可由 5.7.16 修复，但同线仍有只列出 6.x/7.x 修复版本的 CRITICAL；只升级单个包不能解除整条依赖线阻断。Boot 3.5.16 的两条 spring-webmvc 6.2.19 CRITICAL 在当前扫描中也只列出 7.0.9，意味着现有 6.2 OSS 线没有可直接宣称的无升级修复。应通过项目所有者批准的兼容升级计划、充分的逐条源码调用链证据，或有负责人和到期日的书面风险接受处置；不得以临时忽略、静默改扫描范围或临时切换到未认证 Boot 4 来规避。
 
-## 剩余结果
+**ER-510 仍保持未完成，ER-520 发布门禁不能通过。** 本文件没有项目所有者签署的风险接受，也不把未来版本修复日期当作当前已修复。
 
-| 受影响组件 | HIGH/CRITICAL 标识 | Trivy 给出的修复版本或状态 |
-|---|---|---|
-| `org.springframework.boot:spring-boot:2.7.18` | CVE-2025-22235 | 3.3.11 / 3.4.5 |
-| 同上 | CVE-2026-40973 | 3.5.14 / 4.0.6 |
-| `org.springframework.security:spring-security-crypto:5.7.14` | CVE-2025-22228 | 5.7.16 / 5.8.18 / 6.x |
-| `org.springframework.security:spring-security-web:5.7.14` | CVE-2026-22732 | 6.5.9 / 7.0.4 |
-| `org.springframework:spring-core:5.3.39` | CVE-2025-41249 | 6.2.11 |
-| `org.springframework:spring-expression:5.3.39` | CVE-2026-41849 | 未提供 fixed version |
-| 同上 | CVE-2026-41850 | 6.2.19 / 7.0.8 |
-| `org.springframework:spring-web:5.3.39` | CVE-2016-1000027 | 6.0.0 |
-| `org.springframework:spring-webmvc:5.3.39` | CVE-2024-38816 | 6.1.13 |
-| 同上 | CVE-2024-38819 | 6.1.14 |
-| 同上 | CVE-2026-41842 | 6.2.19 / 7.0.8 |
-| 同上 | CVE-2026-41845 | 6.2.19 / 7.0.8 |
-| 同上 | CVE-2026-47884 | 7.0.9 |
-| `org.springframework:spring-webmvc:6.2.19` | CVE-2026-47884 | 7.0.9 |
-| 同上 | CVE-2026-47890 | 7.0.9 |
+## 2. 已修复的扫描门禁缺陷
 
-Maven Central 元数据中 Framework 5.3 和 Security 5.7 的最新 OSS 版本分别是 5.3.39 和 5.7.14；不能靠继续升级这两条 OSS 分支消除上述结果。Spring 5.3/5.7 到 6.x/7.x、Boot 2.7 到 3.x/4.x、Boot 3.5/Framework 6.2 到 Boot 4/Framework 7 都不是无上兼容补丁，必须另行做兼容性设计与真实矩阵验收。
+本轮首次使用原 `scripts/verify-trivy.sh` 时，SARIF 已包含上述结果，但脚本没有向 Trivy 传递失败退出策略，因而错误返回 0 并打印 PASS。该行为是发布阻断缺陷，不是漏洞误报。
 
-## 可选处置（尚未选择）
+现已修复：
 
-1. 升级或调整受支持的 Boot/Framework 基线，并重新执行 API、Boot 2/Boot 3、JDK、真实 Redis 与发布矩阵。
-2. 对确实不可达或不适用的项目逐项做源码与调用链分析；只有证据充分时才能提出误报或范围排除，不能仅凭“库未直接使用”关闭。
-3. 由发布负责人对剩余真实风险做书面接受，记录逐项理由、补偿控制、责任人和复审期限。没有该记录时，`verify-trivy.sh` 必须继续失败。
+- 文件系统和 release SBOM 两次扫描都显式使用 `--exit-code 1`。
+- `scripts/verify-release-scripts.sh` 验证两次调用都携带该参数，并用模拟扫描失败验证包装脚本不会吞掉非零退出。
+- 对当前 SBOM 的真实复测返回 1，SBOM 报告仍有 15 条结果；不再输出虚假的安全 PASS。
+- 缺失 SARIF、数据库下载失败和 Docker 不可用仍然失败，不能当作“无漏洞”。
+
+门禁已经 fail-closed，不等于漏洞已经修复。
+
+## 3. 可接受处置的最低证据
+
+每条豁免或风险接受至少需要：
+
+1. 精确的 CVE、依赖坐标、版本和当前 Trivy SARIF 证据。
+2. 影响条件及对应源码调用链；仅关闭自动配置、无 Web 容器或“生产不用”不足以证明不可达。
+3. 可实施的升级/隔离措施；无法立即修复时，记录补偿控制、责任人和明确到期日。
+4. 项目所有者的书面接受记录，以及修复后重新扫描并关闭记录的步骤。
+
+Spring Security 5.7 的 CVE-2025-22228 若采用 5.7.16 升级，仍需单独验证 Boot 2.7、JDK 8、配置 metadata、消费者和全部 Security 条件路径，且不能借此忽略同线其他漏洞。
+
+## 4. 与其他发布门禁的关系
+
+- SBOM schema 通过只证明文件结构和基本发布不变量，不证明依赖无漏洞。
+- 可复现构建只证明同一输入产生相同字节，不证明这些字节安全。
+- 真实 GPG 签名、Maven Central staging、required checks 和预生产签收仍需对应环境实际执行。
+- 依赖、Trivy 镜像或 JDK 版本变化后必须重新扫描；本文件不自动继承到未来版本。
