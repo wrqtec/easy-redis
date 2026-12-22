@@ -175,7 +175,7 @@ class UpgradeCompatibilityIT {
 		assertTrue(Long.parseLong(newMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
 				"New mixed writer ran before both Redis subscriptions were ready");
 
-		Properties summary = UpgradeCompatibilityWorkerClient.properties("oldWriteNewRead",
+		Properties summary = UpgradeCompatibilityWorkerClient.properties("status", "PASS", "oldWriteNewRead",
 				upgrade.getProperty("oldWriteNewRead"), "newWriteOldRead", rollback.getProperty("newWriteOldRead"),
 				"oldToNewCacheInvalidation", newMixed.getProperty("oldToNewCacheInvalidation"),
 				"newToOldCacheInvalidation", oldMixed.getProperty("newToOldCacheInvalidation"), "bloomBidirectional",
@@ -216,7 +216,9 @@ class UpgradeCompatibilityIT {
 			Path jar = Path.of(evidence.substring(0, separator));
 			assertTrue(Files.isRegularFile(jar), key + " JAR does not exist: " + jar);
 			assertTrue(jar.getFileName().toString().contains("-" + expectedRevision), key + " has wrong revision");
-			assertEquals(evidence.substring(separator + 9), UpgradeCompatibilityWorkerClient.sha256(jar),
+			String recordedHash = evidence.substring(separator + "#sha256=".length());
+			assertTrue(recordedHash.matches("[0-9a-f]{64}"), key + " has malformed SHA-256");
+			assertEquals(recordedHash, UpgradeCompatibilityWorkerClient.sha256(jar),
 					key + " SHA-256 mismatch");
 		}
 		return properties;

@@ -118,12 +118,12 @@ soak 启动 lock/idempotency/cache/core 四个独立 JVM，执行真实 SCAN/ses
 
 ```bash
 export JAVA_HOME='/path/to/jdk-17'
+export ER512_OLD_REF='<old-full-commit-hash>'
+export ER512_NEW_REF='<new-full-commit-hash>'
 bash scripts/verify-upgrade-compatibility.sh
-# 也可显式指定两个不同提交：
-# ER512_OLD_REF=<old-commit> ER512_NEW_REF=<new-commit> bash scripts/verify-upgrade-compatibility.sh
 ```
 
-门禁默认比较 `HEAD^` 与 `HEAD`，分别归档、以唯一 revision 和隔离 Maven 仓库构建；同一 worker 只编译一次，再分别用旧、新依赖 classpath 启动独立 JVM，连接同一个真实 Standalone Redis。旧写新读、新写旧读、双向缓存失效、非空 Bloom 状态、Boot3 配置 expand-contract 和全新旧 JVM 回滚均有独立阶段报告；脚本核对完整提交、制品哈希、依赖树、fixtures 和唯一 Surefire XML。证据写入 `target/upgrade-compatibility/<run-id>/`，失败保留现场。
+门禁不提供 `HEAD^/HEAD` 默认值，只接受两个显式、不同的 40 位 commit hash，避免分支移动或默认父提交选入未经评审的验证对。两个 revision 分别归档、以唯一 revision 和隔离 Maven 仓库构建；consumer 也从 new 归档编译运行，不使用可能带未提交修改的工作树。同一 worker 只编译一次，再分别用旧、新依赖 classpath 启动独立 JVM，连接同一个真实 Standalone Redis。旧写新读、新写旧读、双向缓存失效、非空 Bloom 状态、Boot3 配置 expand-contract 和全新旧 JVM 回滚均有独立阶段报告；脚本核对完整提交、制品哈希、依赖树、fixtures 和唯一 Surefire XML。证据写入 `target/upgrade-compatibility/<run-id>/`，失败保留现场。
 
 该结果证明所选 Git revision 的 v1 读写兼容，不冒充正式发布制品、真实 v2 writer/降格式读、Boot2 动态配置、Sentinel/Cluster 混部或预生产滚动发布验收；这些边界未完成前不能勾掉 ER-512。
 

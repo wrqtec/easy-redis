@@ -17,8 +17,16 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 MVN=${MVN:-mvn}
-OLD_REF=${ER512_OLD_REF:-HEAD^}
-NEW_REF=${ER512_NEW_REF:-HEAD}
+if [[ -z "${ER512_OLD_REF:-}" || -z "${ER512_NEW_REF:-}" ]]; then
+  echo "ER512_OLD_REF and ER512_NEW_REF must both be set to full commit hashes; moving-ref defaults are disabled." >&2
+  exit 1
+fi
+if [[ ! "$ER512_OLD_REF" =~ ^[0-9a-fA-F]{40}$ || ! "$ER512_NEW_REF" =~ ^[0-9a-fA-F]{40}$ ]]; then
+  echo "ER512_OLD_REF and ER512_NEW_REF must be 40-character commit hashes, not symbolic or abbreviated refs." >&2
+  exit 1
+fi
+OLD_REF="$ER512_OLD_REF"
+NEW_REF="$ER512_NEW_REF"
 
 for command in git docker "$MVN"; do
     if ! command -v "$command" >/dev/null 2>&1; then
@@ -135,7 +143,7 @@ for side in old new; do
         -Dexpression=project.version -DforceStdout
 done
 
-CONSUMER="$ROOT/src/it/upgrade-compatibility-consumer"
+CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-consumer"
 NEW_REPOSITORY="$RUN_DIR/new/repository"
 OLD_REPOSITORY="$RUN_DIR/old/repository"
 OLD_CLASSPATH="$RUN_DIR/old/test-classpath.txt"

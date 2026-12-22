@@ -36,6 +36,21 @@ for script in check-release-environment.sh prepare-release.sh sign-sbom.sh verif
 done
 
 mkdir -p "$WORK/scripts" "$WORK/bin" "$WORK/module/target" "$WORK/target"
+if env -u ER512_OLD_REF -u ER512_NEW_REF \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" >"$WORK/upgrade-missing-refs.log" 2>&1; then
+  fail "upgrade compatibility accepted implicit HEAD^/HEAD revisions"
+fi
+grep -q 'moving-ref defaults are disabled' "$WORK/upgrade-missing-refs.log" || \
+  fail "upgrade compatibility did not explain the required explicit revisions"
+if ER512_OLD_REF=HEAD^ ER512_NEW_REF=HEAD \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" >"$WORK/upgrade-symbolic-refs.log" 2>&1; then
+  fail "upgrade compatibility accepted symbolic revisions"
+fi
+grep -q '40-character commit hashes' "$WORK/upgrade-symbolic-refs.log" || \
+  fail "upgrade compatibility did not reject non-immutable revision selectors"
+grep -qF 'CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-consumer"' \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" || \
+  fail "upgrade compatibility must run the consumer from the immutable new archive"
 cp "$ROOT_DIR/scripts/verify-signatures.sh" "$WORK/scripts/"
 cat >"$WORK/bin/gpg" <<'SH'
 #!/usr/bin/env bash
