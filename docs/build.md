@@ -114,6 +114,19 @@ bash scripts/verify-soak.sh PT24H
 
 soak 启动 lock/idempotency/cache/core 四个独立 JVM，执行真实 SCAN/session 关闭、ClientMetricsMonitor 采集、watchdog、订阅和 Toxiproxy 周期重连。监控线程每 5 分钟（smoke 每 20 秒）对代理执行真实 disconnect→reconnect：先断言代理确实拒绝新连接，恢复后再断言探活成功，不允许把 enable 空操作计入故障次数；worker 连接全部经过代理，监控采样走直连端口，避免监控连接被故障打断造成误报。≥1h 的运行要求 worker 报告的 faultErrors 总和大于零，证明故障真实到达客户端且恢复后持续有进展。脚本为 Maven、Surefire fork 和 worker JVM 统一加 `-Xrs`，避免 Windows 注销事件（退出码 0x40010004）在 24h 运行中途杀死 JVM，并要求 JDK 17+（校验 `JAVA_HOME`）。`target/soak-<profile>/summary.properties` 记录每进程进度、faultErrors、heap、线程与最终 Lettuce/连接基线。
 
+### 3.3 双 Git 修订升级与回滚（ER-512）
+
+```bash
+export JAVA_HOME='/path/to/jdk-17'
+bash scripts/verify-upgrade-compatibility.sh
+# 也可显式指定两个不同提交：
+# ER512_OLD_REF=<old-commit> ER512_NEW_REF=<new-commit> bash scripts/verify-upgrade-compatibility.sh
+```
+
+门禁默认比较 `HEAD^` 与 `HEAD`，分别归档、以唯一 revision 和隔离 Maven 仓库构建；同一 worker 只编译一次，再分别用旧、新依赖 classpath 启动独立 JVM，连接同一个真实 Standalone Redis。旧写新读、新写旧读、双向缓存失效、非空 Bloom 状态、Boot3 配置 expand-contract 和全新旧 JVM 回滚均有独立阶段报告；脚本核对完整提交、制品哈希、依赖树、fixtures 和唯一 Surefire XML。证据写入 `target/upgrade-compatibility/<run-id>/`，失败保留现场。
+
+该结果证明所选 Git revision 的 v1 读写兼容，不冒充正式发布制品、真实 v2 writer/降格式读、Boot2 动态配置、Sentinel/Cluster 混部或预生产滚动发布验收；这些边界未完成前不能勾掉 ER-512。
+
 ### Lettuce 双版本核心兼容（ER-525）
 
 发布坐标仍以 Lettuce `6.1.10.RELEASE` / Netty `4.1.137.Final` 为默认依赖线；额外认证的 core/monitor 运行线是 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final`。两条线运行同一批七份真实契约：Standalone、Master/Replica、Sentinel、Cluster 四模式，Standalone/Sentinel 故障注入及 Cluster resharding。JDK、Docker、依赖版本或报告不符合时门禁失败，不能跳过。
@@ -228,8 +241,11 @@ bash scripts/verify-dependency-diff.sh --self-test
 ```bash
 ./mvnw -Pquality,release-artifacts clean verify
 ./scripts/verify-sbom.sh target/easy-redis-sbom.json
+./scripts/verify-licenses.sh
 ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
 ```
+
+`verify-licenses.sh` 对根组件和全部发布依赖执行显式 SPDX 允许列表及 `AND`/`OR`/`WITH` 表达式求值，缺失、未知名称或不合规许可证均失败，并生成带 SBOM/政策 SHA-256 的逐项报告。政策、当前范围及法律审查边界见 [第三方依赖许可证政策](security/license-policy.md)。
 
 `verify-trivy.sh` 使用固定 digest 的 Trivy 同时扫描工作区与聚合 SBOM；任一 HIGH/CRITICAL 即失败。Boot 2.7 当前剩余 OSS 无上兼容修复的 HIGH/CRITICAL 不通过本地 ignore 掩盖，逐项证据与未决处置见 [已知高危依赖与发布阻断](security/known-vulnerabilities.md)；必须记录正式风险接受或升级基线后再发布。
 

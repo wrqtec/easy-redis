@@ -17,17 +17,21 @@ package io.github.easyredis.cache;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -102,6 +106,30 @@ class CacheFormatCompatibilityTests {
 					"dataVersion");
 			assertThat(value("get.reply").split(" ", -1)).hasSize(6);
 			assertThat(value("get.reply").split(" ", -1)[5]).isEqualTo(value("get.dataVersion"));
+		}
+	}
+
+	@Test
+	void replacementRetainsKeyMappingForHigherVersionInvalidation() throws Exception {
+		RecordingClient client = new RecordingClient(this.fixture);
+		try (MultiLevelCache<String, String> cache = cache(client)) {
+			String key = value("cache.key");
+			assertThat(cache.put(key, "warm")).isEqualTo(7);
+			this.fixture.setProperty("put.reply", "8");
+			assertThat(cache.put(key, "replacement")).isEqualTo(8);
+			assertThat(ForkJoinPool.commonPool().awaitQuiescence(2, TimeUnit.SECONDS)).isTrue();
+
+			String payload = Base64.getEncoder().encodeToString("remote-new".getBytes(StandardCharsets.UTF_8));
+			this.fixture.setProperty("get.reply", "9 V 60000000000 golden " + payload + " 42");
+			Method invalidation = MultiLevelCacheImpl.class.getDeclaredMethod("onInvalidation", String.class);
+			invalidation.setAccessible(true);
+			invalidation.invoke(cache, key + ":9");
+
+			CacheGetResult<String> result = cache.get(key);
+			assertThat(result.getValue()).isEqualTo("remote-new");
+			assertThat(result.getSource()).isEqualTo(CacheSource.REMOTE);
+			assertThat(result.getVersion()).isEqualTo(9);
+			assertThat(client.scripts.only(CacheScripts.GET)).isNotNull();
 		}
 	}
 

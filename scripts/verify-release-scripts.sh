@@ -23,9 +23,16 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/easy-redis-release-scripts.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 
 fail() { printf 'Release script test error: %s\n' "$1" >&2; exit 1; }
-for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh verify-dependency-diff.sh verify-lettuce-compatibility.sh; do
+for script in verify-sbom.sh verify-signatures.sh verify-trivy.sh verify-licenses.sh sign-sbom.sh check-release-environment.sh prepare-release.sh verify-api-compatibility.sh verify-artifact-manifest.sh verify-reproducible.sh verify-dependency-diff.sh verify-lettuce-compatibility.sh verify-upgrade-compatibility.sh; do
   [[ "$(head -n 1 "$ROOT_DIR/scripts/$script")" == '#!/usr/bin/env bash' ]] || \
     fail "$script has an invalid shebang"
+done
+for script in check-release-environment.sh prepare-release.sh sign-sbom.sh verify-api-compatibility.sh \
+  verify-artifact-manifest.sh verify-licenses.sh verify-release-scripts.sh verify-reproducible.sh \
+  verify-sbom.sh verify-signatures.sh verify-trivy.sh verify-upgrade-compatibility.sh; do
+  index_entry="$(git -C "$ROOT_DIR" ls-files --stage -- "scripts/$script")"
+  [[ "$index_entry" == 100755\ * ]] || \
+    fail "$script is not tracked as executable; direct Linux CI invocation would fail"
 done
 
 mkdir -p "$WORK/scripts" "$WORK/bin" "$WORK/module/target" "$WORK/target"
@@ -103,6 +110,9 @@ if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
   fail "Trivy wrapper accepted a HIGH/CRITICAL scanner failure"
 fi
 
+"$ROOT_DIR/scripts/verify-licenses.sh" --self-test >"$WORK/licenses.log" || \
+  fail "license policy self-tests failed"
+
 if env -u RELEASE_OWNER -u RELEASE_GROUP_ID -u RELEASE_VERSION \
   "$ROOT_DIR/scripts/check-release-environment.sh" --artifacts >/dev/null 2>&1; then
   fail "missing release coordinates were accepted"
@@ -126,6 +136,10 @@ fi
 for workflow in pr nightly release; do
   grep -q 'scripts/verify-trivy.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not wire Trivy"
+  grep -q 'scripts/verify-licenses.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+    fail "$workflow workflow does not wire the license policy"
+  grep -q 'target/licenses/license-compliance.json' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+    fail "$workflow workflow does not upload the license report"
   grep -q 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not wire API compatibility"
   grep -q 'scripts/verify-lettuce-compatibility.sh all' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
@@ -215,4 +229,4 @@ for required in 'dependency-review:' 'github.event.pull_request.base.sha' \
   grep -qF -- "$required" "$ROOT_DIR/.github/workflows/pr.yml" || \
     fail "PR dependency review is not wired correctly: $required"
 done
-printf 'PASS: release orchestration, signatures, Trivy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'
+printf 'PASS: release orchestration, signatures, Trivy, license policy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'

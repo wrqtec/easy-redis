@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Expiry;
+import com.github.benmanes.caffeine.cache.RemovalCause;
 import com.github.benmanes.caffeine.cache.Scheduler;
 
 import io.github.easyredis.core.ops.EasyRedisClient;
@@ -115,7 +116,7 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 				}
 			})
 			.removalListener((key, value, cause) -> {
-				if (key != null) {
+				if (key != null && cause != RemovalCause.REPLACED) {
 					this.keysByEncoded.remove(encode(key), key);
 				}
 			})

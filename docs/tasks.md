@@ -489,7 +489,7 @@
 - [ ] **ER-510 完成安全与供应链验收**
   执行依赖漏洞、密钥泄露、许可证、SBOM、签名、可复现构建和 staging 验证。
   **验收**：高危漏洞有修复或正式风险接受记录；发布产物来源和签名可验证。
-  **当前进度（2026-12-17）**：CycloneDX 1.6 SBOM 验证通过，完整源码 FS 的 HIGH/CRITICAL 漏洞/密钥/配置扫描为 0；`f9651c9` 的双隔离构建中 117 个发布制品逐字节一致。真实 Trivy 发布 SBOM 仍有 15 条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2），并已修复扫描有结果仍返回成功的门禁缺陷。漏洞处置、完整许可证验收、真实签名和 Central staging 均未完成，不能销账。
+  **当前进度（2026-12-22）**：CycloneDX 1.6 SBOM 验证通过，完整源码 FS 的 HIGH/CRITICAL 漏洞/密钥/配置扫描为 0；`f9651c9` 的双隔离构建中 117 个发布制品逐字节一致。真实 Trivy 发布 SBOM 仍有 15 条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2），并已修复扫描有结果仍返回成功的门禁缺陷。新增聚合 SBOM 许可证政策门禁，根组件和 112 个依赖共 113 项通过，缺失、未知、不合规许可证及非法/不合规表达式均 fail-closed，PR/Nightly/Release 已接线并上传报告；发布链路 Shell 的 Git 可执行位也已修正并纳入回归检查。漏洞处置、真实签名和 Central staging 仍未完成，不能销账；许可证通过不替代法律审查。
 
 - [x] **ER-511 冻结公共 API、配置和格式基线**
   以 Revapi 建立 1.0 基线；核对配置废弃、序列化 envelope、key 前缀和错误码兼容策略。首版无旧稳定制品时必须明确 BOOTSTRAP，不能伪造跨版本通过。
@@ -498,6 +498,7 @@
 - [ ] **ER-512 验证升级、回滚与混合版本**
   覆盖旧读新写、配置 expand-contract、序列化 golden fixtures、BF/cache 元数据和滚动发布。
   **验收**：升级与回滚步骤可重复执行；混合版本期间无未声明的数据格式断裂。
+  **当前进度（2026-12-22）**：新增 `scripts/verify-upgrade-compatibility.sh`，从 `f9651c9` 与 `5bb22e6` 的不可变 Git 归档独立构建两个唯一 revision 和隔离 classpath，以独立 JVM 连接同一真实 Standalone Redis。8份 v1 fixtures 逐字节一致，旧写新读、新写、Boot 3 配置 expand-contract 均通过，混合阶段旧→新缓存失效及双向 Bloom 通过；但新→旧方向稳定失败：旧 JVM 收到版本4消息后仍保留本地版本3。根因是 `MultiLevelCacheImpl` 的 Caffeine replacement 回调误删 `keysByEncoded`，当前源码已修复并增加确定性单测及真实 Standalone 回归（分别3项、10项，均0失败）。完整不可变旧新门禁仍在混合阶段失败，未执行最终回滚报告，证据在 `target/upgrade-compatibility/20261222T073820Z-109/`；历史制品不能被当前修复追溯改写，尚未形成全绿的混部/回滚 revision 对。真实 v2、正式 release、其他拓扑和预生产滚动验收仍未执行，ER-512 保持未完成。发布脚本契约、`bash -n`、YAML/文档链接和缓存格式校验通过；JDK 17 完整 `-Pquality -Dinvoker.skip=true verify` 为30模块 BUILD SUCCESS，耗时01:46，完成于2026-12-22T15:46:04+08:00，日志在 `target/er512-quality.log`。
 
 - [x] **ER-527 为 Boot 3 装配增加 Boot 4 fail-closed 版本守卫**
   自动发现、全部公开入口的直接导入和 AOT 处理统一拒绝 Boot 4+ 与未知/非法版本，提供完整迁移诊断和 Boot 4.2.0 隔离 consumer；只明确不支持，不增加 Boot 4 支持声明。

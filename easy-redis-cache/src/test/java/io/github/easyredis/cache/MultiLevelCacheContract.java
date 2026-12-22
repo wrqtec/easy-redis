@@ -254,6 +254,36 @@ abstract class MultiLevelCacheContract {
 	}
 
 	@Test
+	void replacementKeepsSubscriptionMappingForCrossProcessWrites() throws Exception {
+		AtomicInteger loaderCalls = new AtomicInteger();
+		CacheLoader<String, String> loader = key -> CacheLoadResult.of("loader-" + loaderCalls.incrementAndGet());
+		CacheSettings settings = CacheSettings.builder()
+			.remoteTtl(Duration.ofSeconds(30))
+			.localTtl(Duration.ofSeconds(30))
+			.localRefreshAfter(Duration.ofSeconds(30))
+			.ttlJitter(Duration.ZERO)
+			.build();
+		try (MultiLevelCache<String, String> first = cache("replacement", loader, settings);
+				MultiLevelCache<String, String> second = cache("replacement", loader, settings)) {
+			assertThat(first.get("replacement").getValue()).isEqualTo("loader-1");
+			assertThat(second.get("replacement").getSource()).isEqualTo(CacheSource.REMOTE);
+			first.put("replacement", "value-2");
+			long remoteVersion = second.put("replacement", "value-3");
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			CacheGetResult<String> result = first.get("replacement");
+			while ((result.getVersion() != remoteVersion || result.getSource() != CacheSource.REMOTE)
+					&& System.nanoTime() < deadline) {
+				Thread.sleep(10);
+				result = first.get("replacement");
+			}
+			assertThat(result.getValue()).isEqualTo("value-3");
+			assertThat(result.getVersion()).isEqualTo(remoteVersion);
+			assertThat(result.getSource()).isEqualTo(CacheSource.REMOTE);
+			assertThat(loaderCalls).hasValue(1);
+		}
+	}
+
+	@Test
 	void businessDataVersionRejectsStaleValuesAndTombstonesRetainItsFloor() {
 		CacheLoader<String, String> loader = key -> CacheLoadResult.of("loader");
 		CacheSettings settings = CacheSettings.builder()

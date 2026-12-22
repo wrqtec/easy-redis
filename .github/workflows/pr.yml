@@ -211,6 +211,9 @@ jobs:
       - name: Validate CycloneDX 1.6 JSON Schema
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
 
+      - name: Enforce the release dependency license policy
+        run: ./scripts/verify-licenses.sh target/easy-redis-sbom.json
+
       - name: Scan dependencies, secrets and configuration with Trivy
         uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
         with:
@@ -248,5 +251,6 @@ jobs:
           path: |
             trivy-fs.sarif
             target/trivy/sbom.sarif
+            target/licenses/license-compliance.json
           if-no-files-found: warn
           retention-days: 7
