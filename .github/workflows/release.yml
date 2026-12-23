@@ -66,8 +66,7 @@ jobs:
         run: ./scripts/verify-release-scripts.sh
 
       - name: Build ordinary release-artifacts
-        # ADR-29: only supported 2.x publications are built/SBOM-scanned; frozen
-        # Boot 2/3 legacy stays in the separate full-reactor regression jobs.
+        # ADR-30: all supported Boot 2/3/4 publications are built and SBOM-scanned.
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
           "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
@@ -185,7 +184,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  boot4-contract:
+  boot-generation-contract:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -193,6 +192,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: Boot 2 consumer + build contracts
+            invoker: boot2-consumer
+            projects: easy-redis-build-tests
+          - name: Boot 3 consumer + build contracts
+            invoker: boot3-consumer
+            projects: easy-redis-build-tests
           - name: Boot 4 smoke + build contracts + consumer
             invoker: boot4-consumer
             projects: easy-redis-build-tests,examples/boot4-smoke
@@ -420,6 +425,21 @@ jobs:
 
       - name: Revalidate the signed release SBOM
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
+
+      - name: Verify effective deployment policy for every published module
+        shell: bash
+        run: |
+          for module in . $(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' \
+            config/release/published-modules.txt); do
+            effective="$(./mvnw --batch-mode --no-transfer-progress -q \
+              "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}" \
+              -pl "$module" -Dexpression=maven.deploy.skip -DforceStdout help:evaluate | \
+              tail -n 1 | tr -d '[:space:]')"
+            [[ "$effective" == "false" ]] || {
+              echo "$module has maven.deploy.skip=$effective; refusing incomplete staging." >&2
+              exit 1
+            }
+          done
 
       - name: Upload validated staging to Maven Central without auto-publishing
         run: >-

@@ -1,6 +1,6 @@
 # v2.0.0 RC 硬门禁评审
 
-> **结论：NO-GO，未发布。** 本文是 2026-12-23 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `2.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
+> **结论：NO-GO，未发布。** 本文是 2026-12-24 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `2.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
 
 ## 1. 当前门禁状态
 
@@ -8,19 +8,20 @@
 
 | 门禁 | 当前状态 | 证据与阻断 |
 | --- | --- | --- |
-| 完整质量/API/装配 | PASS（分 commit 留证） | `5cd27b1…` 33模块完整Docker构建1420 tests、0 failure/error、6个已说明跳过；`5b34bdc…` 仓库外质量/发布双构建通过，后续仅测试与文档变化 |
-| Redis 版本/拓扑/故障 | 已有分 commit 证据 | `5cd27b1…` 完整 Docker 构建通过；Redis 5/6/7/8 四拓扑属于更早对应 commit，性能/soak 专项未启用 |
+| 完整质量/API/装配 | 构建/装配 PASS；API 首版 BOOTSTRAP 已执行 | ER-528 当前工作区：33 项目全 reactor JDK 17 `clean install`（未加 quality）全部 SUCCESS；20 项目 `-Pquality,release-artifacts clean verify` 全部 SUCCESS；Boot 2/3 consumer 及 effective 检查保持 PASS。`verify-api-compatibility.sh` exit 0，输出 `BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=2.0.0-SNAPSHOT).`；不是跨版本 Revapi PASS |
+| Redis 版本/拓扑/故障 | Boot 故障矩阵 PASS；完整 Docker 本轮未执行 | `verify-failure-matrix.sh boot` exit 0：`PASS: boot (3 real test reports)`；Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test、0 failure/error/skipped。完整 Docker 四拓扑本轮未运行，Redis 5/6/7/8 四拓扑仅有更早 commit 证据，性能/soak 专项未启用 |
 | 升级、回滚、混合版本 | 不可变双 commit PASS；正式发布待验 | `9180b2a… → 5b34bdc…`：Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段全 PASS，证据 `target/upgrade-compatibility/20261223T104127Z-5854/`；正式 release、Linux/预生产仍未完成 |
-| 漏洞处置 | PASS（OpenVEX 源码处置；依赖未修复） | 14 CVE / 15 组件命中均有精确 PURL 的 not_affected 结论；raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0。新增、过期或不匹配 VEX 失败关闭；CVE-2026-22732 仅为 Boot 2 monitor 链局部缓解，不是消费者通用保证 |
-| 密钥泄露 | PASS（当前代码基线） | 2026-12-23 最终候选复扫实际执行，`secret.sarif` 0 finding；SHA-256 与此前报告一致，不替代外部密钥管理审查 |
-| SBOM / 许可证 | PASS（当前代码基线） | 2026-12-23 最终候选重建：SBOM schema/发布不变量通过，169/169 许可证 PASS；SBOM SARIF 与此前15条报告逐字节一致 |
-| 可复现构建 | PASS（当前代码基线） | `5b34bdc…` 仓库外 archive 双构建、129 制品逐字节一致；`target/reproducible-5b34bdc-20261223T105303Z/report/`；不替代跨平台或签名 |
+| 漏洞处置 | PASS（当前源码 OpenVEX 处置；依赖未修复） | 固定 Trivy 0.58.1 当前复验：raw FS 0、SBOM 18 条（16 CVE / 18 组件），新增 CVE-2026-47889、CVE-2026-59414（Boot 2/3 各一条）；OpenVEX v2 共16 statements精确覆盖18组件，filtered FS/SBOM 0。新CVE已核查官方公告和源码，Boot2/3 trailing-slash授权负例各2项通过；无公开同线升级，未伪造依赖修复。历史14/15、FS5/SBOM15保留 |
+| 密钥泄露 | PASS（ER-528 当前复验） | 固定 Trivy 0.58.1 当前门禁的独立全严重级别 secret 扫描为 0 finding；不替代外部密钥管理审查 |
+| SBOM / 许可证 | PASS（ER-528 当前复验） | 完整 SBOM 168 components；官方 CycloneDX 1.6 schema 与发布 invariants PASS，许可证 169/169 PASS。历史15条 SBOM 报告仅保留为旧基线证据 |
+| 可复现构建 | PASS（ER-528 当前复验） | `verify-reproducible.sh` 最终 `PASS: 78 artifacts are byte-for-byte reproducible.`；历史 `5b34bdc…` 的 129 制品证据保留。当前结果不替代跨平台或签名 |
 | PGP / SBOM 签名 | 未执行 | 无真实签名和验签报告；fail-closed 脚本不是签名 |
 | Central staging | 未执行 | `autoPublish=false`；无真实 staging 关闭/释放证据 |
 | 迁移与生产演练 | 未执行 | GO-01～GO-16、Alertmanager、Pod/SIGTERM、容量、滚动升级、备份恢复和 A/B 签收均未完成 |
 | 发布治理 | 未执行 | 外部 required checks、私密漏洞渠道和真实 owner/namespace 未确认 |
 | Release Notes / 升级指南 | 草案已准备 | [v2.0.0 Release Notes 草案](release-notes-v2.0.md)（含 Boot 2/3 → Boot 4 迁移指南），不是正式公告 |
-| 基线切换（ADR-29 / ER-527） | 已决策，本地验证通过 | 2.0 起仅 Boot 4 主线发布（14 模块含 BOM，`config/release/published-modules.txt`）；JDK 17 全量 33 项目与发布物收缩 16 项目构建通过，SBOM 无 legacy 模块与旧漏洞版本；Boot 2/3 legacy 冻结不进发布物，15 条原始发现与 OpenVEX 证据永久保留；发布物原始扫描须在新候选 commit 复验（本机无 Trivy，待 CI） |
+| 历史基线切换（ADR-29 / ER-527，已取代） | 历史记录，不是当前门禁 | 当时发布清单为 14 模块含 BOM，JDK 17 全量 33 项目与发布物收缩 16 项目构建通过，SBOM 无 legacy 模块与旧漏洞版本；15 条原始发现与 OpenVEX 证据保留。该结果只证明当时收缩基线，不代表 ADR-30 三线工作区通过 |
+| 三线发布恢复（ADR-30 / ER-528） | PASS（本地实施与验收完成；非发布 GO） | 发布清单 18 项（BOM + 17 模块）、BOM 17 项，根与 18 个发布项 effective `maven.deploy.skip` 全部 false；三条 consumer 已进入 workflow，Boot 2/3 consumer 与依赖树检查 PASS。33 项目 install、20 项目质量/发布构建、完整 SBOM/许可证、Trivy/OpenVEX/secret、78 制品可复现、API 首版 BOOTSTRAP 和 Boot 故障矩阵均已复验通过。完整 Docker 四拓扑本轮未执行，真实签名/Central staging、外部治理和预生产未完成，整体发布继续 NO-GO |
 
 ## 2. 发布 workflow 的强制边界
 
@@ -34,7 +35,7 @@
 2. 真实版本、groupId、GitHub Owner、Central namespace、GPG 和 Central 凭据已配置并通过 fail-closed 预检。
 3. 签名、验签、SBOM、许可证、可复现、升级/回滚、故障、性能、soak 和 staging 证据与 RC 摘要一致。
 4. 目标预生产演练由执行人 A、独立复核人 B 和业务负责人签收；外部 required checks 与私密漏洞渠道实际可用。
-5. Boot 2/3 的 EOL 策略已由所有者决策（2026-12-23，ADR-29：legacy 冻结、不再发布）；OpenVEX 只处置当前源码可达性，不能替代长期依赖维护或消费者应用审查。
+5. Boot 2/3/4 三线发布与维护范围已由所有者决策（2026-12-23，ADR-30）；ER-528 本地实施与验收已完成，包括当前发布集合的逐项漏洞处置、构建与复扫、API 首版 BOOTSTRAP 和 Boot 故障矩阵。完整 Docker 四拓扑及其他发布硬门禁仍须独立满足。OpenVEX 只陈述经核验的源码可达性，不能替代补丁、长期依赖维护、剩余风险披露或消费者应用审查。
 6. 项目所有者明确授权发布；未获得授权前不得运行真实签名、上传、staging 或公开发布。
 
 ## 4. 仍需要外部提供的输入
@@ -42,5 +43,5 @@
 - 最终版本、真实 groupId/Owner/SCM/Central namespace；
 - GPG、Central、发布环境和受保护分支/required check 配置；
 - 目标预生产环境、变更单、执行人 A/B、业务负责人及验收阈值；
-- Boot 2/3 的 EOL 决策已完成（ADR-29：legacy 冻结）；当前 VEX 只覆盖已审计源码路径，不覆盖消费者扩展或应用自身代码；
+- Boot 2/3 是否继续发布的旧 EOL 决策已被 ADR-30 取代；当前按 Boot 2/3/4 三线维护，不购买商业支持。ER-528 当前逐项处置与复扫已完成，但当前及历史 VEX 都只覆盖已审计源码路径，不覆盖消费者扩展或应用自身代码，也不替代依赖维护与消费者审查；
 - 正式发布指令。本文不会代填这些输入，也不会代替所有者批准。

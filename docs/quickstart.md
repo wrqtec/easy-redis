@@ -1,12 +1,12 @@
 # 快速开始（v0.1）
 
-目标：十分钟左右在 Spring Boot 4.2.0 应用里完成第一次读写，并了解多实例与 Pub/Sub 接线。Boot 2.7 / 3.x（legacy 冻结）差异见文末；从 Boot 2/3 升级见 [migration.md](migration.md) 第 0 节。
+目标：十分钟左右在 Spring Boot 4.2.0 推荐线应用里完成第一次读写，并了解多实例与 Pub/Sub 接线。Boot 2.7.18 / 3.5.16 也是 2.x 发布线，差异见文末；选择迁移到 Boot 4 时见 [migration.md](migration.md) 第 0 节。
 
 > **占位坐标提醒**：发布坐标仍是开发占位 `io.github.easyredis`，版本 `2.0.0-SNAPSHOT`；本文示例中的坐标在真实发布时替换为真实 Owner 坐标（见 [release.md](release.md)）。
 >
-> **前置**：JDK 17+（Boot 4 主线）；legacy Boot 3 同为 JDK 17、Boot 2.7 为 JDK 8+；一个可连的 Redis（本地 `127.0.0.1:6379` 即可，standalone 模式）。
+> **前置**：JDK 17+（Boot 4 推荐线）；Boot 3.5.16 同为 JDK 17、Boot 2.7.18 为 JDK 8+；一个可连的 Redis（本地 `127.0.0.1:6379` 即可，standalone 模式）。
 
-## 1. 引入依赖（Spring Boot 4.2.0，主线）
+## 1. 引入依赖（Spring Boot 4.2.0，推荐线）
 
 ```xml
 <dependencyManagement>
@@ -29,7 +29,7 @@
 </dependencies>
 ```
 
-Starter 已传递 `easy-redis-core` 与默认序列化器 `easy-redis-serializer-jackson`（替换序列化器见第 5 节）。Boot 3 / 2.7 的 starter（`easy-redis-spring-boot3-starter` / `easy-redis-spring-boot2-starter`）自 2.0 起为 legacy 冻结、不再发布（ADR-29）；升级步骤见 [migration.md](migration.md) 第 0 节。不要同时引入多个 Boot starter。
+Starter 已传递 `easy-redis-core` 与默认序列化器 `easy-redis-serializer-jackson`（替换序列化器见第 5 节）。Boot 3.5.16 / 2.7.18 的 starter（`easy-redis-spring-boot3-starter` / `easy-redis-spring-boot2-starter`）同属 2.x 发布与维护范围（ADR-30），通过同一 BOM 管理版本；Boot 4 推荐但不强制迁移。不要同时引入多个 Boot starter。
 
 ## 2. 最小配置
 
@@ -96,7 +96,7 @@ easy:
 
 序列化器**不是配置属性**，由 bean/SPI 决定：
 
-- 两个 starter 默认带入 Jackson（自动注册 bean `easyRedisJacksonSerializer`）。
+- 三个 starter 默认带入 Jackson（自动注册 bean `easyRedisJacksonSerializer`）。
 - 换用 fastjson2 或 Kryo：引入对应模块（`easy-redis-serializer-fastjson2` / `easy-redis-serializer-kryo`），并声明自己的 `EasyRedisSerializer` bean 覆盖默认（Kryo 必须通过 `KryoEasyRedisSerializer.builder().register(...)` 显式注册类）。
 - 单实例定制：用 `@EasyRedisInstance("session")` 限定符声明实例级 `EasyRedisSerializer` bean。
 - 类路径上没有任何序列化器时启动 fail fast，并提示添加序列化模块（`EasyRedisClientFactoryBean`）。
@@ -140,7 +140,7 @@ management:
 
 ## 8. Spring Boot 版本差异
 
-| 维度 | Boot 4.2.0（主线） | Boot 3（legacy 冻结） | Boot 2.7（legacy 冻结） |
+| 维度 | Boot 4.2.0（推荐线） | Boot 3.5.16（发布线） | Boot 2.7.18（发布线） |
 |---|---|---|---|
 | Starter | `easy-redis-spring-boot4-starter` | `easy-redis-spring-boot3-starter` | `easy-redis-spring-boot2-starter` |
 | JDK 基线 | 17 | 17 | 8 |
@@ -148,7 +148,7 @@ management:
 | 装配注册 | `@AutoConfiguration` + `AutoConfiguration.imports` | 同左 | `@Configuration` + `META-INF/spring.factories` |
 | 配置键 | 完全相同（同一 `easy.redis` 树、`EasyRedisSpec` 绑定） | 相同 | 相同 |
 
-用法（配置、注入、`@RedisListener`、多实例）三条线一致。Boot 4 只认证 **4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE** 的独立 starter 组合；Boot 2/3/4 starter 互斥，不能通过混用 starter 或只覆盖一个版本属性升级（见 [limitations.md](limitations.md)）。自 2.0 起仅 Boot 4 线发布与维护，Boot 2/3 legacy 线不再修复（ADR-29）。
+用法（配置、注入、`@RedisListener`、多实例）三条线一致。Boot 4 只认证 **4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE** 的独立 starter 组合；Boot 2/3/4 starter 互斥，不能通过混用 starter 或只覆盖一个版本属性升级（见 [limitations.md](limitations.md)）。三条线均纳入 2.x 发布与维护范围（ADR-30），Boot 4 推荐但不强制迁移；当前 ER-528 复验未完成，2.0.0 尚未发布 GA。
 
 ## 9. 可运行示例
 
@@ -162,7 +162,7 @@ management:
 ./mvnw --batch-mode --no-transfer-progress -Pquality,docker-verify clean verify
 ```
 
-- [simplest](../examples/simplest)：最小 Boot 3（legacy 回归示例）客户端与 String/JSON。
+- [simplest](../examples/simplest)：最小 Boot 3 客户端与 String/JSON。
 - [named-multi-instance](../examples/named-multi-instance)：命名实例、限定符和 Primary。
 - [pubsub](../examples/pubsub)：Pub/Sub 在线发布订阅。
 - [pipeline](../examples/pipeline)：批量命令及完全解析结果。

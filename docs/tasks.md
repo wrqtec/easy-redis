@@ -2,7 +2,7 @@
 
 > 上游设计：[design.md](./design.md)
 > 当前状态：核心能力已实施并持续验收；安全、真实升级与发布门禁待完成。
-> 首版范围：2.0 起仅 Spring Boot 4.2.0 / Java 17（ADR-29）；Boot 2.7 / 3.x 模块为 legacy 冻结，代码与回归保留，不再发布、不再修复。Boot 4 不外推其他 4.x。
+> 首版范围：2.0 起同时支持并发布 Spring Boot 2.7 / 3.x / 4.2.0 三条独立 starter（ADR-30），共享 core 与组件；Boot 4 推荐但不强制迁移。Boot 2/Core 为 Java 8 字节码，Boot 3/4 为 Java 17；Boot 4 不外推其他 4.x。
 > 发布坐标：暂保留 `io.github.<owner>`，GitHub owner / Maven Central namespace 后续统一替换。
 
 ---
@@ -33,7 +33,7 @@
 
 - 实现符合 `design.md`，公共行为有单元测试或契约测试；
 - 涉及并发、网络、连接或状态机的任务有对应故障注入测试；
-- Boot 相关任务在 Boot 4.2.0 验证；Boot 2.7 / Boot 3 legacy 模块只需保持既有冻结回归通过（ADR-29）；
+- Boot 相关任务在各自受支持的 Boot 2.7 / Boot 3.5.16 / Boot 4.2.0 线验证；共享 core 或组件变更必须重跑三条线的装配、consumer 和适用故障回归（ADR-30），不得只以 Boot 4 结果替代；
 - core 与组件算法保持 JDK 8 API/字节码约束，Spring 集成只存在于对应装配壳；
 - 新配置有元数据、默认值、校验、脱敏和失败提示；
 - 新队列、定时器、线程池和缓存有容量、生命周期、取消与泄漏测试；
@@ -495,6 +495,7 @@
   **门禁补充（2026-12-23）**：`verify-trivy.sh` 新增独立全严重级别 secret 文件系统扫描和 `secret.sarif`，与 FS/SBOM 漏洞扫描互不跳过，报告缺失或任一非零均失败；PR/Nightly/Release 均改为前序失败后仍执行 wrapper、核验四份报告并上传。独立漏洞/secret失败契约通过。真实复扫为 FS 5条、SBOM 15条、secret 0条，日志和哈希在 `target/er510-review-20261223-final/`；secret 通过不抵消漏洞阻断。
   **可复现证据（2026-12-23）**：不可变 commit `5b34bdc5ddbecba4d4996929a609165461fa40ca` 的仓库外 archive 以JDK17完成两次隔离质量/发布构建，129个发布制品逐字节一致，证据 `target/reproducible-5b34bdc-20261223T105303Z/report/`；不替代跨平台、签名或staging。
   **最终候选复扫（2026-12-23）**：SBOM schema/不变量与169/169许可证PASS；原始 Trivy FS 5、SBOM 15、secret 0 均留证。后续 OpenVEX 复扫在相同 SBOM 上逐项精确匹配15个组件结果，filtered FS/SBOM 均无 finding；新增、过期、不匹配声明及过滤后残留均有负例验证。RC 的“未处置漏洞”阻断已解除，但 Boot2/3 EOL/Enterprise 决策、真实签名/staging、外部治理和预生产仍未完成，ER-510与整体RC继续按各自边界跟踪。
+  **ADR-30 三线复验（2026-12-24）**：完整发布集合 raw Trivy FS 0 / SBOM 18（16 CVE / 18 组件），新增 CVE-2026-47889 与 CVE-2026-59414 已按官方条件和源码调用面处置；OpenVEX v2 精确覆盖18组件，filtered FS/SBOM 0、secret 0，失败关闭门禁 PASS。20项目 quality/release-artifacts 构建、SBOM schema/不变量、169/169许可证、API BOOTSTRAP（current=2.0.0-SNAPSHOT）和78个发布制品双隔离逐字节比较通过。OpenVEX 不是依赖修复或消费者风险接受；真实签名、Central staging、外部治理和预生产仍未执行，ER-510 保持未勾选。
 
 - [x] **ER-511 冻结公共 API、配置和格式基线**
   以 Revapi 建立 1.0 基线；核对配置废弃、序列化 envelope、key 前缀和错误码兼容策略。首版无旧稳定制品时必须明确 BOOTSTRAP，不能伪造跨版本通过。
@@ -566,6 +567,13 @@
   经所有者决策（2026-12-23，旧系统升级概率低且旧线无公开同线安全修复），2.0 起仅发布 Boot 4 主线；Boot 2/3 四个模块转 legacy 冻结。开发版本统一为 `2.0.0-SNAPSHOT`；BOM 移除 legacy 条目（17→13）；发布模块单一来源 `config/release/published-modules.txt`（14 模块，含 BOM）；发布相关 Maven 命令（pr/nightly/release supply-chain、release-signed 构建与 deploy、verify-api-compatibility.sh、verify-reproducible.sh）统一为 `-pl .,<清单> -am`；legacy pom 显式 `maven.deploy.skip=true`；API 基线 NONE 引导更新为 2.0.0；`docs/migration.md` 新增 Boot 2/3 → Boot 4 迁移指南。
   **验收**：发布物构建/SBOM 只含 14 个受支持模块（含 BOM）且不含 legacy；legacy 全量回归（编译、测试、Invoker 消费者）保持通过；发布脚本自测试与发布契约测试通过；legacy 15 条原始漏洞证据永久保留，OpenVEX 不因 SBOM 收缩而 stale；迁移指南交付（2.0 发布阻断项）。
   **结果（2026-12-23，JDK 17）**：全量 `-Pquality clean verify` 33 个 reactor 项目全部 SUCCESS（含 4 个 legacy 回归与发布契约测试，新增 legacy 冻结/清单一致性/BOM 收缩断言通过）；发布物收缩 `-pl .,<清单> -am -Pquality,release-artifacts clean verify` 16 个项目（parent+14 清单+test-support 闭包）全部 SUCCESS。`target/easy-redis-sbom.json` 中 legacy 模块（autoconfigure-boot2/3、spring-boot2/3-starter）零出现，旧漏洞版本 5.3.39/5.7.14/6.2.19/2.7.18/3.5.16 零出现；Spring 组件为已修复的 spring-webmvc 7.1.0 / spring-security-core 7.2.0。`scripts/verify-release-scripts.sh` 自测试 PASS；`verify-api-compatibility.sh` 输出 BOOTSTRAP current=2.0.0-SNAPSHOT。未执行：Trivy 实扫（本机无 trivy，推送后由 CI 执行）、Docker 四拓扑、完整 release 演练与真实签名/staging——仍属 ER-520/ER-521 边界，不因本项关闭。
+  **历史边界（2026-12-23，ADR-30）**：上述结果仅证明 ADR-29 当时的收缩实现，不再代表当前发布范围；其中“本机无 Trivy”已被后续 Docker 可用性复核纠正。Boot 2/3 恢复发布与漏洞处置由 ER-528 执行，本项不重新勾选或回改历史证据。
+
+- [x] **ER-528 恢复并维护 Boot 2/3/4 三条发布线（ADR-30）**
+  经所有者确认，采用共享 core + 三条独立装配/starter 的企业组件方案；Boot 2/3 四个模块取消冻结与 deploy skip，恢复 BOM、发布清单、API/SBOM/license/Trivy/可复现构建和 release consumer，Boot 4 保持推荐线。逐线升级所有可用的公开兼容安全补丁；无公开补丁的依赖按移除、隔离、可审计源码修复、剩余风险公开的顺序处置，不通过缩减发布物或 VEX 制造清零。
+  **验收**：发布清单为 BOM + 17 个模块且与实际构建一致；三条线 consumer、装配和适用故障回归通过；每条发布线的依赖闭包和 raw Trivy 结果独立可审计；原14 CVE / 15组件及本轮新增2 CVE / 3组件（合计16 CVE / 18组件）逐项有处置结论和适用回归测试；SBOM、许可证、可复现构建和发布脚本负例按完整三线执行；文档不再宣称 Boot 2/3 停止发布或修复。真实签名、staging、外部治理和预生产仍归 ER-510/ER-520/ER-521，未完成前不解除发布 NO-GO。
+  **负责人**：Claude Code；关联设计 ADR-30。开始于 2026-12-23，工作区变更完成与验证前保持未勾选。
+  **结果（2026-12-24，JDK 17）**：发布清单恢复18项，根及全部发布项 effective `maven.deploy.skip=false`；Boot2/3 consumer、装配、AOT和依赖隔离通过，Boot2新增真实consumer测试。33项目全 reactor `clean install` 与20项目 `-Pquality,release-artifacts clean verify` 全部 SUCCESS；`verify-failure-matrix.sh boot` 的 Boot2/3/4 三份真实报告各1项、0 failure/error/skipped。API 为 BOOTSTRAP current=2.0.0-SNAPSHOT；发布脚本失败关闭自测通过。完整 SBOM 168 components、官方 schema/不变量 PASS、许可证169/169 PASS；双隔离78个发布制品逐字节一致。固定 Trivy 0.58.1 实扫 raw FS 0 / SBOM 18（16 CVE / 18组件），新增 CVE-2026-47889 与 CVE-2026-59414 逐项核查官方公告和源码；无公开同线补丁可升级，OpenVEX v2 精确评估18组件，filtered FS/SBOM 0、secret 0，raw报告完整保留。Boot2/3 trailing-slash 未认证回归各2项通过。真实签名、staging、外部治理和预生产未执行，ER-510/ER-520/ER-521 与 RC NO-GO 不因本项完成而解除。
 
 ---
 
@@ -609,3 +617,4 @@
 | 2026-11-18 | 初版任务分解，建立 M0–M5 与 ER 编号 | 根据已确认设计文档形成可执行 backlog |
 | 2026-11-19 | M0 全部任务（ER-001~ER-009）完成并通过退出检查 | JDK17 全量 `clean verify`（quality+release-artifacts）绿；非占位坐标 dry-run 发布演练通过；`verify-reproducible.sh` 首过（62 个产物字节一致，证据留存 `.reproducible-build/`）；测试设施 16 单测过、Docker 缺失时 fail closed |
 | 2026-11-25 | M1 全部任务（ER-100~ER-152）完成 | JDK17 全量 `-Pquality,release-artifacts clean verify` 绿（23 模块，含四模式核心 TCK 与六示例，surefire 587 测试基线）；ER-151 故障与安全验收本地五项全绿+两项需 CI；发布门禁复验：质量门/制品/SBOM/可复现构建（87 产物字节一致）通过，四模式 TCK 与故障注入 IT 需 CI（Docker），签名/staging 需凭据 fail-closed 干跑通过；证据与状态见 `docs/release.md` 检查单与报告区 |
+| 2026-12-24 | ER-528 完成，ADR-30 取代 ADR-29 的发布范围 | 所有者批准恢复 Boot2/3/4 三发布线；18发布项、consumer/effective部署策略、完整质量/SBOM/license/API/reproducibility/Trivy/OpenVEX及三线故障回归通过；新增2 CVE完成源码处置。真实签名/staging与外部治理未完成，ER-510/ER-520/ER-521保持开放 |

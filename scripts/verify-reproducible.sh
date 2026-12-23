@@ -91,8 +91,7 @@ build_copy() {
   if command -v cygpath >/dev/null 2>&1; then
     native_repository="$(cygpath -m "$repository")"
   fi
-  # ADR-29: reproducibility covers exactly the supported 2.x publications;
-  # frozen Boot 2/3 legacy modules are not part of the release artifact set.
+  # ADR-30: reproducibility covers exactly the three supported 2.x publication lines.
   local published_modules
   published_modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' \
     "$ROOT_DIR/config/release/published-modules.txt" | paste -sd, -)"

@@ -12,22 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# ADR-29 (2026-12-23): the supported 2.x publication surface (Boot 4 mainline).
+# ADR-30 (2026-12-23): all three Boot generation starters are supported 2.x
+# publications. Boot 4 is recommended for new applications, not an exclusive line.
 # This file is the single source of truth for scripts/verify-api-compatibility.sh,
 # scripts/verify-reproducible.sh and the release/SBOM build commands in
 # .github/workflows/{pr,nightly,release}.yml. Release builds select these modules
 # as "-pl .,<this list> -am": the root parent POM is published too, and -am pulls
 # in the non-published build closure (e.g. easy-redis-test-support).
-# Frozen Boot 2/3 legacy modules (easy-redis-autoconfigure-boot2/3,
-# easy-redis-spring-boot2/3-starter) stay in the development reactor for
-# regression coverage but are absent here, carry maven.deploy.skip=true and are
-# never published; their known-vulnerability evidence stays in
-# docs/security/known-vulnerabilities.md.
 easy-redis-bom
 easy-redis-core
 easy-redis-serializer-jackson
 easy-redis-serializer-fastjson2
 easy-redis-serializer-kryo
+easy-redis-autoconfigure-boot2
+easy-redis-spring-boot2-starter
+easy-redis-autoconfigure-boot3
+easy-redis-spring-boot3-starter
 easy-redis-autoconfigure-boot4
 easy-redis-spring-boot4-starter
 easy-redis-lock

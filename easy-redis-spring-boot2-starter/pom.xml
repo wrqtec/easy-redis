@@ -35,8 +35,6 @@
     </scm>
     <properties>
         <automatic.module.name>io.github.easyredis.starter.boot2</automatic.module.name>
-        <!-- ADR-29: frozen legacy since 2.0.0; built for regression only, never deployed to Maven Central. -->
-        <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
     <dependencyManagement>
         <dependencies>

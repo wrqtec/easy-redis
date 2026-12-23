@@ -34,7 +34,7 @@
         </developerConnection>
         <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     </scm>
-    <description>Manages only supported 2.x publication modules; frozen Boot 2/3 legacy modules are deliberately absent (ADR-29).</description>
+    <description>Manages Easy Redis 2.x modules for the independent Spring Boot 2.7, 3.x, and 4.2 publication lines (ADR-30).</description>
     <dependencyManagement>
         <dependencies>
             <dependency>
@@ -55,6 +55,26 @@
             <dependency>
                 <groupId>io.github.easyredis</groupId>
                 <artifactId>easy-redis-serializer-kryo</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-autoconfigure-boot2</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-spring-boot2-starter</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-autoconfigure-boot3</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.easyredis</groupId>
+                <artifactId>easy-redis-spring-boot3-starter</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>

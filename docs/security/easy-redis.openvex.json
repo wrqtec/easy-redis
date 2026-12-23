@@ -3,8 +3,8 @@
   "@id": "urn:easy-redis:vex:2026-12-23",
   "author": "Easy Redis contributors",
   "role": "Source-level vulnerability assessment",
-  "timestamp": "2026-12-23T13:11:43Z",
-  "version": 1,
+  "timestamp": "2026-12-23T16:02:00Z",
+  "version": 2,
   "tooling": "Manual source review against Spring advisories; Trivy 0.58.1 PURL matching",
   "statements": [
     {
@@ -139,6 +139,16 @@
       "status_notes": "https://spring.io/security/cve-2026-47884"
     },
     {
+      "vulnerability": { "name": "CVE-2026-47889" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-web@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis supplies no WebFlux application, Jetty 12 Core adapter or response-cookie serialization. Spring Web is optional and excluded by the Boot 3 consumer dependency contract. Consumers enabling JettyCoreServerHttpResponse must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-47889; src/it/boot3-consumer/verify.groovy"
+    },
+    {
       "vulnerability": { "name": "CVE-2026-47890" },
       "products": [
         { "@id": "pkg:maven/org.springframework/spring-webmvc@6.2.19" }
@@ -147,6 +157,17 @@
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "Easy Redis has no SseEmitter, ServerSentEvent or text/event-stream view fragment flow. Consumer-added attacker-influenced SSE rendering requires reassessment.",
       "status_notes": "https://spring.io/security/cve-2026-47890"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-59414" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@2.7.18" },
+        { "@id": "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@3.5.16" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis never calls EndpointRequest or PathRequest. Its Boot 2/3 monitor chains use explicit servlet matchers, with unauthenticated trailing-slash regression tests. Consumer endpoint and security matcher configuration requires reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-59414; easy-redis-autoconfigure-boot2/src/main/java/io/github/easyredis/autoconfigure/boot2/EasyRedisMonitorAutoConfiguration.java:101-125; easy-redis-autoconfigure-boot3/src/main/java/io/github/easyredis/autoconfigure/boot3/EasyRedisMonitorAutoConfiguration.java:99-112; corresponding EasyRedisMonitorWebTests"
     }
   ]
 }

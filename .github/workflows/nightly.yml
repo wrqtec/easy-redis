@@ -205,7 +205,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  boot4-contract:
+  boot-generation-contract:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -213,6 +213,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: Boot 2 consumer + build contracts
+            invoker: boot2-consumer
+            projects: easy-redis-build-tests
+          - name: Boot 3 consumer + build contracts
+            invoker: boot3-consumer
+            projects: easy-redis-build-tests
           - name: Boot 4 smoke + build contracts + consumer
             invoker: boot4-consumer
             projects: easy-redis-build-tests,examples/boot4-smoke
@@ -291,7 +297,7 @@ jobs:
         run: ./scripts/verify-release-scripts.sh
 
       - name: Build release artifacts and aggregate CycloneDX SBOM
-        # ADR-29: release artifacts and SBOM/Trivy scope = supported 2.x list.
+        # ADR-30: release artifacts and SBOM/Trivy cover all three supported Boot lines.
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
           -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"

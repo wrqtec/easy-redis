@@ -86,8 +86,7 @@ fi
 
 # Test support, build tests and examples are not published API artifacts. Compile
 # only the explicit publication surface; Revapi still resolves every old artifact.
-# ADR-29: the supported publication list has a single source of truth. Frozen
-# Boot 2/3 legacy modules are absent and are never compared or published.
+# ADR-30: the three Boot generation publication lines share this source of truth.
 published_modules_file="$ROOT_DIR/config/release/published-modules.txt"
 [[ -f "$published_modules_file" ]] || fail "missing published-module list: $published_modules_file"
 published_modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$published_modules_file" | paste -sd, -)"

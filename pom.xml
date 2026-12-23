@@ -27,7 +27,7 @@
     <packaging>pom</packaging>
 
     <name>Easy Redis Parent</name>
-    <description>Enterprise Redis integration for Spring Boot 4 (2.x mainline). Boot 2/3 modules are frozen legacy (ADR-29): kept for regression coverage, never published.</description>
+    <description>Enterprise Redis integration with shared core and independent Spring Boot 2.7, 3.x, and 4.2 starters (2.x, ADR-30).</description>
     <url>https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection>scm:git:https://github.com/${owner}/easy-redis.git</connection>

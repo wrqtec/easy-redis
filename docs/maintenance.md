@@ -1,17 +1,16 @@
-# 维护、EOL 与安全响应政策（2.x 主线 / 1.x legacy 冻结）
+# 维护、EOL 与安全响应政策（2.x Boot 2/3/4 发布线）
 
-本文是 easy-redis 维护窗口、补丁准入、安全响应、Boot 2/3 legacy 冻结、依赖升级和 Boot 4 支持线的唯一权威规则。自 2026-12-23（设计基线 ADR-29）起，**2.0 起唯一受支持主线为 Boot 4**；1.x（Boot 2.7 / Boot 3.5）未发布 GA 即转入 legacy 冻结，不再承诺任何修复。发布证据见[发布说明](release.md)，依赖门禁操作见[工程构建](build.md)，当前漏洞处置见[已知高危依赖与发布阻断](security/known-vulnerabilities.md)。
+本文是 easy-redis 维护窗口、补丁准入、安全响应、三条 Boot 发布线、依赖升级和 Boot 4 推荐线的权威规则。自 2026-12-23（设计基线 ADR-30）起，**2.0 起 Boot 2.7.18 / Boot 3.5.16 / Boot 4.2.0 均纳入发布和维护范围**，共享 core、使用独立装配与 starter；Boot 4 是新项目推荐线，但不强制迁移。ADR-29 的 Boot 4-only / Boot 2/3 legacy 冻结决定已被取代，仅保留为历史，不再作为当前政策。ER-528 本地实施与验收已完成，但不等同发布 GO；当前漏洞处置见[已知高危依赖与发布阻断](security/known-vulnerabilities.md)，发布证据见[发布说明](release.md)，依赖门禁操作见[工程构建](build.md)。
 
 ## 1. 当前状态与支持窗口
 
 当前坐标是 `2.0.0-SNAPSHOT`，**尚未发布 GA**。因此现在没有已激活的 2.x 维护线、90 个自然日倒计时或安全响应达标记录，也不能填写虚构的 GA/EOL 日期。
 
-**支持线总览（2026-12-23，ADR-29）：**
+**支持线总览（2026-12-23，ADR-30）：**
 
 | 发布线 | Boot 基线 | 状态 |
 | --- | --- | --- |
-| `2.x`（下一发布线） | 仅 Boot 4（当前认证 4.2.0 / Framework 7.1.0 / Java 17） | 唯一受支持主线；全部缺陷修复、安全补丁与新功能只进入该线 |
-| `1.x` | Boot 2.7.18 / Boot 3.5.16 | 未发布 GA；legacy 冻结，不承诺任何修复；若另行决定发布冻结版，须先完成 15 条已知漏洞的逐项正式风险接受（见第 5 节） |
+| `2.x`（下一发布线） | Boot 2.7.18 / Boot 3.5.16 / Boot 4.2.0，独立装配与 starter，共享 core | 三条线均纳入发布、缺陷修复、安全处置与兼容回归；Boot 4 推荐但不强制迁移；ER-528 本地实施与验收已完成，发布硬门禁独立评审 |
 
 首个及后续 GA 公开可用后，按下表维护，该窗口规则适用于包括 2.x 在内的任何受支持发布线；"新 minor GA"指对应正式 GA 制品已在 Maven Central 公开可用，不以 RC、tag、commit 或 staging 时间代替。
 
@@ -37,7 +36,7 @@
 
 | 位 | 含义 | 示例 |
 | --- | --- | --- |
-| 主版本 `x` | 不兼容基线/API 变更，必须附迁移指南 | `2.0.0`：仅 Boot 4 主线（ADR-29） |
+| 主版本 `x` | 不兼容基线/API 变更，必须附迁移指南 | `2.0.0`：Boot 2/3/4 三条发布线（ADR-30） |
 | 次版本 `y` | 向后兼容的新功能与弃用声明 | `2.1.0` |
 | 修订号 `z` | 向后兼容的缺陷/安全/依赖修复 | `2.0.1` |
 
@@ -52,7 +51,7 @@
 | `master` | 唯一主开发与发布主线 | 始终为 2.x 最新开发态；功能分支验证后合回 |
 | `feat/<里程碑-主题>` | 功能/里程碑分支 | 如 `feat/m2-v02`；完成后合回 master，不长期并存多条开发线 |
 | tag `x.y.z`（裸版本号，druid 风格） | 发布标记 | 只打在不可变 RC commit 上，与 Release Notes、staging 证据一致 |
-| `release/<x.y>`（默认不建） | legacy/旧线紧急修复短分支 | 仅在所有者另行书面批准时从对应 tag 切出；修复合入后随补丁 tag 关闭，不改变 legacy 冻结事实 |
+| `release/<x.y>`（默认不建） | 已 EOL 旧线的紧急修复短分支 | 仅在所有者另行书面批准时从对应 tag 切出；修复合入后随补丁 tag 关闭，不改变对应旧线的 EOL 状态 |
 
 - 不采用 develop/release 多层分支；安全修复按修订号滚动发布（2.0.1、2.0.2…），不跳号冒充功能版本。
 - 分支合入与发布仍受[发布检查单](release.md)的全部门禁约束，分支策略本身不是发布授权。
@@ -72,7 +71,7 @@
 
 **项目所有者尚未确认可用的私密漏洞报告渠道。** 请勿通过公开 Issue、PR 或讨论区提交未披露漏洞、利用细节、凭据或受影响生产信息。当前不填写猜测的邮箱、GitHub 账号或 Security Advisory 地址，也不提供看似可用但无人接收的表单。
 
-首个 GA 前必须由项目所有者完成：确认真实私密入口、指定安全负责人、执行一次不含敏感信息的端到端接收测试，并在此记录入口、日期和证据。完成前，下述响应目标尚未投入运行，不能宣称项目已有可承诺的安全响应能力；该事项是 v1.0 发布阻断项。
+首个 GA 前必须由项目所有者完成：确认真实私密入口、指定安全负责人、执行一次不含敏感信息的端到端接收测试，并在此记录入口、日期和证据。完成前，下述响应目标尚未投入运行，不能宣称项目已有可承诺的安全响应能力；该事项是 2.0 发布阻断项。
 
 ### 3.2 分级响应目标
 
@@ -91,7 +90,7 @@
 
 ### 4.1 版本准入
 
-- 补丁线默认只允许第三方**兼容补丁升级**。minor/major 依赖升级需要单独设计和完整兼容证据；安全修复若无兼容补丁，按第 2 节的例外路径处理，不能在 `1.y.z` 中静默升级。
+- 补丁线默认只允许第三方**兼容补丁升级**。minor/major 依赖升级需要单独设计和完整兼容证据；安全修复若无兼容补丁，按第 2 节的例外路径处理，不能在 `2.y.z` 中静默升级。
 - 第三方版本号不证明兼容。必须审查变更日志、公开 API 签名、运行时行为、许可证和传递依赖闭包；涉及 Boot 2 时还要核对显式覆盖依赖、Java 8 字节码、`javax.*` 与 Boot 2 外部消费者。
 - 依赖变化不能绕过现有 JDK 8/17/21/25、Boot 2/3/4、Redis 5/6/7/8、Revapi、静态格式、真实消费者、SBOM/Trivy 和必要的 Docker 验收。首版 API BOOTSTRAP 不得写成跨版本 Revapi 通过。
 - 新漏洞扫描不重置既有问题。修复、充分误报证据或正式风险接受必须逐项记录，scanner ignore 不是维护政策或风险接受。
@@ -108,25 +107,26 @@ PR 的 `dependency-review` 使用独立 base/head checkout、同一 JDK 17、hea
 
 ### 4.3 Lettuce 运行时依赖边界
 
-自 ADR-29 起，下述 Boot 2/3 默认版本仅为 legacy 事实记录：冻结线不再执行版本升级或新认证，2.x 主线的依赖演进只针对 Boot 4 线执行。
+自 ADR-30 起，Boot 2/3/4 均执行依赖演进与新认证，并按各自实际发布闭包独立留证；不能再用 Boot 4 的结果替代 Boot 2/3，也不能把旧线排除在扫描之外。公开兼容安全补丁优先，无公开同线补丁时按第 5 节的顺序处置并披露剩余风险。
 
 Boot 2/3 发布默认继续使用 Lettuce `6.1.10.RELEASE` / Netty `4.1.137.Final`，不因兼容验证而静默升级所有用户。ER-525 为 core/monitor 增加 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final` 的独立双版本门禁；只有同一份生产制品通过七份四模式/故障契约、实际依赖树核验和既有 Boot2/Boot3 全量回归后，才可把该精确组合登记为已验证。Boot 4.2.0 starter 由 ER-526 单独使用并认证 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final`，不改变 Boot 2/3 默认版本。
 
 这些登记不外推为任意 Lettuce 7.x、任意 Netty 组合、Boot2/Boot3 starter 的 7.8 端到端认证或其他 Boot 4 minor。后续修改 Lettuce/Netty 默认版本、认证组合或传递依赖时，必须重新执行依赖差异登记和[双版本门禁](build.md#lettuce-双版本核心兼容er-525)，不能用一次历史通过替代新图验证。
 
-## 5. Boot 2 / Boot 3 legacy 冻结边界
+## 5. Boot 2 / Boot 3 发布与维护边界
 
-自 2026-12-23（ADR-29）起，Boot 2.7 与 Boot 3.5 的装配模块和 starter 均为 **legacy 冻结线**，不再是"仍接收修复的 legacy 支持线"：
+自 2026-12-23（ADR-30）起，Boot 2.7.18 与 Boot 3.5.16 的装配模块和 starter 均恢复为 **2.x 发布与维护线**：
 
-- 代码与既有测试证据保留，不再承诺正确性、安全或兼容修复，不新增功能，也不进入 2.x 受支持发布物。1.x 从未发布 GA，因此不存在被缩短的既有支持承诺。
-- 上游现实：Boot 2.7 / Framework 5.3 / Security 5.7 的 OSS 支持已结束；Boot 3 公开线对剩余 2 条 CRITICAL（CVE-2026-47884 / CVE-2026-47890）同样无兼容修复，公开修复仅在 Framework 7.x。冻结是对该现实的如实声明，不是风险消除。
-- 已知 15 条 HIGH/CRITICAL 清单及全部扫描证据永久保留于[已知漏洞处置](security/known-vulnerabilities.md)；用户本地构建或继续使用 legacy 模块，风险由使用方自担，项目不提供补丁。
-- 若所有者另行决定发布 1.x 冻结版：发布前必须完成全部 15 条的逐项正式风险接受（责任人、到期日、补偿控制），发布说明醒目标注冻结与 EOL；ER-510/ER-520 阻断在完成前不解除。
-- Redis 5/6 的 legacy 标识是独立服务端矩阵，不与 Boot 2/3 客户端装配线生命周期混同；2.x 主线的 Redis 支持范围以实际认证矩阵为准。
+- 三条线共享 core、组件和序列化器，使用独立装配/starter，并按各自 JDK、Boot、Lettuce、真实 consumer 和故障矩阵验收；Boot 4 推荐不构成 Boot 2/3 停止发布或修复的理由。
+- 项目不购买商业支持。2026-12-23 直接读取 Maven Central 官方 `maven-metadata.xml`（`lastUpdated=20261217`）：`spring-boot` 3.5.x 最新为 3.5.16，`spring-framework-bom` 6.2.x / 5.3.x 最新为 6.2.19 / 5.3.39，`spring-security-bom` 5.7.x 最新为 5.7.14；中央仓库没有历史文档提及的 6.2.20、5.3.50、5.7.22 等后续版本。不得声称已经升级或存在可直接应用的公开同线补丁。
+- ER-528 已完成当前工作区的逐项重新处置与固定 Trivy 0.58.1 复扫：raw FS 0、SBOM 18 条（16 CVE / 18 组件），新增 `CVE-2026-47889` 与 `CVE-2026-59414`（Boot 2/3 各一条）；OpenVEX v2 的 16 条 statement 精确覆盖 18 个组件，filtered FS/SBOM 0，secret 0。新 CVE 已核对官方公告与源码，Boot 2/3 trailing-slash 授权负例各 2 项测试通过；没有公开同线升级，未伪造依赖修复。历史 14 CVE / 15 组件、raw FS 5 / SBOM 15 及 ADR-29 证据原样保留。VEX 不是补丁或风险接受，ER-510/ER-520 不因过滤结果销账。
+- Boot 2/Boot 3 autoconfigure 的 `spring-web`、`spring-webmvc`、`spring-security-config`、`spring-security-web` 均为 optional，starter 不直接引入；Boot 2/3 consumer `clean verify` 已实测通过，依赖树负断言确认不含这些组件，并验证 autoconfigure 版本线互斥。必需的 `spring-core`、`spring-expression` 等仍须保留 raw finding 与调用面处置；consumer 通过不等于漏洞复扫或发布门禁完成。
+- 当前 API compatibility 已执行 exit 0，为首版 `BOOTSTRAP: Revapi NOT RUN`，不是跨版本 Revapi PASS；`verify-failure-matrix.sh boot` PASS（3 real test reports），Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test、0 failure/error/skipped。完整 Docker 四拓扑本轮未执行。
+- Redis 5/6 的 legacy 标识是独立服务端矩阵，不与 Boot 2/3 客户端装配线生命周期混同；`easy.redis.legacy-warn` 只控制与 Spring Data Redis 共存时的告警，也不表示任何 Boot 或 Redis 发布线已 EOL。2.x 的 Redis 支持范围以实际认证矩阵为准。
 
-## 6. Boot 4 支持边界（2.x 唯一主线）
+## 6. Boot 4 推荐线支持边界
 
-自 ADR-29 起，Boot 4 是 2.0 唯一受支持主线。**ER-526** 在所有者解除暂停后按独立模块实施，认证范围仅为 **Spring Boot 4.2.0 / Spring Framework 7.1.0 / Java 17**。不得通过修改一个 Boot 属性、混用 Boot 2/3/4 starter 或发布补丁把其他 Boot 4 minor 悄悄加入支持范围；Boot 4.0/4.1、其他 JDK 组合和 native-image 不因本轮实现自动获得支持。
+自 ADR-30 起，Boot 4 是 2.0 推荐线，与 Boot 2/3 发布线并行维护。**ER-526** 在所有者解除暂停后按独立模块实施，认证范围仅为 **Spring Boot 4.2.0 / Spring Framework 7.1.0 / Java 17**。不得通过修改一个 Boot 属性、混用 Boot 2/3/4 starter 或发布补丁把其他 Boot 4 minor 悄悄加入支持范围；Boot 4.0/4.1、其他 JDK 组合和 native-image 不因本轮实现自动获得支持。
 
 [评估记录](boot4-evaluation.md)保留最初 ER-523 的 NO-GO 结论及后续 ER-524、ER-525、ER-526 的实施证据。每次依赖或运行方式变化仍须重新验证配置 metadata、公共契约、Jackson 2/3 共存、AOT、真实 Redis 四模式、依赖闭包和既有 Boot 2/3 回归；未执行项必须在发布台账中明确保留。
 

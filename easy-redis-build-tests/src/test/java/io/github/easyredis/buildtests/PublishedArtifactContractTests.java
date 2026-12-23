@@ -41,31 +41,21 @@ class PublishedArtifactContractTests {
 	private static final String EXPECTED_OWNER = requiredProperty("easyredis.build.owner");
 
 	/**
-	 * Supported 2.x publications; mirrors config/release/published-modules.txt (ADR-29).
+	 * Supported 2.x publications; mirrors config/release/published-modules.txt (ADR-30).
 	 */
 	private static final List<String> PUBLISHED_MODULES = java.util.Arrays.asList("easy-redis-bom", "easy-redis-core",
 			"easy-redis-serializer-jackson", "easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo",
-			"easy-redis-autoconfigure-boot4", "easy-redis-spring-boot4-starter", "easy-redis-lock",
-			"easy-redis-ratelimit", "easy-redis-idempotency", "easy-redis-bloom", "easy-redis-resilience4j",
-			"easy-redis-cache", "easy-redis-monitor");
-
-	/**
-	 * ADR-29: frozen legacy, still built and covered by packaging contracts, never
-	 * published.
-	 */
-	private static final List<String> LEGACY_MODULES = java.util.Arrays.asList("easy-redis-autoconfigure-boot2",
-			"easy-redis-autoconfigure-boot3", "easy-redis-spring-boot2-starter", "easy-redis-spring-boot3-starter");
-
-	private static final List<String> REPOSITORY_MODULES = Stream
-		.concat(PUBLISHED_MODULES.stream(), LEGACY_MODULES.stream())
-		.collect(Collectors.toList());
+			"easy-redis-autoconfigure-boot2", "easy-redis-spring-boot2-starter", "easy-redis-autoconfigure-boot3",
+			"easy-redis-spring-boot3-starter", "easy-redis-autoconfigure-boot4", "easy-redis-spring-boot4-starter",
+			"easy-redis-lock", "easy-redis-ratelimit", "easy-redis-idempotency", "easy-redis-bloom",
+			"easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor");
 
 	@Test
 	void bomManagesOnlyEasyRedisModules() throws Exception {
 		DocumentBuilderFactory factory = newDocumentBuilderFactory();
 		Document document = factory.newDocumentBuilder().parse(ROOT.resolve("easy-redis-bom/pom.xml").toFile());
 		NodeList nodes = document.getElementsByTagName("dependency");
-		// The BOM manages every published module except itself (ADR-29 scope).
+		// The BOM manages every published module except itself (ADR-30 scope).
 		assertThat(nodes.getLength()).isEqualTo(PUBLISHED_MODULES.size() - 1);
 		for (int index = 0; index < nodes.getLength(); index++) {
 			Element dependency = (Element) nodes.item(index);
@@ -78,7 +68,7 @@ class PublishedArtifactContractTests {
 
 	@Test
 	void emptyJavadocMarkerCannotHideProductionSources() throws Exception {
-		for (String module : REPOSITORY_MODULES) {
+		for (String module : PUBLISHED_MODULES) {
 			if ("easy-redis-bom".equals(module)) {
 				continue;
 			}
@@ -126,7 +116,7 @@ class PublishedArtifactContractTests {
 	@Test
 	void publishedFlattenedPomsKeepRepositoryMetadata() throws Exception {
 		int checked = 0;
-		for (String module : REPOSITORY_MODULES) {
+		for (String module : PUBLISHED_MODULES) {
 			Path pom = ROOT.resolve(module).resolve("target/flattened-pom.xml");
 			if (!Files.exists(pom)) {
 				continue;
@@ -148,7 +138,7 @@ class PublishedArtifactContractTests {
 	@Test
 	void publishedJarsContainLicenseAndNotice() throws Exception {
 		int checked = 0;
-		for (String module : REPOSITORY_MODULES) {
+		for (String module : PUBLISHED_MODULES) {
 			if ("easy-redis-bom".equals(module)) {
 				continue;
 			}
@@ -178,7 +168,7 @@ class PublishedArtifactContractTests {
 	@Test
 	void emptyJavadocJarsContainOnlyLegalFiles() throws Exception {
 		int checked = 0;
-		for (String module : REPOSITORY_MODULES) {
+		for (String module : PUBLISHED_MODULES) {
 			if ("easy-redis-bom".equals(module)
 					|| !Files.exists(ROOT.resolve(module).resolve("src/main/javadoc/empty-api.marker"))) {
 				continue;
@@ -227,7 +217,7 @@ class PublishedArtifactContractTests {
 	}
 
 	@Test
-	void legacyModulesAreFrozenAndNeverPublished() throws Exception {
+	void publishedModuleListMatchesBomAndHasNoLocalDeploymentExclusion() throws Exception {
 		assertThat(Files.readAllLines(ROOT.resolve("config/release/published-modules.txt"))
 			.stream()
 			.map((line) -> line.replaceAll("#.*", "").trim())
@@ -236,11 +226,14 @@ class PublishedArtifactContractTests {
 			.isEqualTo(PUBLISHED_MODULES);
 		String bom = new String(Files.readAllBytes(ROOT.resolve("easy-redis-bom/pom.xml")),
 				java.nio.charset.StandardCharsets.UTF_8);
-		for (String module : LEGACY_MODULES) {
-			assertThat(bom).as("BOM must not manage frozen legacy " + module).doesNotContain(module);
+		for (String module : PUBLISHED_MODULES) {
+			if (!"easy-redis-bom".equals(module)) {
+				assertThat(bom).as("BOM must manage published " + module).contains(module);
+			}
 			Document document = newDocumentBuilderFactory().newDocumentBuilder()
 				.parse(ROOT.resolve(module).resolve("pom.xml").toFile());
-			assertThat(childText(document.getDocumentElement(), "maven.deploy.skip")).as(module).isEqualTo("true");
+			NodeList skip = document.getDocumentElement().getElementsByTagName("maven.deploy.skip");
+			assertThat(skip.getLength()).as(module + " local deployment exclusion").isZero();
 		}
 	}
 

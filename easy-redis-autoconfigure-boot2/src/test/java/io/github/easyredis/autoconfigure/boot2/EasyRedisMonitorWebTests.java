@@ -67,7 +67,9 @@ class EasyRedisMonitorWebTests {
 			assertThat(ReflectionTestUtils.getField(headerWriter, "shouldWriteHeadersEagerly")).isEqualTo(true);
 			MockMvc mvc = mvc(context);
 			mvc.perform(get("/easy-redis/monitor/api/overview")).andExpect(status().isUnauthorized());
+			mvc.perform(get("/easy-redis/monitor/api/overview/")).andExpect(status().isUnauthorized());
 			mvc.perform(get("/easy-redis/monitor")).andExpect(status().isUnauthorized());
+			mvc.perform(get("/easy-redis/monitor/")).andExpect(status().isUnauthorized());
 			mvc.perform(get("/easy-redis/monitor/api/overview").with(httpBasic("reader", "secret")))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("\"scope\":\"PROCESS_INSTANCE\"")))

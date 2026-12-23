@@ -1,17 +1,19 @@
 # easy-redis
 
-面向 Spring Boot 4.2.0 的 Lettuce-only Redis starter（2.x 唯一受支持主线，ADR-29），目标是统一 Standalone、Sentinel、Cluster 与 Master/Replica，并提供明确失败语义的多实例客户端、锁、限流、幂等、Bloom Filter 和缓存组件。Boot 2.7 / 3.x 模块为 legacy 冻结：代码与回归保留，不再发布、不再修复。
+面向 Spring Boot 2.7.18 / 3.5.16 / 4.2.0 的 Lettuce-only Redis starter（2.x 三条发布线，ADR-30），目标是统一 Standalone、Sentinel、Cluster 与 Master/Replica，并提供明确失败语义的多实例客户端、锁、限流、幂等、Bloom Filter 和缓存组件。三条发布线共享 core、使用独立装配与 starter；Boot 4.2.0 是新项目推荐线，但不强制 Boot 2/3 用户迁移。
 
 ## 当前状态
 
-当前处于 **M5 进行中**（ER-501）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。Redis 5/6/7/8 精确版本矩阵和真实故障矩阵持续认证断连、未知结果、Sentinel 切换、非空 slot ASK/MOVED 与资源回收。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
+当前处于 **M5 进行中**（ER-510/ER-520 等；ER-528 本地实施与验收已完成）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。Redis 5/6/7/8 精确版本矩阵和真实故障矩阵持续认证断连、未知结果、Sentinel 切换、非空 slot ASK/MOVED 与资源回收。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
 
 - 文档导航：[快速开始](docs/quickstart.md) · [组件指南](docs/components.md) · [部署指南](docs/deployment.md) · [生产运行手册](docs/production.md) · [迁移指南（含 Boot 2/3 → Boot 4）](docs/migration.md) · [序列化升级](docs/serializer-migration.md) · [安全指南](docs/security.md) · [维护/EOL 与安全响应](docs/maintenance.md) · [配置全集](docs/config.md) · [排障指南](docs/troubleshooting.md) · [FAQ](docs/faq.md) · [已知限制](docs/limitations.md) · [RC 硬门禁评审](docs/release-readiness.md) · [v2.0.0 Release Notes 草案](docs/release-notes-v2.0.md)。
 - 可运行示例：`examples/simplest`、`examples/named-multi-instance`、`examples/pubsub`、`examples/pipeline`，覆盖锁、限流、幂等、Bloom、Cache 的 [`examples/components`](examples/components/README.md)，以及 Spring Data raw value 向独立新 namespace 迁移的 [`examples/migration`](examples/migration/README.md)；真实 Redis 示例通过 `-Pdocker-verify` 执行。
-- Core 与 Boot 2.7（legacy）：Java 8 字节码基线。
-- Boot 3.x（legacy）/ Boot 4.2.0（主线）：Java 17 字节码基线；Boot 4 使用独立 starter。
+- Core 与 Boot 2.7.18：Java 8 字节码基线。
+- Boot 3.5.16 / Boot 4.2.0（推荐线）：Java 17 字节码基线；三条 Boot 线使用各自独立 starter。
 - 主构建：JDK 17；额外 CI 使用 JDK 21 和 JDK 25。
 - Spring Boot 4：仅认证 4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE 组合，不外推到其他 4.x 或 native-image。
+- ER-528 本地实施与验收已完成：发布清单已恢复为 BOM + 17 个模块，根与 18 个发布项的 effective `maven.deploy.skip` 均为 false，Boot 2/3 consumer `clean verify` 已通过。
+- 当前复验：33 项目全 reactor JDK 17 `clean install`（未加 quality）与 20 项目 `-Pquality,release-artifacts clean verify` 全部 SUCCESS；完整 SBOM 168 components、schema/invariants PASS、许可证 169/169 PASS，78 个制品可复现，Trivy raw FS 0 / SBOM 18（16 CVE / 18 组件），VEX 过滤后 FS/SBOM 0、secret 0。API compatibility 已执行 exit 0，为首版 `BOOTSTRAP: Revapi NOT RUN`，不是跨版本 Revapi PASS；`verify-failure-matrix.sh boot` PASS（3 real test reports）。完整 Docker 四拓扑本轮未执行，真实签名/staging、外部治理和预生产未完成，RC 保持 NO-GO。
 - 开发坐标：`io.github.easyredis`；正式发布前必须替换为真实 GitHub Owner 对应的坐标。发布检查单与门禁状态见 [docs/release.md](docs/release.md)。
 
 ## 构建

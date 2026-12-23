@@ -34,13 +34,14 @@ JAVA_HOME=/path/to/jdk-17 ./mvnw -Pquality spring-javaformat:apply
 JAVA_HOME=/path/to/jdk-17 ./mvnw -Pquality license:format
 ```
 
-`src/it` 是 Invoker 消费端测试，不进入发布反应堆。隔离构建使用独立本地仓库，避免“同反应堆能看到，所以消费者也一定能看到”的假阳性。Boot 3/4 consumer 的 AOT 测试在单一 application classloader 的独立 JVM 中刷新生成上下文，避免测试类加载器改变 runtime package；生成源码、资源、类文件和运行日志保留在 consumer 的 `target/aot-verification/<run-id>`，可直接审阅实际执行内容。
+`src/it` 是 Invoker 消费端测试，不进入发布反应堆。隔离构建使用独立本地仓库，避免“同反应堆能看到，所以消费者也一定能看到”的假阳性。Boot 2 consumer 通过真实公开 starter 启动应用上下文，不把 Boot 3/4 的 AOT 能力反向声明到 Boot 2。Boot 3/4 consumer 的 AOT 测试在单一 application classloader 的独立 JVM 中刷新生成上下文，避免测试类加载器改变 runtime package；生成源码、资源、类文件和运行日志保留在 consumer 的 `target/aot-verification/<run-id>`，可直接审阅实际执行内容。
 
 `src/it/boot4-version-guard-consumer` 在 Boot 4.2.0 下加载 Boot 3 starter，并要求自动发现、五个公开入口直接导入和 AOT 处理都因明确的版本守卫失败；`easy.redis.enabled=false` 也不能绕过。错误信息要求排除 Boot 3 starter 并改用 `easy-redis-spring-boot4-starter`。Boot 4 装配在 Boot 3 环境同样拒绝运行；这是互斥保护，不是跳过兼容认证。
 
 安装当前反应堆制品后，可独立复现同一 consumer 门禁；直接运行与 Invoker 均执行测试，不用 `skip` 代替 AOT 验证：
 
 ```bash
+JAVA_HOME=/path/to/jdk-17 ./mvnw -f src/it/boot2-consumer/pom.xml clean verify
 JAVA_HOME=/path/to/jdk-17 ./mvnw -f src/it/boot3-consumer/pom.xml clean verify
 JAVA_HOME=/path/to/jdk-17 ./mvnw -f src/it/boot4-consumer/pom.xml clean verify
 ```
@@ -217,7 +218,7 @@ bash scripts/verify-api-compatibility.sh
 bash scripts/verify-release-scripts.sh
 ```
 
-`config/compatibility/api-baseline.properties` 显式固定旧制品 groupId/version。当前 `previousVersion=NONE` 只对 `2.0.0-SNAPSHOT` 和首个 `2.0.0` 有效，输出必须是 `BOOTSTRAP: Revapi NOT RUN`，不表示已经与旧版本比较通过；其他版本继续使用 `NONE` 会失败。首个 `2.0.0` 在 Maven Central 公开可解析后，立即将两个字段改为该真实制品坐标。此后脚本对 `config/release/published-modules.txt` 声明的 13 个发布模块（ADR-29，不含 Boot 2/3 legacy）执行 `-Papi-compatibility`，传入固定 `revapi.previousGroupId` 和 `revapi.previousVersion`，不选择移动 SNAPSHOT，也不编译测试或运行 Docker。旧制品解析失败、缺字段、非法坐标、自比较、release groupId 不一致和 Revapi 失败均会阻断。
+`config/compatibility/api-baseline.properties` 显式固定旧制品 groupId/version。当前 `previousVersion=NONE` 只对 `2.0.0-SNAPSHOT` 和首个 `2.0.0` 有效，输出必须是 `BOOTSTRAP: Revapi NOT RUN`，不表示已经与旧版本比较通过；其他版本继续使用 `NONE` 会失败。首个 `2.0.0` 在 Maven Central 公开可解析后，立即将两个字段改为该真实制品坐标。此后脚本对 `config/release/published-modules.txt` 声明的 17 个发布模块（ADR-30，含 Boot 2/3/4 三条发布线，不含 BOM 自身）执行 `-Papi-compatibility`，传入固定 `revapi.previousGroupId` 和 `revapi.previousVersion`，不选择移动 SNAPSHOT，也不编译测试或运行 Docker。旧制品解析失败、缺字段、非法坐标、自比较、release groupId 不一致和 Revapi 失败均会阻断。
 
 PR/nightly 仅在 JDK 17 路径运行该入口；release 的 unsigned 与 signed/deploy 路径都在 staging 前运行。首版 bootstrap 不可作为后续版本的绕过方式。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏；当前没有预先配置的 ignore。
 
@@ -249,7 +250,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 
 输出目录保留 base/head 树、diff、SHA-256、Maven 日志和匹配登记。普通代码变化且依赖图不变时不产生无意义登记；不得为了让检查变绿而伪造 hash 或跳过 Maven。PR 工作流始终上传这些证据；仓库所有者还需在外部平台把 `dependency-review` 配为必需检查，平台状态不能由脚本假定。
 
-维护窗口、依赖版本准入、Boot 2 边界和响应目标见[1.x 维护与安全响应政策](maintenance.md)。
+维护窗口、依赖版本准入、三条 Boot 发布线的安全边界和响应目标见[维护与安全响应政策](maintenance.md)。
 
 ## 5. 发布
 
@@ -268,7 +269,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 
 `verify-trivy.sh` 使用固定 digest 的 Trivy 分别执行工作区与聚合 SBOM 原始扫描，保留 raw SARIF，再以 `docs/security/easy-redis.openvex.json` 执行 VEX 过滤门禁；secret 使用独立全严重级别扫描。`verify-vex.py` 要求 raw 的每个组件/CVE 都有精确 PURL 的 `not_affected` 声明，拒绝未处置、过期或不匹配声明，并要求过滤后 SARIF 无 finding。原始结果不会因 VEX 被删除；新增漏洞、扫描失败、报告缺失或 secret finding 均失败关闭。
 
-2026-12-23 已完成 14 CVE / 15 个组件命中的逐项处置，raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0，secret 0。PR/Nightly/Release 的直接文件系统门禁和 wrapper 都使用同一 OpenVEX。该结果只覆盖当前审计源码路径，不表示 Boot 2/3 依赖已修复或消费者应用不受影响；Boot 2/3 EOL 与 Enterprise 补丁策略仍须维护决策。逐项证据见 [已知漏洞与处置](security/known-vulnerabilities.md)。
+历史记录（2026-12-23）：当时完成 14 CVE / 15 个组件命中的逐项处置，raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0，secret 0。该结果只属于当时基线，不代表 ADR-30 三线工作区；当前复验见第 5.1 节。OpenVEX 只覆盖经审计的源码路径，不表示 Boot 2/3 依赖已修复或消费者应用不受影响。逐项证据见 [已知漏洞与处置](security/known-vulnerabilities.md)。
 
 不修改当前工作树的双副本可复现验证：
 
@@ -279,3 +280,14 @@ bash scripts/verify-dependency-diff.sh --self-test
 真实发布由 `.github/workflows/release.yml` 从既有不可变 `v<version>` tag 启动；`scripts/prepare-release.sh` 只在该临时 checkout 中替换 groupId/version。`--artifacts` 和 `--signed` 环境检查分别验证坐标与签名/Central 凭据，缺少任何一项即失败。中央仓库仅 staging，`autoPublish=false`，不会由 M0 流程自动公开。
 
 完整发布验收还需 sources/javadoc/SBOM、SBOM/Trivy 扫描、可复现构建、消费端安装验证和逐步 staging；全部由 CI 明确报告，不把本地无凭据环境标记为已发布。
+
+### 5.1 当前三线复验（ADR-30 / ER-528，2026-12-24）
+
+- 33 项目全 reactor 在 JDK 17 执行 `clean install`（未加 `quality`）全部 SUCCESS；20 项目执行 `-Pquality,release-artifacts clean verify` 全部 SUCCESS。Boot 2/3 consumer `clean verify` 与依赖树/effective 检查保持 PASS，根与 18 个发布项的 effective `maven.deploy.skip` 均为 false。
+- 完整聚合 SBOM 含 168 components；官方 CycloneDX 1.6 schema 与发布 invariants PASS，许可证 169/169 PASS。
+- `scripts/verify-reproducible.sh` 最终结果为 `PASS: 78 artifacts are byte-for-byte reproducible.`。这只证明本次双构建的 78 个制品一致，不替代跨平台、真实签名或 staging。
+- 固定 Trivy 0.58.1 真实门禁 PASS：raw FS 0、SBOM 18 条（16 CVE / 18 组件）；新增 `CVE-2026-47889` 和 `CVE-2026-59414`，Boot 2/3 各一条。OpenVEX v2 共 16 条 statement，精确覆盖 18 个组件，filtered FS/SBOM 0，secret 0。raw 报告继续保留，VEX 过滤不是依赖修复或风险接受。
+- 两个新 CVE 均已核查官方公告和源码；没有公开同线升级，未伪造依赖修复。Boot 2/3 trailing-slash 授权负例各 2 项测试通过。
+- `bash scripts/verify-api-compatibility.sh` 已执行 exit 0，输出 `BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=2.0.0-SNAPSHOT).`。这是首版 BOOTSTRAP，不是跨版本 Revapi PASS。
+- `bash scripts/verify-failure-matrix.sh boot` 已执行 exit 0：`PASS: boot (3 real test reports)`；Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test，failure/error/skipped 均为 0。
+- 完整 Docker 四拓扑本轮未执行，不得写成已完成。ER-528 本地实施与验收已完成，但不等同发布 GO；ER-510 仍因真实签名、Central staging 等未执行而不能销账，ER-520/RC 继续 NO-GO，外部治理与预生产未执行。历史 14 CVE / 15 组件、FS 5 / SBOM 15、129 制品及 ADR-29 结果只作为对应基线证据保留。

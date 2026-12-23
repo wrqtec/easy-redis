@@ -4,9 +4,11 @@
 
 配套可执行示例见 [`examples/migration`](../examples/migration/README.md)：它用 `StringRedisTemplate` 读取旧 raw String 与 PTTL，经应用转换后用 `EasyRedisClient` 写入**独立新 namespace**，并验证新值、TTL 和旧源不变。它不是通用数据搬迁工具。
 
-## 0. Boot 2 / Boot 3 → Boot 4（2.0，ADR-29）
+## 0. Boot 2 / Boot 3 → Boot 4（2.0，可选迁移，ADR-30）
 
-自 2.0.0 起，只有 **Spring Boot 4.2.0 / Java 17** 的 `easy-redis-spring-boot4-starter` 受支持并发布；Boot 2.7 / 3.x 的 starter 转为 legacy 冻结：代码与既有回归保留，不再发布、不再修复（含安全补丁）。仍在 Boot 2/3 上使用的系统可以继续运行既有制品，但须自担其 EOL 依赖风险（见[维护政策](maintenance.md)与[已知漏洞](security/known-vulnerabilities.md)）。
+自 2.0.0 起，**Spring Boot 2.7.18 / 3.5.16 / 4.2.0 三条独立 starter 均纳入发布和维护范围**。Boot 4.2.0 / Java 17 是新项目推荐线，但 Boot 2/3 用户无需为了继续使用 easy-redis 2.x 而强制迁移；继续使用对应发布线时，仍需遵守其精确版本、JDK 和依赖认证边界，并关注[维护政策](maintenance.md)与[已知漏洞](security/known-vulnerabilities.md)中的剩余风险。
+
+只有在项目自身决定升级 Spring Boot 时，才按本节迁移。上游 Boot 2.7 / 3.5 的公开支持状态与本项目是否发布对应 starter 是两件事：本项目不购买商业支持，优先采用公开兼容安全补丁；无公开补丁时按依赖移除、可选能力隔离、可审计源码修复和剩余风险披露逐项处置，不以 VEX 或缩减发布物冒充漏洞清零。
 
 **迁移前置条件（缺一不可）：**
 
@@ -28,7 +30,7 @@
 - `easyredis.*` 配置 key、默认值与校验语义保持不变，以[配置全集](config.md)为准；Boot 4 的配置元数据与 Boot 3 一致。
 - Redis 中的数据无需搬迁：序列化 envelope 沿用既有 Jackson2 格式，已与 Boot 4 自带的 Jackson3 验证共存；`TypeRef`/序列化升级仍按[序列化迁移指南](serializer-migration.md)独立执行。
 - Core 公共 API、锁/限流/幂等/Bloom/缓存组件语义不变；变化集中在 Spring 装配壳（Framework 7 的 Health、Observation、Security、Web Server 适配）。
-- 回滚 = 换回旧 starter + 旧 Boot 基线；Redis 数据无格式变化，可直接回退，但回退后重新承担 legacy EOL 风险。
+- 回滚 = 换回旧 starter + 旧 Boot 基线；Redis 数据无格式变化，可直接回退。回滚到 Boot 2/3 后仍属于对应 2.x 发布线，但必须遵守其认证边界，并重新核对上游 EOL 依赖和本项目披露的剩余风险。
 
 **尚未覆盖**：Boot 4.0/4.1、其他 JDK、native-image、Linux/预生产滚动升级未认证（见[已知限制](limitations.md)）。
 
