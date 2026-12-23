@@ -2,7 +2,7 @@
 
 > **状态：DRAFT / RC NO-GO / 未发布。** 本文是发布内容准备稿，不是正式公告、风险接受记录或发布授权。当前 Maven 版本仍为 `1.0.0-SNAPSHOT`；真实 groupId、GitHub Owner、Central namespace、签名、staging 和最终制品校验值均未确认。
 >
-> 文档证据基线：`81d68f6234739b6fc4cd809d056e5b5cfa901464` 加后续发布文档变更。该基线不是已冻结的 RC，也不证明后续 commit 与本文内容一致。
+> 文档证据基线：`5b34bdc5ddbecba4d4996929a609165461fa40ca` 加后续发布文档变更。该基线不是已冻结的 RC，也不证明后续 commit 与本文内容一致。
 
 ## 计划交付内容
 
@@ -21,7 +21,8 @@
 | Spring Boot 3 | Boot 3.5.16 / Java 17 装配、AOT、consumer 与真实 Redis 回归 | 不自动认证所有 3.x minor、其他 JDK 或 native-image |
 | Spring Boot 4 | 仅 4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE 独立 starter；四拓扑与 AOT 已执行 | 不支持 Boot 3 starter 混入，不外推其他 4.x、JDK 或 native-image |
 | Redis | Redis 5.0.14、6.2.14、7.4.2、8.0.3 的四拓扑契约与故障矩阵 | 不等于所有 Redis 发行版、托管服务或云网络环境已认证 |
-| 升级与回滚 | Boot 2 独立 Standalone 三阶段、Boot 3 Standalone/Sentinel/Cluster 五阶段已有局部真实 Redis 证据，覆盖双向读写、缓存/Bloom、配置 expand-contract 和全新旧 JVM 回滚 | 不替代统一不可变 new commit 复验、正式 v1/v2 release、Linux 或预生产滚动升级 |
+| 升级与回滚 | `9180b2a… → 5b34bdc…` 的统一不可变验收已通过：Boot 2 Standalone 三阶段、Boot 3 Standalone/Sentinel/Cluster 五阶段，覆盖双向读写、缓存/Bloom、配置 expand-contract 和全新旧 JVM 回滚 | 不替代正式 v1/v2 release、Linux 或预生产滚动升级 |
+| 可复现构建 | `5b34bdc…` 的仓库外 archive 双构建，129 个发布制品逐字节一致 | 不替代跨平台、真实签名或 staging 验证 |
 
 完整支持范围和语义边界以[已知限制](limitations.md)、[部署指南](deployment.md)、[配置全集](config.md)和 [Boot 4 评估](boot4-evaluation.md)为准。
 
@@ -37,12 +38,12 @@
 
 截至 2026-12-23，RC 仍为 **NO-GO**：
 
-1. 2026-12-22 的 Trivy 0.58.1 SBOM 报告仍有 15 条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2）；FS 扫描为 0 不能替代 SBOM 扫描，许可证通过也不能替代漏洞处置。CVE-2026-22732 已对 Boot 2 monitor 专用链实施官方 eager headers 缓解并通过8项定向测试，但依赖 finding、真实容器和完整复验仍未关闭。
+1. 2026-12-23 的 Trivy 0.58.1 报告仍有 FS 5条 HIGH、SBOM 15条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2），FS 5条为SBOM子集。CVE-2026-22732 已对 Boot 2 monitor 专用链实施官方 eager headers 缓解并通过8项定向测试和33模块完整构建，但依赖 finding、真实容器验证仍未关闭，许可证通过不能替代漏洞处置。
 2. 2026-12-23 已核验 Maven Central 同线元数据：Boot 3.5.16、Framework 6.2.19、Security 5.7.14/5.8.16 已是相应最新同线版本；早期记录中的 Security 5.7.16/5.8.18 不存在。因此不能声称存在可直接应用且已验证的同线补丁。剩余处置必须由项目所有者选择并验证兼容升级，或形成具名、到期、可复审的正式风险接受；本文不接受风险。
 3. 真实 PGP 签名、Maven Central staging、远程 CI/required checks、私密漏洞报告渠道、生产 owner/namespace 尚未完成或确认。
 4. 真实预生产迁移、Alertmanager 联动、Pod/SIGTERM、容量、滚动升级回滚及备份恢复演练尚未签收。
-5. ER-512 的统一不可变双 commit 最终执行、正式 release 间升级和预生产滚动证据仍未完成；Boot 2 动态配置与 Boot 3 Sentinel/Cluster 的局部通过不能代替这些证据。
-6. Trivy secret 独立全严重级别扫描已实际执行且当前工作树为 0 finding；漏洞 FS 5 条、SBOM 15 条继续阻断，不可变候选仍须复扫。
+5. ER-512 的统一不可变双 commit 验收已通过；正式 release 间升级、真实 v2 和预生产滚动证据仍未完成，不能用 Git revision 测试替代这些证据。
+6. Trivy secret 独立全严重级别扫描已在当前代码基线实际执行且为 0 finding；漏洞 FS 5 条、SBOM 15 条继续阻断，SBOM/secret 报告与此前结果逐字节一致。
 
 漏洞精确清单和证据见[已知漏洞与处置](security/known-vulnerabilities.md)，门禁状态见[发布检查单](release.md)，生产签收项见[生产运行手册](production.md)。
 
@@ -58,6 +59,6 @@
 
 ## 验证记录摘要
 
-既有本地证据包括 33 模块质量构建、1127 项测试（仅一项依赖 Docker 不可用的负例在 Docker 可用时按条件跳过）、四版本 Redis 四拓扑 372 项测试零失败零跳过、168 项许可证检查、SBOM schema 验证和 129 个制品双构建字节一致。上述数字属于其对应历史 commit 和证据目录，不自动成为后续 RC 的结果；最终发布前必须在唯一候选 commit 上重新执行适用门禁。
+最新可本地复验的代码基线 `5b34bdc…` 已完成不可变 ER-512 验收。2026-12-23 的33模块完整质量/Docker构建为1420 tests、0 failure/error、6个已说明跳过，SBOM schema/发布不变量和169/169许可证通过；另有历史1127项测试、四版本Redis四拓扑372项和129制品双构建证据。各数字只属于自己的commit和证据目录，不自动成为最终RC结果；最终发布前仍须完成不可变候选复验。
 
 真实发布操作须由项目所有者另行明确授权。准备本文不代表已上传、已签名、已 staging、已 release 或已公开可用。

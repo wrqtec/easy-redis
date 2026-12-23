@@ -270,4 +270,10 @@ Boot 2 独立矩阵使用 old=`9180b2a8f13a3e2c679f07e2257507786c27cac5`、new=`
 
 2026-12-23 当前工作树完整复验：JDK 17 执行 `-Pquality,release-artifacts,docker-verify clean verify`，33个模块 BUILD SUCCESS，耗时20:39，完成于16:12:16+08:00；245份 Surefire/Failsafe XML 共1420 tests、0 failure/error、6 skipped。跳过项为两个无 Chrome 浏览器用例、一个 Docker 可用时不执行的不可用负例，以及未启用专项 profile 的 PerformanceBenchmark/SerializerBenchmark/Soak，不能据此宣称浏览器、性能或 soak 验收完成。日志与汇总保存在 `target/er510-review-20261223-final/`。
 
-同一工作树的 SBOM 官方 CycloneDX 1.6 schema、发布不变量和169/169许可证通过。三路 Trivy 0.58.1 扫描均实际执行：FS 5条 HIGH、SBOM 15条 HIGH/CRITICAL、secret 0条；FS 5条均为既有15条子集，最终按预期以 `filesystem exit=1, SBOM exit=1, secret exit=0` 阻断。`secret.sarif` 非空且无 finding，只表示该扫描版本和当前工作树未检出密钥，不替代外部密钥管理审查。15条漏洞、真实签名/staging及不可变新 commit 的可复现和升级验收仍未完成。
+同一工作树的 SBOM 官方 CycloneDX 1.6 schema、发布不变量和169/169许可证通过。三路 Trivy 0.58.1 扫描均实际执行：FS 5条 HIGH、SBOM 15条 HIGH/CRITICAL、secret 0条；FS 5条均为既有15条子集，最终按预期以 `filesystem exit=1, SBOM exit=1, secret exit=0` 阻断。`secret.sarif` 非空且无 finding，只表示该扫描版本和当前工作树未检出密钥，不替代外部密钥管理审查。15条漏洞和真实签名/staging仍未完成；可复现与升级验收结果见下文。
+
+2026-12-23 ER-512 不可变双 commit 验收最终通过：old=`9180b2a8f13a3e2c679f07e2257507786c27cac5`，new=`5b34bdc5ddbecba4d4996929a609165461fa40ca`，证据 `target/upgrade-compatibility/20261223T104127Z-5854/`。两个revision分别archive、独立构建；Boot 2 Standalone 三阶段和 Boot 3 Standalone/Sentinel/Cluster 五阶段全部PASS，双向缓存/Bloom、expand-contract及fresh-old-rollback均有硬断言。Standalone/Sentinel要求两个缓存订阅者，Cluster使用双方同步订阅后的peer-ready屏障并由真实双向缓存失效验收，未把Cluster单节点PUBLISH接收数误作全局就绪。此前 `20261223T082340Z-298` 因旧构建误用JDK8失败，`20261223T101444Z-2041` 因Cluster测试就绪条件错误失败，均不记为通过；正式release、真实v2、Linux/预生产仍未执行。
+
+2026-12-23 对 commit `5b34bdc5ddbecba4d4996929a609165461fa40ca` 的仓库外 archive 完成两次隔离 `-Pquality,release-artifacts clean package`；JDK 17、33模块均成功，129个发布制品逐字节一致，`reproducibility.diff` 为空，证据 `target/reproducible-5b34bdc-20261223T105303Z/report/`。`source.txt` 明确 source archive 无Git元数据，并以 `workflow_sha=5b34bdc…` 固定来源，避免把调用方工作树误记为候选。该结果不替代Linux、跨平台或真实签名验证。
+
+最终候选复扫于19:50完成：SBOM schema/发布不变量和169/169许可证通过；Trivy仍按预期为FS 5、SBOM 15、secret 0，三路退出 `1/1/0`。SBOM SARIF SHA-256仍为 `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`，secret SARIF仍为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45`，证明与此前结果逐字节一致；FS报告为 `25c9793c71077eec0bd0f644d408ee5c33fb4d5872de098365db5e2fc1789e9a`。RC继续NO-GO。

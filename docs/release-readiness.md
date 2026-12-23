@@ -8,13 +8,13 @@
 
 | 门禁 | 当前状态 | 证据与阻断 |
 | --- | --- | --- |
-| 完整质量/API/装配 | 当前工作树 PASS | 2026-12-23 33 模块完整构建通过，1420 tests、0 failure/error、6 个已说明跳过；不可变候选 commit 仍须复验 |
-| Redis 版本/拓扑/故障 | 当前工作树通过，候选待复验 | 本轮完整 Docker 构建通过；历史 Redis 5/6/7/8 四拓扑仍只属于对应 commit，性能/soak 专项未启用 |
-| 升级、回滚、混合版本 | 进行中 | Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段已有局部/冒烟证据；统一不可变双 commit、正式 release、Linux/预生产仍未完成 |
+| 完整质量/API/装配 | PASS（分 commit 留证） | `5cd27b1…` 33模块完整Docker构建1420 tests、0 failure/error、6个已说明跳过；`5b34bdc…` 仓库外质量/发布双构建通过，后续仅测试与文档变化 |
+| Redis 版本/拓扑/故障 | 已有分 commit 证据 | `5cd27b1…` 完整 Docker 构建通过；Redis 5/6/7/8 四拓扑属于更早对应 commit，性能/soak 专项未启用 |
+| 升级、回滚、混合版本 | 不可变双 commit PASS；正式发布待验 | `9180b2a… → 5b34bdc…`：Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段全 PASS，证据 `target/upgrade-compatibility/20261223T104127Z-5854/`；正式 release、Linux/预生产仍未完成 |
 | 漏洞处置 | **FAIL / BLOCKED** | 2026-12-23 Trivy FS 5 条、SBOM 15 条 HIGH/CRITICAL 未关闭；CVE-2026-22732 只有 Boot 2 monitor 局部官方缓解，无风险接受人 |
-| 密钥泄露 | 当前工作树 PASS | 2026-12-23 Trivy 独立全严重级别 secret 扫描实际执行，`secret.sarif` 0 finding；不可变候选仍须复扫，不替代外部密钥管理审查 |
-| SBOM / 许可证 | 当前工作树 PASS | 2026-12-23 SBOM schema 与发布不变量通过；169/169 许可证 PASS。不可变候选仍须重建复验，历史 168/168 不外推 |
-| 可复现构建 | 候选复验进行中 | 历史 129 制品字节一致，不证明本轮工作树 |
+| 密钥泄露 | PASS（当前代码基线） | 2026-12-23 最终候选复扫实际执行，`secret.sarif` 0 finding；SHA-256 与此前报告一致，不替代外部密钥管理审查 |
+| SBOM / 许可证 | PASS（当前代码基线） | 2026-12-23 最终候选重建：SBOM schema/发布不变量通过，169/169 许可证 PASS；SBOM SARIF 与此前15条报告逐字节一致 |
+| 可复现构建 | PASS（当前代码基线） | `5b34bdc…` 仓库外 archive 双构建、129 制品逐字节一致；`target/reproducible-5b34bdc-20261223T105303Z/report/`；不替代跨平台或签名 |
 | PGP / SBOM 签名 | 未执行 | 无真实签名和验签报告；fail-closed 脚本不是签名 |
 | Central staging | 未执行 | `autoPublish=false`；无真实 staging 关闭/释放证据 |
 | 迁移与生产演练 | 未执行 | GO-01～GO-16、Alertmanager、Pod/SIGTERM、容量、滚动升级、备份恢复和 A/B 签收均未完成 |
