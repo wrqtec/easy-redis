@@ -15,13 +15,13 @@
  */
 package io.github.easyredis.upgrade;
 
-import java.net.URI;
 import java.nio.file.Path;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.easyredis.autoconfigure.boot3.EasyRedisAutoConfiguration;
@@ -37,9 +37,16 @@ import io.github.easyredis.cache.CacheLoadResult;
 import io.github.easyredis.cache.CacheSettings;
 import io.github.easyredis.cache.MultiLevelCache;
 import io.github.easyredis.cache.MultiLevelCaches;
+import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.ops.EasyRedisClient;
 import io.github.easyredis.core.refresh.EasyRedisRefreshResult;
+import io.github.easyredis.core.transport.EasyRedisClientResources;
 import io.github.easyredis.serializer.jackson.JacksonEasyRedisSerializer;
+import io.github.easyredis.testsupport.redis.ContainerSocketAddressResolver;
+import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
+import io.github.easyredis.testsupport.redis.RedisNodeRole;
+import io.github.easyredis.testsupport.redis.RedisTopology;
+import io.lettuce.core.resource.ClientResources;
 
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -47,15 +54,15 @@ import org.springframework.core.env.MapPropertySource;
 /** One isolated old- or new-revision JVM participating in the rolling upgrade. */
 public final class UpgradeCompatibilityWorker {
 
-	private static final String STRING_KEY = "er512:string";
+	private static final String STRING_KEY = "{er512}:string";
 
-	private static final String CACHE_NAME = "er512-cache";
+	private static final String CACHE_NAME = "{er512}:cache";
 
 	private static final String CACHE_KEY = "shared";
 
 	private static final String NULL_KEY = "nullable";
 
-	private static final String BLOOM_NAME = "er512-bloom";
+	private static final String BLOOM_NAME = "{er512}:bloom";
 
 	private final String mode;
 
@@ -65,7 +72,7 @@ public final class UpgradeCompatibilityWorker {
 
 	private final String commit;
 
-	private final String redisUri;
+	private final RedisTopology topology;
 
 	private final UpgradeCompatibilityWorkerClient files;
 
@@ -73,12 +80,13 @@ public final class UpgradeCompatibilityWorker {
 
 	private final Map<String, Object> configuration = new HashMap<>();
 
-	private UpgradeCompatibilityWorker(Properties properties) {
+	private UpgradeCompatibilityWorker(Properties properties) throws IOException {
 		this.mode = required(properties, "mode");
 		this.side = required(properties, "side");
 		this.revision = required(properties, "revision");
 		this.commit = required(properties, "commit");
-		this.redisUri = required(properties, "redisUri");
+		this.topology = UpgradeCompatibilityTopology
+			.read(Path.of(required(properties, "topologyFile")).toAbsolutePath().normalize());
 		Path evidenceDir = Path.of(required(properties, "evidenceDir")).toAbsolutePath().normalize();
 		long timeoutSeconds = Long.parseLong(properties.getProperty("easyredis.upgrade.stageTimeoutSeconds", "180"));
 		this.files = new UpgradeCompatibilityWorkerClient(evidenceDir, Duration.ofSeconds(timeoutSeconds));
@@ -112,58 +120,76 @@ public final class UpgradeCompatibilityWorker {
 
 	private Properties run() throws Exception {
 		Properties result = commonEvidence();
-		URI uri = URI.create(this.redisUri);
-		this.configuration.put("easy.redis.mode", "standalone");
-		this.configuration.put("easy.redis.nodes", uri.getHost() + ":" + uri.getPort());
+		this.configuration.put("easy.redis.mode", RedisMode.valueOf(this.topology.getMode().name()).propertyId());
+		if (this.topology.getMode() == RedisDeploymentMode.SENTINEL) {
+			this.configuration.put("easy.redis.sentinel.master", this.topology.getMasterName());
+			this.configuration.put("easy.redis.sentinel.nodes",
+					UpgradeCompatibilityTopology.endpoints(this.topology.getNodes(RedisNodeRole.SENTINEL)));
+		}
+		else {
+			this.configuration.put("easy.redis.nodes",
+					UpgradeCompatibilityTopology.endpoints(this.topology.getNodes()));
+		}
 		this.configuration.put("easy.redis.command-timeout", "2s");
-		this.configuration.put("easy.redis.client-resources.io-threads", "2");
-		this.configuration.put("easy.redis.client-resources.computation-threads", "2");
-		try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-			context.getEnvironment()
-				.getPropertySources()
-				.addFirst(new MapPropertySource("er512-runtime", this.configuration));
-			context.register(EasyRedisAutoConfiguration.class, EasyRedisRefreshAutoConfiguration.class,
-					EasyRedisJacksonConfiguration.class);
-			context.refresh();
-			EasyRedisClient client = context.getBean(EasyRedisClient.class);
-			JacksonEasyRedisSerializer serializer = JacksonEasyRedisSerializer.builder()
-				.allowedTypePackages("java.lang", "java.util")
-				.build();
-			CacheSettings settings = CacheSettings.builder()
-				.remoteTtl(Duration.ofMinutes(10))
-				.ttlJitter(Duration.ZERO)
-				.nullTtl(Duration.ofMinutes(10))
-				.localTtl(Duration.ofMinutes(10))
-				.localRefreshAfter(Duration.ofMinutes(10))
-				.staleWindow(Duration.ZERO)
-				.loaderThreads(1)
-				.build();
-			try (MultiLevelCache<String, String> cache = MultiLevelCaches
-				.<String, String>builder(client, CACHE_NAME, key -> {
-					this.loaderCalls.incrementAndGet();
-					throw new IllegalStateException("Loader must not be called for pre-populated compatibility data");
-				})
-				.serializer(serializer)
-				.keyEncoder(CacheKeyEncoder.stringKeys())
-				.valueType(String.class)
-				.settings(settings)
-				.build();
-					BloomFilter bloom = BloomFilters.open(client, BLOOM_NAME, BloomFilterSettings.of(1000, 0.01, 7))) {
-				switch (this.mode) {
-					case "seed" -> seed(client, cache, bloom, result);
-					case "upgrade" -> upgrade(client, cache, bloom, context, result);
-					case "mixed-old" -> mixedOld(client, cache, bloom, result);
-					case "mixed-new" -> mixedNew(client, cache, bloom, result);
-					case "rollback" -> rollback(client, cache, bloom, result);
-					default -> throw new IllegalArgumentException("Unknown mode: " + this.mode);
+		ClientResources resources = ClientResources.builder()
+			.ioThreadPoolSize(2)
+			.computationThreadPoolSize(2)
+			.socketAddressResolver(new ContainerSocketAddressResolver(this.topology.addressResolver()))
+			.build();
+		try {
+			try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+				context.getEnvironment()
+					.getPropertySources()
+					.addFirst(new MapPropertySource("er512-runtime", this.configuration));
+				context.register(EasyRedisAutoConfiguration.class, EasyRedisRefreshAutoConfiguration.class,
+						EasyRedisJacksonConfiguration.class);
+				context.registerBean("easyRedisClientResources", EasyRedisClientResources.class,
+						() -> EasyRedisClientResources.external(resources),
+						(definition) -> definition.setDestroyMethodName(""));
+				context.refresh();
+				EasyRedisClient client = context.getBean(EasyRedisClient.class);
+				JacksonEasyRedisSerializer serializer = JacksonEasyRedisSerializer.builder()
+					.allowedTypePackages("java.lang", "java.util")
+					.build();
+				CacheSettings settings = CacheSettings.builder()
+					.remoteTtl(Duration.ofMinutes(10))
+					.ttlJitter(Duration.ZERO)
+					.nullTtl(Duration.ofMinutes(10))
+					.localTtl(Duration.ofMinutes(10))
+					.localRefreshAfter(Duration.ofMinutes(10))
+					.staleWindow(Duration.ZERO)
+					.loaderThreads(1)
+					.build();
+				try (MultiLevelCache<String, String> cache = MultiLevelCaches
+					.<String, String>builder(client, CACHE_NAME, key -> {
+						this.loaderCalls.incrementAndGet();
+						throw new IllegalStateException("Loader must not be called for pre-populated compatibility data");
+					})
+					.serializer(serializer)
+					.keyEncoder(CacheKeyEncoder.stringKeys())
+					.valueType(String.class)
+					.settings(settings)
+					.build();
+						BloomFilter bloom = BloomFilters.open(client, BLOOM_NAME, BloomFilterSettings.of(1000, 0.01, 7))) {
+					switch (this.mode) {
+						case "seed" -> seed(client, cache, bloom, result);
+						case "upgrade" -> upgrade(client, cache, bloom, context, result);
+						case "mixed-old" -> mixedOld(client, cache, bloom, result);
+						case "mixed-new" -> mixedNew(client, cache, bloom, result);
+						case "rollback" -> rollback(client, cache, bloom, result);
+						default -> throw new IllegalArgumentException("Unknown mode: " + this.mode);
+					}
 				}
 			}
+			result.setProperty("loaderCalls", Integer.toString(this.loaderCalls.get()));
+			if (this.loaderCalls.get() != 0) {
+				throw new IllegalStateException("Compatibility data unexpectedly reached the cache loader");
+			}
+			return result;
 		}
-		result.setProperty("loaderCalls", Integer.toString(this.loaderCalls.get()));
-		if (this.loaderCalls.get() != 0) {
-			throw new IllegalStateException("Compatibility data unexpectedly reached the cache loader");
+		finally {
+			resources.shutdown(0, 5, TimeUnit.SECONDS).get(10, TimeUnit.SECONDS);
 		}
-		return result;
 	}
 
 	private void seed(EasyRedisClient client, MultiLevelCache<String, String> cache, BloomFilter bloom,
@@ -282,16 +308,19 @@ public final class UpgradeCompatibilityWorker {
 	private long awaitCacheSubscriptions(EasyRedisClient client) throws InterruptedException {
 		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
 		long subscribers = 0;
+		boolean cluster = this.topology.getMode() == RedisDeploymentMode.CLUSTER;
+		long requiredSubscribers = cluster ? 1 : 2;
 		while (System.nanoTime() < deadline) {
 			subscribers = client.pubSub()
 				.publish(CACHE_NAME + ":easyredis:cache:invalidate", "er512-subscription-ready:0");
-			if (subscribers >= 2) {
+			if (subscribers >= requiredSubscribers) {
 				return subscribers;
 			}
 			Thread.sleep(50);
 		}
 		throw new IllegalStateException(this.side + " JVM observed only " + subscribers
-				+ " ready cache subscriptions; both revision subscriptions must be active before mixed writes");
+				+ " ready cache subscriptions; required local signal=" + requiredSubscribers
+				+ "; Cluster readiness additionally requires both revision markers and real invalidation reads");
 	}
 
 	private void awaitCacheValue(MultiLevelCache<String, String> cache, String expected, String writeEvidence)
@@ -314,8 +343,9 @@ public final class UpgradeCompatibilityWorker {
 
 	private Properties commonEvidence() {
 		Properties result = UpgradeCompatibilityWorkerClient.properties("mode", this.mode, "side", this.side,
-				"revision", this.revision, "commit", this.commit, "formatVersion", "1", "realRedisMode", "STANDALONE",
-				"redisUri", this.redisUri);
+				"revision", this.revision, "commit", this.commit, "formatVersion", "1", "realRedisMode",
+				this.topology.getMode().name(), "redisUri",
+				this.topology.getSeedEndpoint().toRedisUri(Duration.ofSeconds(10)).toString());
 		result.setProperty("coreCodeSource",
 				UpgradeCompatibilityWorkerClient.codeSource(EasyRedisClient.class, this.revision));
 		result.setProperty("cacheCodeSource",

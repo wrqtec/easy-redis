@@ -9,10 +9,13 @@
 ./scripts/verify-sbom.sh target/easy-redis-sbom.json
 ./scripts/verify-licenses.sh
 ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
+# 同一入口分别输出 fs.sarif、sbom.sarif、secret.sarif；任一项非零或缺失都失败。
 ./scripts/verify-reproducible.sh
 ```
 
 签名发布由独立 `release-signed` profile 和 `.github/workflows/release.yml` 处理；缺少真实 Owner、GPG 或 Central 凭据必须失败。Central 仅 validated staging，`autoPublish=false`。
+
+workflow 必须提供 `upgrade_old_commit` 和 `upgrade_new_commit` 两个完整 Git commit，new 必须等于不可变 release tag 的 commit；Boot 2 Standalone 三阶段和 Boot 3 Standalone/Sentinel/Cluster 五阶段全部通过后才进入签名 staging。当前状态见 [RC 硬门禁评审](release-readiness.md)，版本说明见 [Release Notes 草案](release-notes-v1.0.md)；两者均不是发布授权。
 
 完整门禁、空 API Javadoc 边界和凭据要求见 [build.md](build.md)。发布前还必须完成目标版本的 Docker 四模式、跨 Boot/JDK、Revapi、Trivy、可复现和外部消费端验证；skip 或不可用的检查不得写成通过。
 
@@ -256,3 +259,15 @@ JDK17单线程微基准实测：INFO解析100,000次为233,941.879 ops/s、4,274
 2026-12-22 形成首个全绿的修复后双 revision 对：old=`740d3052671823919aa7e3ebd8913fe9cfa6d04c`，new=`9180b2a8f13a3e2c679f07e2257507786c27cac5`，两者均从不可变 Git archive 独立构建，consumer 也取自 new archive。最终证据 `target/upgrade-compatibility/20261222T104059Z-95/result.properties` 为 `REAL_REDIS_TWO_REVISION_MATRIX_PASS`：JDK17、真实 Standalone Redis，五个 old-seed/new-upgrade/mixed-old/mixed-new/fresh-old-rollback JVM 阶段全部 PASS；8份 v1 fixtures 字节一致，旧写新读、新写旧读、双向缓存失效、双向 Bloom、Boot 3 expand-contract 和全新旧 JVM 回滚均为 true，唯一 Surefire XML 为1项、0 failure/error/skipped。两轮前置运行 `20261222T102906Z-1761`、`20261222T103705Z-923` 分别因证据哈希截取偏移和 summary 缺少 `status=PASS` 被门禁拒绝，未计为通过；修复收窄为正确解析64位哈希、补齐状态字段和使用归档 consumer，没有放宽业务断言。
 
 同一 new revision 的 `bash scripts/verify-release-scripts.sh` 负例契约通过，覆盖缺失 ER512 ref 和 `HEAD^/HEAD` 拒绝。JDK17 下 `./mvnw -Pquality -Dinvoker.skip=true verify` 的30个模块 BUILD SUCCESS，耗时02:00，996项单元测试0失败、2项环境 skip 未计通过，日志为 `target/er512-quality-9180b2a.log`；该命令明确跳过 Invoker 且未启用 `docker-verify`，不冒充发布级完整矩阵。上述结果仍不是正式 release、真实 v2、Boot2/动态配置、Sentinel/Cluster、Linux 或预生产滚动升级证明，ER-512 继续保持未完成。
+
+2026-12-23 推进 ER-510 漏洞逐条处置：完成15条 HIGH/CRITICAL 的官方公告、实际调用链和跨 major 边界复核，结果见 [已知漏洞与处置](security/known-vulnerabilities.md)。对 CVE-2026-22732 的 Boot 2 monitor 专用安全链实施 Spring 官方 eager headers 缓解，保留 CSP、BASIC 和角色授权；由于公开安全链直接引用 `Filter` 子类，`javax.servlet-api` 改为 optional compile 依赖。定向 clean test 共8项，0 failure/error/skipped，BUILD SUCCESS，完成于2026-12-23T15:31:39+08:00。未执行真实 Servlet 容器、自定义响应头覆盖/删除、完整质量矩阵或 Trivy 复扫，未关闭任何扫描 finding，也没有风险接受人。
+
+2026-12-23 扩展 ER-512 多拓扑与 Boot 2 验收：Boot 3 consumer 覆盖 Standalone、Sentinel、Cluster 五阶段，Boot 2 独立 consumer 覆盖真实 Standalone 三阶段及动态 expand-contract；跨 JVM 传递完整 topology，证据由 `scripts/verify-upgrade-evidence.py` 独立复核。首轮 Cluster 因 Bloom 键跨 slot 被 `ER-CMD-003` 拒绝，改用 `{er512}` hash tag；第二轮 Cluster 订阅 ready 断言错误使用单节点 PUBLISH receiver 计数，改为本地信号加双方 ready marker，并保留双向缓存失效断言。第三轮本地工作树冒烟三拓扑全部通过，1项 IT、0 failure/error/skipped，独立校验 PASS，证据原写入 `target/upgrade-compatibility/local-topology-smoke-20261223T071608Z/evidence-rerun2/`，但该目录随后被全量 `clean` 清理，不能作为仍可复查的验收证据；会话日志只保留调试结果，正式结论必须由后续不可变双 commit 重跑产生；该运行使用占位 revision，仅证明机制，不是不可变 commit 验收。
+
+Boot 2 独立矩阵使用 old=`9180b2a8f13a3e2c679f07e2257507786c27cac5`、new=`81d68f6234739b6fc4cd809d056e5b5cfa901464` 完成三阶段，1项 IT、0 failure/error/skipped，Boot 2 class major=52，证据在 `src/it/upgrade-compatibility-boot2-consumer/target/boot2-evidence/`。统一脚本、发布 workflow 接线、最终格式/质量检查及新 commit 的端到端验收仍需实际执行；正式 release、真实 v2、Linux 和预生产仍未覆盖，ER-512 不销账。
+
+2026-12-23 准备 ER-520 / ER-521 发布材料：新增 [RC 硬门禁评审](release-readiness.md) 和 [v1.0.0 Release Notes 草案](release-notes-v1.0.md)，总体状态为 NO-GO。发布 workflow 新增两个不可变 upgrade commit 输入、tag/new commit 绑定、Boot 2/3 升级 job 和签名前置依赖；本地尚未执行该 GitHub workflow，也没有执行签名、Central staging 或公开发布。15条漏洞、真实 owner/namespace、外部 required checks、私密漏洞渠道和预生产签收仍是发布阻断项。
+
+2026-12-23 当前工作树完整复验：JDK 17 执行 `-Pquality,release-artifacts,docker-verify clean verify`，33个模块 BUILD SUCCESS，耗时20:39，完成于16:12:16+08:00；245份 Surefire/Failsafe XML 共1420 tests、0 failure/error、6 skipped。跳过项为两个无 Chrome 浏览器用例、一个 Docker 可用时不执行的不可用负例，以及未启用专项 profile 的 PerformanceBenchmark/SerializerBenchmark/Soak，不能据此宣称浏览器、性能或 soak 验收完成。日志与汇总保存在 `target/er510-review-20261223-final/`。
+
+同一工作树的 SBOM 官方 CycloneDX 1.6 schema、发布不变量和169/169许可证通过。三路 Trivy 0.58.1 扫描均实际执行：FS 5条 HIGH、SBOM 15条 HIGH/CRITICAL、secret 0条；FS 5条均为既有15条子集，最终按预期以 `filesystem exit=1, SBOM exit=1, secret exit=0` 阻断。`secret.sarif` 非空且无 finding，只表示该扫描版本和当前工作树未检出密钥，不替代外部密钥管理审查。15条漏洞、真实签名/staging及不可变新 commit 的可复现和升级验收仍未完成。

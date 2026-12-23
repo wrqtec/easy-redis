@@ -48,9 +48,26 @@ if ER512_OLD_REF=HEAD^ ER512_NEW_REF=HEAD \
 fi
 grep -q '40-character commit hashes' "$WORK/upgrade-symbolic-refs.log" || \
   fail "upgrade compatibility did not reject non-immutable revision selectors"
+if ER512_OLD_REF="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  ER512_NEW_REF="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" >"$WORK/upgrade-same.log" 2>&1; then
+  fail "upgrade compatibility accepted the same old/new commit"
+fi
+if ER512_OLD_REF="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  ER512_NEW_REF="$(git -C "$ROOT_DIR" rev-parse 'HEAD^')" \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" >"$WORK/upgrade-reversed.log" 2>&1; then
+  fail "upgrade compatibility accepted a non-ancestor reverse commit pair"
+fi
+grep -qF 'old commit must be an ancestor of the new commit' "$WORK/upgrade-reversed.log" || \
+  fail "upgrade compatibility did not explain the reversed commit rejection"
 grep -qF 'CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-consumer"' \
   "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" || \
   fail "upgrade compatibility must run the consumer from the immutable new archive"
+grep -qF 'BOOT2_CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-boot2-consumer"' \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" || \
+  fail "upgrade compatibility must compile the independent Boot 2 consumer from the new archive"
+python "$ROOT_DIR/scripts/verify-upgrade-evidence.py" --self-test >"$WORK/upgrade-evidence.log" || \
+  fail "upgrade evidence validator positive/negative self-tests failed"
 cp "$ROOT_DIR/scripts/verify-signatures.sh" "$WORK/scripts/"
 cat >"$WORK/bin/gpg" <<'SH'
 #!/usr/bin/env bash
@@ -101,7 +118,11 @@ if [[ "${DOCKER_CREATE_REPORTS:-1}" == 1 ]]; then
   mkdir -p "$(dirname "$target")"
   printf '{"runs":[]}\n' >"$target"
 fi
-if [[ "${DOCKER_SCAN_FAILURE:-0}" == 1 && "$invocation" == *'--exit-code 1'* ]]; then
+if [[ "${DOCKER_SECRET_FAILURE:-0}" == 1 && "$invocation" == *'--scanners secret'* ]]; then
+  exit 1
+fi
+if [[ "${DOCKER_SCAN_FAILURE:-0}" == 1 && "$invocation" == *'--exit-code 1'* \
+  && "$invocation" != *'--scanners secret'* ]]; then
   exit 1
 fi
 SH
@@ -118,8 +139,12 @@ PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-trivy.sh" \
 grep -q ' sbom ' "$WORK/docker.log" || fail "release SBOM scan was not invoked"
 grep -q '/src/target/trivy/sbom.sarif /src/target/easy-redis-sbom.json' "$WORK/docker.log" || \
   fail "Trivy SBOM input/output paths are incorrect"
-[[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 2 ]] || \
-  fail "both Trivy scans must return nonzero on HIGH/CRITICAL findings"
+[[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 3 ]] || \
+  fail "both vulnerability scans and the secret scan must return nonzero on findings"
+grep -q -- '--scanners secret' "$WORK/docker.log" || fail "secret scan was not invoked"
+if grep -q -- '--scanners secret.*--severity' "$WORK/docker.log"; then
+  fail "secret scan must not suppress lower-severity findings"
+fi
 : >"$WORK/docker.log"
 if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
   "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >"$WORK/trivy-failure.log" 2>&1; then
@@ -127,8 +152,8 @@ if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
 fi
 grep -q ' fs ' "$WORK/docker.log" || fail "filesystem scan was not invoked after a scanner failure"
 grep -q ' sbom ' "$WORK/docker.log" || fail "filesystem failure prevented the release SBOM scan"
-grep -q 'filesystem exit=1, SBOM exit=1' "$WORK/trivy-failure.log" || \
-  fail "Trivy wrapper did not preserve both scanner exit statuses"
+grep -q 'filesystem exit=1, SBOM exit=1, secret exit=0' "$WORK/trivy-failure.log" || \
+  fail "Trivy wrapper did not preserve all three scanner exit statuses"
 
 "$ROOT_DIR/scripts/verify-licenses.sh" --self-test >"$WORK/licenses.log" || \
   fail "license policy self-tests failed"
@@ -160,6 +185,18 @@ for workflow in pr nightly release; do
     fail "$workflow workflow does not wire the license policy"
   grep -q 'target/licenses/license-compliance.json' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not upload the license report"
+  for report in fs.sarif sbom.sarif secret.sarif; do
+    grep -q "target/trivy/$report" "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+      fail "$workflow workflow does not retain the $report report"
+  done
+  python - "$ROOT_DIR/.github/workflows/$workflow.yml" <<'PY' || fail "Trivy wrapper must run after earlier scan failures"
+from pathlib import Path
+import sys
+steps = Path(sys.argv[1]).read_text(encoding="utf-8").split("\n      - name:")
+step = next((step for step in steps if "scripts/verify-trivy.sh" in step), "")
+if "if: always()" not in step:
+    raise SystemExit(1)
+PY
   grep -q 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not wire API compatibility"
   grep -q 'scripts/verify-lettuce-compatibility.sh all' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
@@ -172,6 +209,15 @@ for workflow in pr nightly release; do
 done
 [[ "$(grep -c 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/release.yml")" -ge 2 ]] || \
   fail "unsigned and signed release paths must both verify API compatibility"
+for required in 'upgrade_old_commit:' 'upgrade_new_commit:' 'upgrade-compatibility:' \
+  'EXPECTED_NEW_COMMIT: ${{ inputs.upgrade_new_commit }}' \
+  'ER512_OLD_REF: ${{ inputs.upgrade_old_commit }}' \
+  'ER512_NEW_REF: ${{ inputs.upgrade_new_commit }}' \
+  './scripts/verify-upgrade-compatibility.sh' 'release-upgrade-compatibility-${{ inputs.version }}' \
+  '- upgrade-compatibility'; do
+  grep -qF -- "$required" "$ROOT_DIR/.github/workflows/release.yml" || \
+    fail "release upgrade gate is not wired correctly: $required"
+done
 for required in '<goal>check</goal>' '<failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>' \
   '<failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>' \
   '${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}'; do

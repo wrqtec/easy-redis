@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#
 # Copyright 2026 easy-redis contributors
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,281 +13,194 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
 
-set -euo pipefail
-
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-MVN=${MVN:-mvn}
+# ER-512: immutable Git-revision consumer verification; never a published-artifact test.
+set -Eeuo pipefail
+IFS=$'\n\t'
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+MVN="${MVN:-$ROOT_DIR/mvnw}"
+export JAVA_HOME="${JAVA_HOME:-}"
+PATH="$(dirname "$MVN"):$PATH"
+if [[ -z "$JAVA_HOME" && -d /c/Program\ Files/Java/jdk-17 ]]; then
+  export JAVA_HOME='C:/Program Files/Java/jdk-17'
+fi
+export EASYREDIS_TEST_REDIS_REQUIRED=true
+export EASYREDIS_TEST_DOCKER_REQUIRED=true
+export EASYREDIS_TEST_REDIS_DOCKER_REQUIRED=true
 if [[ -z "${ER512_OLD_REF:-}" || -z "${ER512_NEW_REF:-}" ]]; then
-  echo "ER512_OLD_REF and ER512_NEW_REF must both be set to full commit hashes; moving-ref defaults are disabled." >&2
-  exit 1
+  printf 'ER-512 requires explicit ER512_OLD_REF and ER512_NEW_REF; moving-ref defaults are disabled.\n' >&2
+  exit 2
 fi
-if [[ ! "$ER512_OLD_REF" =~ ^[0-9a-fA-F]{40}$ || ! "$ER512_NEW_REF" =~ ^[0-9a-fA-F]{40}$ ]]; then
-  echo "ER512_OLD_REF and ER512_NEW_REF must be 40-character commit hashes, not symbolic or abbreviated refs." >&2
-  exit 1
-fi
-OLD_REF="$ER512_OLD_REF"
-NEW_REF="$ER512_NEW_REF"
-
-for command in git docker "$MVN"; do
-    if ! command -v "$command" >/dev/null 2>&1; then
-        printf 'Upgrade compatibility error: required command is unavailable: %s\n' "$command" >&2
-        exit 1
-    fi
+OLD_REF="${ER512_OLD_REF:-}"
+NEW_REF="${ER512_NEW_REF:-}"
+for ref in "$OLD_REF" "$NEW_REF"; do
+  [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]] || {
+    printf 'ER-512 refs must be explicit 40-character commit hashes, not branches/tags/HEAD expressions.\n' >&2
+    exit 2
+  }
 done
-if [[ -z ${JAVA_HOME:-} || ! -x "$JAVA_HOME/bin/java" ]]; then
-    printf 'Upgrade compatibility error: JAVA_HOME must point to JDK 17.\n' >&2
-    exit 1
-fi
-python_works() {
-    "$1" -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1
+[[ "$OLD_REF" != "$NEW_REF" ]] || {
+  printf 'ER-512 old and new revisions must be different commits.\n' >&2
+  exit 2
 }
-if [[ -n ${PYTHON:-} ]]; then
-    PYTHON_BIN=$PYTHON
-elif command -v python3 >/dev/null 2>&1 && python_works python3; then
-    PYTHON_BIN=python3
-elif command -v python >/dev/null 2>&1 && python_works python; then
-    PYTHON_BIN=python
-else
-    printf 'Upgrade compatibility error: Python 3 is required for report validation.\n' >&2
-    exit 1
-fi
-if ! python_works "$PYTHON_BIN"; then
-    printf 'Upgrade compatibility error: selected Python is not executable: %s\n' "$PYTHON_BIN" >&2
-    exit 1
-fi
-
-JAVA_SPEC=$("$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1 | while IFS= read -r line; do
-    case "$line" in
-        *java.specification.version*) printf '%s\n' "$line" ;;
-    esac
-done)
-if [[ $JAVA_SPEC != *"17"* ]]; then
-    printf 'Upgrade compatibility error: JDK 17 is required, found: %s\n' "$JAVA_SPEC" >&2
-    exit 1
-fi
-docker info >/dev/null
-
-OLD_COMMIT=$(git -C "$ROOT" rev-parse --verify "$OLD_REF^{commit}")
-NEW_COMMIT=$(git -C "$ROOT" rev-parse --verify "$NEW_REF^{commit}")
-if [[ $OLD_COMMIT == "$NEW_COMMIT" ]]; then
-    printf 'Upgrade compatibility error: old and new refs must resolve to different commits: %s\n' "$OLD_COMMIT" >&2
-    exit 1
-fi
-case $OLD_COMMIT$NEW_COMMIT in
-    *[!0-9a-f]*) printf 'Upgrade compatibility error: invalid resolved commit.\n' >&2; exit 1 ;;
-esac
-
-RUN_ID=$(date -u +%Y%m%dT%H%M%SZ)-$$
-OLD_REVISION=er512-old-${OLD_COMMIT:0:12}-$RUN_ID
-NEW_REVISION=er512-new-${NEW_COMMIT:0:12}-$RUN_ID
-EVIDENCE_ROOT="$ROOT/target/upgrade-compatibility"
-RUN_DIR="$EVIDENCE_ROOT/$RUN_ID"
-if [[ -e $RUN_DIR ]]; then
-    printf 'Upgrade compatibility error: evidence directory already exists: %s\n' "$RUN_DIR" >&2
-    exit 1
-fi
-mkdir -p "$RUN_DIR" "$EVIDENCE_ROOT"
-printf '%s\n' "$RUN_ID" >"$EVIDENCE_ROOT/latest.tmp"
-mv "$EVIDENCE_ROOT/latest.tmp" "$EVIDENCE_ROOT/latest"
-exec > >(tee "$RUN_DIR/gate.log") 2>&1
-
-STATUS=FAIL
-trap 'status=$?; if [[ $status -ne 0 ]]; then printf "status=FAIL\nexitCode=%s\nfailedCommand=%s\n" "$status" "$BASH_COMMAND" >"$RUN_DIR/result.properties"; printf "Upgrade compatibility FAIL: command [%s] exited %s; evidence: %s\n" "$BASH_COMMAND" "$status" "$RUN_DIR" >&2; fi' EXIT
-
-native_path() {
-    if command -v cygpath >/dev/null 2>&1; then
-        cygpath -m "$1"
-    else
-        printf '%s\n' "$1"
-    fi
+OLD_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify "$OLD_REF^{commit}")"
+NEW_COMMIT="$(git -C "$ROOT_DIR" rev-parse --verify "$NEW_REF^{commit}")"
+[[ "$OLD_COMMIT" == "$OLD_REF" && "$NEW_COMMIT" == "$NEW_REF" ]] || {
+  printf 'ER-512 refs must use canonical lowercase full commit hashes.\n' >&2
+  exit 2
 }
-
-run_logged() {
-    local log=$1
-    shift
-    printf 'RUN: %s\n' "$*"
-    if ! "$@" >"$log" 2>&1; then
-        cat "$log"
-        return 1
-    fi
+if ! git -C "$ROOT_DIR" merge-base --is-ancestor "$OLD_COMMIT" "$NEW_COMMIT"; then
+  printf 'ER-512 old commit must be an ancestor of the new commit; rollback is not an upgrade fixture.\n' >&2
+  exit 2
+fi
+for required_path in \
+  src/it/upgrade-compatibility-consumer/pom.xml \
+  src/it/upgrade-compatibility-boot2-consumer/pom.xml \
+  scripts/verify-upgrade-evidence.py; do
+  git -C "$ROOT_DIR" cat-file -e "$NEW_COMMIT:$required_path" 2>/dev/null || {
+    printf 'ER-512 new revision %s lacks required consumer/validator: %s\n' "$NEW_COMMIT" "$required_path" >&2
+    exit 2
+  }
+done
+for command in git docker "$MVN"; do
+  command -v "$command" >/dev/null 2>&1 || {
+    printf 'ER-512 required command is unavailable: %s\n' "$command" >&2
+    exit 2
+  }
+done
+if [[ "$(basename "$MVN")" == 'mvnw' && ! -x "$MVN" ]]; then
+  printf 'ER-512 Maven wrapper is not executable: %s\n' "$MVN" >&2
+  exit 2
+fi
+if ! docker info >/dev/null 2>&1; then
+  printf 'ER-512 requires a reachable Docker daemon; no skipped-container fallback is allowed.\n' >&2
+  exit 2
+fi
+if ! python -c 'import sys; sys.exit(0 if sys.version_info.major == 3 else 1)' >/dev/null 2>&1; then
+  printf 'ER-512 requires Python 3 for fail-closed evidence validation.\n' >&2
+  exit 2
+fi
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+RUN_DIR="$ROOT_DIR/target/upgrade-compatibility/$RUN_ID"
+mkdir -p "$RUN_DIR"
+cleanup() {
+  if [[ -n "${OLD_CONTAINER:-}" ]]; then docker rm -f "$OLD_CONTAINER" >/dev/null 2>&1 || true; fi
+  if [[ -n "${NEW_CONTAINER:-}" ]]; then docker rm -f "$NEW_CONTAINER" >/dev/null 2>&1 || true; fi
 }
+trap cleanup EXIT
+printf 'ER-512 Git-revision compatibility acceptance\n'
+printf 'oldRef=%s\noldCommit=%s\nnewRef=%s\nnewCommit=%s\nevidence=%s\n' \
+  "$OLD_REF" "$OLD_COMMIT" "$NEW_REF" "$NEW_COMMIT" "$RUN_DIR" | tee "$RUN_DIR/result.properties"
+OLD_REVISION="er512-old-${OLD_COMMIT:0:12}-$RUN_ID"
+NEW_REVISION="er512-new-${NEW_COMMIT:0:12}-$RUN_ID"
+printf 'oldRevision=%s\nnewRevision=%s\n' "$OLD_REVISION" "$NEW_REVISION" | tee -a "$RUN_DIR/result.properties"
 
-printf 'ER-512 Git-revision compatibility acceptance\noldRef=%s\noldCommit=%s\nnewRef=%s\nnewCommit=%s\noldRevision=%s\nnewRevision=%s\nevidence=%s\n' \
-    "$OLD_REF" "$OLD_COMMIT" "$NEW_REF" "$NEW_COMMIT" "$OLD_REVISION" "$NEW_REVISION" "$RUN_DIR"
-{
-    printf 'oldRef=%s\noldCommit=%s\nnewRef=%s\nnewCommit=%s\n' "$OLD_REF" "$OLD_COMMIT" "$NEW_REF" "$NEW_COMMIT"
-    printf 'oldRevision=%s\nnewRevision=%s\n' "$OLD_REVISION" "$NEW_REVISION"
-    printf 'javaHome=%s\njavaSpecification=%s\n' "$JAVA_HOME" "$JAVA_SPEC"
-    printf 'workerCompiledAgainst=new\nredisTopology=STANDALONE\nartifactKind=GIT_REVISION_NOT_RELEASE\n'
-} >"$RUN_DIR/environment.properties"
-
+export EASYREDIS_TEST_REDIS_DIAGNOSTICS_DIR="$RUN_DIR/redis-diagnostics"
+mkdir -p "$EASYREDIS_TEST_REDIS_DIAGNOSTICS_DIR"
 for side in old new; do
-    if [[ $side == old ]]; then
-        commit=$OLD_COMMIT
-        revision=$OLD_REVISION
-    else
-        commit=$NEW_COMMIT
-        revision=$NEW_REVISION
-    fi
-    source_dir="$RUN_DIR/$side/source"
-    repository="$RUN_DIR/$side/repository"
-    mkdir -p "$source_dir" "$repository"
-    git -C "$ROOT" archive --format=tar "$commit" | tar -xf - -C "$source_dir"
-    printf '%s  %s\n' "$(git -C "$ROOT" rev-parse "$commit^{tree}")" "$side" >"$RUN_DIR/$side/git-tree.txt"
-    run_logged "$RUN_DIR/$side/build.log" "$MVN" -f "$source_dir/pom.xml" \
-        "-Dmaven.repo.local=$repository" "-Drevision=$revision" \
-        -DskipTests -DskipITs -Dinvoker.skip=true -Dgpg.skip=true install
-    run_logged "$RUN_DIR/$side/installed-artifacts.log" "$MVN" -f "$source_dir/pom.xml" \
-        "-Dmaven.repo.local=$repository" "-Drevision=$revision" \
-        -DskipTests -DskipITs -Dinvoker.skip=true -Dgpg.skip=true help:evaluate \
-        -Dexpression=project.version -DforceStdout
+  if [[ "$side" == old ]]; then commit="$OLD_COMMIT"; revision="$OLD_REVISION"; else commit="$NEW_COMMIT"; revision="$NEW_REVISION"; fi
+  dir="$RUN_DIR/$side"
+  mkdir -p "$dir/source" "$dir/repository"
+  git -C "$ROOT_DIR" archive --format=tar "$commit" | tar -xf - -C "$dir/source"
+  printf 'commit=%s\nrevision=%s\nsourceArchive=%s\n' "$commit" "$revision" "$dir/source" >"$dir/source.properties"
+  printf 'RUN: %s -f %s -Dmaven.repo.local=%s -Drevision=%s -DskipTests -DskipITs -Dinvoker.skip=true -Dgpg.skip=true install\n' \
+    "$MVN" "$dir/source/pom.xml" "$dir/repository" "$revision" | tee -a "$RUN_DIR/result.properties"
+  "$MVN" -f "$dir/source/pom.xml" -Dmaven.repo.local="$dir/repository" -Drevision="$revision" \
+    -DskipTests -DskipITs -Dinvoker.skip=true -Dgpg.skip=true install >"$dir/build.log" 2>&1 || {
+      printf 'ER-512 build failed for %s; see %s\n' "$side" "$dir/build.log" >&2
+      exit 1
+    }
 done
 
 CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-consumer"
-NEW_REPOSITORY="$RUN_DIR/new/repository"
-OLD_REPOSITORY="$RUN_DIR/old/repository"
-OLD_CLASSPATH="$RUN_DIR/old/test-classpath.txt"
-NEW_CLASSPATH="$RUN_DIR/new/test-classpath.txt"
-REPORT_GLOB="$CONSUMER/target/surefire-reports/TEST-*UpgradeCompatibilityIT.xml"
-rm -f $REPORT_GLOB
-
-run_logged "$RUN_DIR/new/consumer-test-compile.log" "$MVN" -f "$CONSUMER/pom.xml" \
-    "-Dmaven.repo.local=$NEW_REPOSITORY" "-Drevision=$NEW_REVISION" \
-    -DskipTests -DskipITs -Dgpg.skip=true test-compile
-run_logged "$RUN_DIR/new/classpath.log" "$MVN" -f "$CONSUMER/pom.xml" \
-    "-Dmaven.repo.local=$NEW_REPOSITORY" "-Drevision=$NEW_REVISION" \
-    -DskipTests dependency:build-classpath -DincludeScope=test "-Dmdep.outputFile=$NEW_CLASSPATH"
-run_logged "$RUN_DIR/old/classpath.log" "$MVN" -f "$CONSUMER/pom.xml" \
-    "-Dmaven.repo.local=$OLD_REPOSITORY" "-Drevision=$OLD_REVISION" \
-    -DskipTests dependency:build-classpath -DincludeScope=test "-Dmdep.outputFile=$OLD_CLASSPATH"
-run_logged "$RUN_DIR/old/dependency-tree.log" "$MVN" -f "$CONSUMER/pom.xml" \
-    "-Dmaven.repo.local=$OLD_REPOSITORY" "-Drevision=$OLD_REVISION" \
-    -DskipTests dependency:tree -Dscope=test "-DoutputFile=$RUN_DIR/old/dependency-tree.txt"
-cp "$CONSUMER/target/new-dependency-tree.txt" "$RUN_DIR/new/dependency-tree.txt"
-
-"$PYTHON_BIN" - "$(native_path "$OLD_CLASSPATH")" "$(native_path "$NEW_CLASSPATH")" "$OLD_REVISION" "$NEW_REVISION" "$(native_path "$RUN_DIR")" <<'PY'
-import hashlib
-import os
-from pathlib import Path
-import sys
-
-old_file, new_file, old_revision, new_revision, run_dir = sys.argv[1:]
-expected = {
-    "easy-redis-core", "easy-redis-cache", "easy-redis-bloom",
-    "easy-redis-serializer-jackson", "easy-redis-serializer-fastjson2",
-    "easy-redis-serializer-kryo", "easy-redis-autoconfigure-boot3",
-    "easy-redis-test-support",
+BOOT2_CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-boot2-consumer"
+build_consumer() {
+  local consumer="$1" prefix="$2"
+  "$MVN" -f "$consumer/pom.xml" -Dmaven.repo.local="$RUN_DIR/new/repository" -Drevision="$NEW_REVISION" \
+    -DskipTests -DskipITs test-compile dependency:build-classpath \
+    -Dmdep.outputFile="$RUN_DIR/${prefix}consumer-new.classpath" \
+    >"$RUN_DIR/${prefix}consumer-build.log" 2>&1 || {
+      printf 'ER-512 consumer build failed; see %s\n' "$RUN_DIR/${prefix}consumer-build.log" >&2
+      exit 1
+    }
+  "$MVN" -f "$consumer/pom.xml" -Dmaven.repo.local="$RUN_DIR/old/repository" -Drevision="$OLD_REVISION" \
+    -DskipTests -DskipITs dependency:build-classpath -Dmdep.outputFile="$RUN_DIR/${prefix}consumer-old.classpath" \
+    >>"$RUN_DIR/${prefix}consumer-build.log" 2>&1 || {
+      printf 'ER-512 old classpath build failed; see %s\n' "$RUN_DIR/${prefix}consumer-build.log" >&2
+      exit 1
+    }
 }
-def readable_path(path):
-    if os.name != "nt":
-        return path
-    absolute = os.path.abspath(os.fspath(path))
-    if absolute.startswith("\\\\"):
-        return Path("\\\\?\\UNC\\" + absolute.lstrip("\\"))
-    return Path(absolute if absolute.startswith("\\\\?\\") else "\\\\?\\" + absolute)
+build_consumer "$CONSUMER" ""
+build_consumer "$BOOT2_CONSUMER" "boot2-"
 
-lines = []
-for side, filename, own, other in (("old", old_file, old_revision, new_revision),
-                                   ("new", new_file, new_revision, old_revision)):
-    text = Path(filename).read_text(encoding="utf-8").strip()
-    if not text:
-        raise SystemExit(f"Empty {side} dependency classpath")
-    entries = text.split(os.pathsep)
-    artifacts = {}
-    for entry in entries:
-        path = Path(entry)
-        name = path.name
-        if not name.startswith("easy-redis-") or not name.endswith(".jar"):
-            continue
-        if f"-{other}" in name:
-            raise SystemExit(f"Cross-revision artifact in {side} classpath: {path}")
-        if f"-{own}" not in name:
-            raise SystemExit(f"Unexpected Easy Redis artifact in {side} classpath: {path}")
-        artifact = name[:-(len(own) + 5)]
-        if artifact not in expected:
-            raise SystemExit(f"Unexpected Easy Redis module in {side} classpath: {artifact}")
-        if artifact in artifacts:
-            raise SystemExit(f"Duplicate Easy Redis module in {side} classpath: {artifact}")
-        artifacts[artifact] = path
-        lines.append(f"{side} {artifact} {hashlib.sha256(readable_path(path).read_bytes()).hexdigest()} {path}")
-    missing = expected - artifacts.keys()
-    if missing:
-        raise SystemExit(f"Missing Easy Redis modules in {side} classpath: {sorted(missing)}")
-Path(run_dir, "artifact-sha256.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-PY
-
-RUN_NATIVE=$(native_path "$RUN_DIR")
-CONSUMER_NATIVE=$(native_path "$CONSUMER")
-OLD_FIXTURES=$(native_path "$RUN_DIR/old/source")
-NEW_FIXTURES=$(native_path "$RUN_DIR/new/source")
-export EASYREDIS_TEST_REDIS_DIAGNOSTICS_DIR="$RUN_NATIVE/redis-diagnostics"
-run_logged "$RUN_DIR/matrix.log" "$MVN" -f "$CONSUMER/pom.xml" \
-    "-Dmaven.repo.local=$NEW_REPOSITORY" "-Drevision=$NEW_REVISION" \
-    "-Deasyredis.upgrade.oldClasspath=$(native_path "$OLD_CLASSPATH")" \
-    "-Deasyredis.upgrade.newClasspath=$(native_path "$NEW_CLASSPATH")" \
-    "-Deasyredis.upgrade.oldRevision=$OLD_REVISION" \
-    "-Deasyredis.upgrade.newRevision=$NEW_REVISION" \
-    "-Deasyredis.upgrade.oldCommit=$OLD_COMMIT" \
-    "-Deasyredis.upgrade.newCommit=$NEW_COMMIT" \
-    "-Deasyredis.upgrade.evidenceDir=$RUN_NATIVE" \
-    "-Deasyredis.upgrade.oldFixtures=$OLD_FIXTURES" \
-    "-Deasyredis.upgrade.newFixtures=$NEW_FIXTURES" \
-    -DtrimStackTrace=false surefire:test
-
-"$PYTHON_BIN" - "$CONSUMER_NATIVE" "$RUN_NATIVE" <<'PY'
-from pathlib import Path
+run_consumer() {
+  local consumer="$1" prefix="$2" evidence="$3"
+  mkdir -p "$evidence"
+  "$MVN" -f "$consumer/pom.xml" -Dmaven.repo.local="$RUN_DIR/new/repository" -Drevision="$NEW_REVISION" \
+    -Deasyredis.upgrade.evidenceDir="$evidence" \
+    -Deasyredis.upgrade.oldClasspath="$RUN_DIR/${prefix}consumer-old.classpath" \
+    -Deasyredis.upgrade.newClasspath="$RUN_DIR/${prefix}consumer-new.classpath" \
+    -Deasyredis.upgrade.oldFixtures="$RUN_DIR/old/source" \
+    -Deasyredis.upgrade.newFixtures="$RUN_DIR/new/source" \
+    -Deasyredis.upgrade.oldRevision="$OLD_REVISION" -Deasyredis.upgrade.newRevision="$NEW_REVISION" \
+    -Deasyredis.upgrade.oldCommit="$OLD_COMMIT" -Deasyredis.upgrade.newCommit="$NEW_COMMIT" \
+    -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test >"$RUN_DIR/${prefix}consumer-test.log" 2>&1 || {
+      printf 'ER-512 consumer verification failed; see %s and %s\n' "$RUN_DIR/${prefix}consumer-test.log" "$evidence" >&2
+      exit 1
+    }
+  local -a reports
+  mapfile -t reports < <(find "$consumer/target/surefire-reports" -maxdepth 1 -name 'TEST-*.xml' -type f -print)
+  ((${#reports[@]} > 0)) || { printf 'ER-512 produced no Surefire XML reports.\n' >&2; exit 1; }
+  python - "${reports[@]}" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
-
-consumer = Path(sys.argv[1])
-run_dir = Path(sys.argv[2])
-reports = list((consumer / "target" / "surefire-reports").glob("TEST-*UpgradeCompatibilityIT.xml"))
-if len(reports) != 1:
-    raise SystemExit(f"Expected exactly one UpgradeCompatibilityIT XML report, found {reports}")
-suite = ET.parse(reports[0]).getroot()
-for attribute in ("tests", "failures", "errors", "skipped"):
-    if attribute not in suite.attrib:
-        raise SystemExit(f"Surefire report lacks {attribute}: {reports[0]}")
-if int(suite.attrib["tests"]) < 1 or any(int(suite.attrib[a]) != 0 for a in ("failures", "errors", "skipped")):
-    raise SystemExit(f"Upgrade matrix did not pass cleanly: {suite.attrib}")
-
-def load(name):
-    path = run_dir / "stages" / name
-    if not path.is_file():
-        raise SystemExit(f"Missing stage report: {path}")
-    result = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith(("#", "!")) and "=" in line:
-            key, value = line.split("=", 1)
-            result[key] = value
-    if result.get("status") != "PASS":
-        raise SystemExit(f"Stage did not pass: {path}: {result}")
-    return result
-
-for stage in ("old-seed.properties", "new-upgrade.properties", "old-mixed-old.properties",
-              "new-mixed-new.properties", "old-rollback.properties"):
-    load(stage)
-summary = load("summary.properties")
-expected_true = (
-    "oldWriteNewRead", "newWriteOldRead", "oldToNewCacheInvalidation",
-    "newToOldCacheInvalidation", "bloomBidirectional", "boot3ExpandContract",
-    "freshOldRollback", "fixturesByteIdentical",
-)
-for key in expected_true:
-    if summary.get(key) != "true":
-        raise SystemExit(f"Summary evidence {key} is not true: {summary}")
-if summary.get("rollbackBarrier") != "NOT_REQUIRED_BOTH_FORMATS_V1":
-    raise SystemExit(f"Unexpected rollback barrier: {summary}")
-if summary.get("realRedisMode") != "STANDALONE" or summary.get("formatVersion") != "1":
-    raise SystemExit(f"Missing real Redis/v1 evidence: {summary}")
-print("Verified one clean XML report, five worker stages and all summary evidence flags.")
+reports = sys.argv[1:]
+for report in reports:
+    root = ET.parse(report).getroot()
+    tests = int(root.attrib.get('tests', 0))
+    failures = int(root.attrib.get('failures', 0))
+    errors = int(root.attrib.get('errors', 0))
+    skipped = int(root.attrib.get('skipped', 0))
+    if tests < 1 or failures or errors or skipped:
+        raise SystemExit(f'ER-512 invalid Surefire report {report}: tests={tests}, failures={failures}, errors={errors}, skipped={skipped}')
 PY
+}
+run_consumer "$CONSUMER" "" "$RUN_DIR"
+run_consumer "$BOOT2_CONSUMER" "boot2-" "$RUN_DIR/boot2"
 
-STATUS=PASS
-{
-    printf 'status=PASS\noldCommit=%s\nnewCommit=%s\n' "$OLD_COMMIT" "$NEW_COMMIT"
-    printf 'oldRevision=%s\nnewRevision=%s\n' "$OLD_REVISION" "$NEW_REVISION"
-    printf 'result=REAL_REDIS_TWO_REVISION_MATRIX_PASS\nremaining=FORMAL_RELEASE_V2_BOOT2_DYNAMIC_SENTINEL_CLUSTER_PREPRODUCTION\n'
-} >"$RUN_DIR/result.properties"
-printf 'PASS: ER-512 two-Git-revision real Redis matrix. Evidence: %s\n' "$RUN_DIR"
+VALIDATOR="$RUN_DIR/new/source/scripts/verify-upgrade-evidence.py"
+for consumer in boot3 boot2; do
+  evidence="$RUN_DIR"
+  [[ "$consumer" == boot3 ]] || evidence="$RUN_DIR/boot2"
+  python "$VALIDATOR" --evidence-dir "$evidence" --consumer "$consumer" \
+    --old-commit "$OLD_COMMIT" --new-commit "$NEW_COMMIT" \
+    --old-revision "$OLD_REVISION" --new-revision "$NEW_REVISION" || {
+      printf 'ER-512 %s evidence validation failed; no PASS result was written.\n' "$consumer" >&2
+      exit 1
+    }
+done
+
+cat >>"$RUN_DIR/result.properties" <<EOF
+result=PASS
+realRedisModes=STANDALONE,SENTINEL,CLUSTER
+topologyCount=3
+boot2ExpandContract=true
+oldWriteNewRead=true
+newWriteOldRead=true
+freshOldRollback=true
+oldToNewCacheInvalidation=true
+newToOldCacheInvalidation=true
+bloomBidirectional=true
+boot3ExpandContract=true
+fixturesByteIdentical=true
+rollbackBarrier=NOT_REQUIRED_BOTH_FORMATS_V1
+formatVersion=1
+artifactKind=GIT_REVISION_NOT_RELEASE
+evidence=$RUN_DIR
+remaining.formalRelease=v1.0.0正式发布制品与真实v2旧版本尚未形成
+remaining.preProduction=真实多AZ滚动升级、配置中心与回滚演练仍需预生产签收
+EOF
+printf 'PASS: Boot 2 Standalone and Boot 3 Standalone/Sentinel/Cluster upgrade, mixed-version and rollback matrices passed.\n'
+printf 'NOT RELEASE: evidence applies only to Git commits %s -> %s; formal artifacts and pre-production remain open.\n' \
+  "$OLD_COMMIT" "$NEW_COMMIT"

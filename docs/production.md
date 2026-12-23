@@ -2,7 +2,7 @@
 
 本文把 easy-redis 的上线、容量、停机、凭据轮换、异常处置和回滚组织为可签收的生产流程。执行前同时阅读[部署与运行指南](deployment.md)、[配置参考](config.md)、[安全配置](security.md)和[告警 Runbook](observability/runbook.md)；容量、升级与回滚的设计约束见[设计基线 §14.6～14.7](design.md)。
 
-> **验收状态：本文只提供操作模板，不表示任何目标环境已经通过验收。** 下文所有“未执行”项必须由实际执行记录关闭。仓库中的单机 Docker、Testcontainers、静态 golden fixture、本机性能或 soak 结果只能证明各自覆盖的边界，不能代替真实预生产的 Alertmanager 触达、Pod 驱逐/SIGTERM、滚动升级、目标容量和备份恢复签收，也不自动给出生产 SLA、RTO 或 RPO。
+> **验收状态：本文只提供操作模板，不表示任何目标环境已经通过验收。** 下文所有“未执行”项必须由实际执行记录关闭。仓库中的单机 Docker、Testcontainers、静态 golden fixture、本机性能或 soak 结果只能证明各自覆盖的边界，不能代替真实预生产的 Alertmanager 触达、Pod 驱逐/SIGTERM、滚动升级、目标容量和备份恢复签收，也不自动给出生产 SLA、RTO 或 RPO。2026-12-23 的 [RC 评审](release-readiness.md) 仍为 NO-GO；本文没有新增目标环境执行或 A/B 签收。
 
 ## 1. 角色、门禁与证据纪律
 

@@ -35,9 +35,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -108,8 +110,17 @@ public class EasyRedisMonitorAutoConfiguration {
 			.authorizeRequests((requests) -> requests.anyRequest().hasRole(access.getRequiredRole()))
 			.httpBasic(Customizer.withDefaults())
 			.sessionManagement((session) -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-			.headers((headers) -> headers.contentSecurityPolicy("default-src 'self'; script-src 'self'; "
-					+ "style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"));
+			.headers((headers) -> {
+				headers.contentSecurityPolicy("default-src 'self'; script-src 'self'; "
+						+ "style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'");
+				headers.withObjectPostProcessor(new ObjectPostProcessor<HeaderWriterFilter>() {
+					@Override
+					public <O extends HeaderWriterFilter> O postProcess(O filter) {
+						filter.setShouldWriteHeadersEagerly(true);
+						return filter;
+					}
+				});
+			});
 		return http.build();
 	}
 

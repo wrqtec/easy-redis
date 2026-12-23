@@ -62,6 +62,7 @@ run_trivy() {
 # default filesystem development-dependency suppression.
 FS_STATUS=0
 SBOM_STATUS=0
+SECRET_STATUS=0
 run_trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
     --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
     "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/fs.sarif" . || FS_STATUS=$?
@@ -75,8 +76,18 @@ if [[ ! -s "$REPORT_DIR/sbom.sarif" ]]; then
     echo 'FAIL Trivy did not create the SBOM SARIF report' >&2
     if (( SBOM_STATUS == 0 )); then SBOM_STATUS=1; fi
 fi
-if (( FS_STATUS != 0 || SBOM_STATUS != 0 )); then
-    printf 'FAIL Trivy scans: filesystem exit=%d, SBOM exit=%d\n' "$FS_STATUS" "$SBOM_STATUS" >&2
+# Secret leakage has no acceptable severity threshold: every finding must be
+# investigated. Keep this independent from both vulnerability scans.
+run_trivy fs --scanners secret --exit-code 1 \
+    --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
+    "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/secret.sarif" . || SECRET_STATUS=$?
+if [[ ! -s "$REPORT_DIR/secret.sarif" ]]; then
+    echo 'FAIL Trivy did not create the secret SARIF report' >&2
+    if (( SECRET_STATUS == 0 )); then SECRET_STATUS=1; fi
+fi
+if (( FS_STATUS != 0 || SBOM_STATUS != 0 || SECRET_STATUS != 0 )); then
+    printf 'FAIL Trivy scans: filesystem exit=%d, SBOM exit=%d, secret exit=%d\n' \
+        "$FS_STATUS" "$SBOM_STATUS" "$SECRET_STATUS" >&2
     exit 1
 fi
-printf 'PASS Trivy filesystem and release SBOM scans: no HIGH/CRITICAL findings\n'
+printf 'PASS Trivy filesystem and release SBOM vulnerability scans: no HIGH/CRITICAL findings; secret scan: no findings\n'

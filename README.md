@@ -6,7 +6,7 @@
 
 当前处于 **M5 进行中**（ER-501）。Core 已覆盖四种部署模式、数据结构 Ops、pipeline、单 slot 约束的 Cluster 事务、SCAN 会话、脚本、Pub/Sub、背压、慢日志、Micrometer 指标目录 v5、generation 路由、健康检查与优雅停机；锁、限流、幂等、Bloom Filter、缓存和多租户示例已落地。Redis 5/6/7/8 精确版本矩阵和真实故障矩阵持续认证断连、未知结果、Sentinel 切换、非空 slot ASK/MOVED 与资源回收。`easy-redis-monitor` 提供默认关闭、强制角色鉴权的只读 API 与本地 SPA，并明确标记 PROCESS_INSTANCE 单进程趋势。设计见 [docs/design.md](docs/design.md)，实施任务见 [docs/tasks.md](docs/tasks.md)。
 
-- 文档导航：[快速开始](docs/quickstart.md) · [组件指南](docs/components.md) · [部署指南](docs/deployment.md) · [生产运行手册](docs/production.md) · [Spring Data/Jedis 迁移](docs/migration.md) · [序列化升级](docs/serializer-migration.md) · [安全指南](docs/security.md) · [1.x 维护与安全响应](docs/maintenance.md) · [配置全集](docs/config.md) · [排障指南](docs/troubleshooting.md) · [FAQ](docs/faq.md) · [已知限制](docs/limitations.md)。
+- 文档导航：[快速开始](docs/quickstart.md) · [组件指南](docs/components.md) · [部署指南](docs/deployment.md) · [生产运行手册](docs/production.md) · [Spring Data/Jedis 迁移](docs/migration.md) · [序列化升级](docs/serializer-migration.md) · [安全指南](docs/security.md) · [1.x 维护与安全响应](docs/maintenance.md) · [配置全集](docs/config.md) · [排障指南](docs/troubleshooting.md) · [FAQ](docs/faq.md) · [已知限制](docs/limitations.md) · [RC 硬门禁评审](docs/release-readiness.md) · [v1.0.0 Release Notes 草案](docs/release-notes-v1.0.md)。
 - 可运行示例：`examples/simplest`、`examples/named-multi-instance`、`examples/pubsub`、`examples/pipeline`，覆盖锁、限流、幂等、Bloom、Cache 的 [`examples/components`](examples/components/README.md)，以及 Spring Data raw value 向独立新 namespace 迁移的 [`examples/migration`](examples/migration/README.md)；真实 Redis 示例通过 `-Pdocker-verify` 执行。
 - Core 与 Boot 2.7：Java 8 字节码基线。
 - Boot 3.x / 4.2.0：Java 17 字节码基线；Boot 4 使用独立 starter。

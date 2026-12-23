@@ -29,9 +29,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import io.github.easyredis.core.ops.EasyRedisClient;
+import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
 import io.github.easyredis.testsupport.redis.RedisTestEnvironment;
+import io.github.easyredis.testsupport.redis.RedisTopology;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -40,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/** Drives two immutable Git-revision dependency classpaths against one real Redis. */
+/** Drives two immutable Git-revision dependency classpaths against real Redis topologies. */
 class UpgradeCompatibilityIT {
 
 	private static final List<String> FIXTURES = List.of(
@@ -52,6 +55,13 @@ class UpgradeCompatibilityIT {
 			"easy-redis-bloom/src/test/resources/compatibility/bloom-format-v1.properties",
 			"easy-redis-autoconfigure-boot2/src/test/resources/compatibility/configuration-metadata-v1.json",
 			"easy-redis-autoconfigure-boot3/src/test/resources/compatibility/configuration-metadata-v1.json");
+
+	private static final List<RedisDeploymentMode> TOPOLOGIES = List.of(RedisDeploymentMode.STANDALONE,
+			RedisDeploymentMode.SENTINEL, RedisDeploymentMode.CLUSTER);
+
+	private static final List<String> ASSERTIONS = List.of("oldWriteNewRead", "newWriteOldRead",
+			"oldToNewCacheInvalidation", "newToOldCacheInvalidation", "bloomBidirectional", "boot3ExpandContract",
+			"freshOldRollback");
 
 	private final Path evidenceDir = requiredPath("evidenceDir");
 
@@ -70,32 +80,61 @@ class UpgradeCompatibilityIT {
 	private final String newCommit = requiredProperty("newCommit");
 
 	@Test
-	@Timeout(value = 10, unit = TimeUnit.MINUTES)
+	@Timeout(value = 30, unit = TimeUnit.MINUTES)
 	void gitRevisionUpgradeMixedWorkloadAndRollback() throws Exception {
 		assertFalse(this.oldCommit.equals(this.newCommit), "Git revisions must be distinct");
 		assertFalse(this.oldRevision.equals(this.newRevision), "Maven revisions must be distinct");
 		assertTrue(UpgradeCompatibilityWorkerClient.codeSource(EasyRedisClient.class, this.newRevision)
 			.contains(this.newRevision), "Consumer must compile and run against the new revision");
 		compareFixtures();
-		Files.createDirectories(this.evidenceDir.resolve("stages"));
+		Files.createDirectories(this.evidenceDir);
+
+		Properties overall = UpgradeCompatibilityWorkerClient.properties("status", "PASS", "oldCommit", this.oldCommit,
+				"newCommit", this.newCommit, "oldRevision", this.oldRevision, "newRevision", this.newRevision,
+				"formatVersion", "1", "artifactKind", "GIT_REVISION_NOT_RELEASE", "fixturesByteIdentical", "true",
+				"rollbackBarrier", "NOT_REQUIRED_BOTH_FORMATS_V1", "topologyCount",
+				Integer.toString(TOPOLOGIES.size()), "realRedisModes",
+				TOPOLOGIES.stream().map(Enum::name).collect(Collectors.joining(",")));
+		for (RedisDeploymentMode mode : TOPOLOGIES) {
+			Properties topology = runTopology(mode);
+			overall.setProperty("topology." + mode.name() + ".status", topology.getProperty("status"));
+			for (String assertion : ASSERTIONS) {
+				String aggregate = overall.getProperty(assertion, "true");
+				overall.setProperty(assertion,
+						Boolean.toString(Boolean.parseBoolean(aggregate) && "true".equals(topology.getProperty(assertion))));
+			}
+		}
+		for (String assertion : ASSERTIONS) {
+			assertEquals("true", overall.getProperty(assertion), "Missing aggregate assertion " + assertion);
+		}
+		new UpgradeCompatibilityWorkerClient(this.evidenceDir, Duration.ofSeconds(1)).report("summary.properties",
+				overall);
+	}
+
+	private Properties runTopology(RedisDeploymentMode mode) throws Exception {
+		Path directory = this.evidenceDir.resolve(mode.name());
+		Path stages = directory.resolve("stages");
+		Files.createDirectories(stages);
 		for (String stage : List.of("old-seed.properties", "new-upgrade.properties", "old-mixed-old.properties",
 				"new-mixed-new.properties", "old-rollback.properties")) {
-			assertFalse(Files.exists(this.evidenceDir.resolve("stages").resolve(stage)),
-					"Evidence directory must not contain a stale stage report: " + stage);
+			assertFalse(Files.exists(stages.resolve(stage)), "Evidence directory must not contain stale stage " + stage);
 		}
 
-		try (RedisTestEnvironment redis = RedisTestEnvironment.start()) {
-			String redisUri = redis.getTopology().getSeedEndpoint().toRedisUri(Duration.ofSeconds(10)).toString();
-			await(startWorker("seed", "old", this.oldClasspath, this.oldRevision, this.oldCommit, redisUri));
-			await(startWorker("upgrade", "new", this.newClasspath, this.newRevision, this.newCommit, redisUri));
+		try (RedisTestEnvironment redis = RedisTestEnvironment.start(mode)) {
+			RedisTopology topology = redis.getTopology();
+			Path topologyFile = UpgradeCompatibilityTopology.write(directory, topology);
+			await(startWorker(directory, "seed", "old", this.oldClasspath, this.oldRevision, this.oldCommit,
+					topologyFile));
+			await(startWorker(directory, "upgrade", "new", this.newClasspath, this.newRevision, this.newCommit,
+					topologyFile));
 
 			Process oldMixed = null;
 			Process newMixed = null;
 			try {
-				oldMixed = startWorker("mixed-old", "old", this.oldClasspath, this.oldRevision, this.oldCommit,
-						redisUri);
-				newMixed = startWorker("mixed-new", "new", this.newClasspath, this.newRevision, this.newCommit,
-						redisUri);
+				oldMixed = startWorker(directory, "mixed-old", "old", this.oldClasspath, this.oldRevision,
+						this.oldCommit, topologyFile);
+				newMixed = startWorker(directory, "mixed-new", "new", this.newClasspath, this.newRevision,
+						this.newCommit, topologyFile);
 				await(oldMixed);
 				await(newMixed);
 			}
@@ -103,28 +142,28 @@ class UpgradeCompatibilityIT {
 				stop(newMixed);
 				stop(oldMixed);
 			}
-			await(startWorker("rollback", "old", this.oldClasspath, this.oldRevision, this.oldCommit, redisUri));
+			await(startWorker(directory, "rollback", "old", this.oldClasspath, this.oldRevision, this.oldCommit,
+					topologyFile));
 
 			Path diagnostics = redis.captureDiagnostics();
-			Files.copy(diagnostics, this.evidenceDir.resolve("redis-diagnostics.txt"),
-					StandardCopyOption.REPLACE_EXISTING);
-			writeSummary(redisUri);
+			Files.copy(diagnostics, directory.resolve("redis-diagnostics.txt"), StandardCopyOption.REPLACE_EXISTING);
+			return writeTopologySummary(directory, topology);
 		}
 	}
 
-	private Process startWorker(String mode, String side, String classpath, String revision, String commit,
-			String redisUri) throws IOException {
+	private Process startWorker(Path directory, String mode, String side, String classpath, String revision,
+			String commit, Path topologyFile) throws IOException {
 		String java = Path.of(System.getProperty("java.home"), "bin", isWindows() ? "java.exe" : "java").toString();
 		Path testClasses = Path.of(System.getProperty("user.dir"), "target", "test-classes")
 			.toAbsolutePath()
 			.normalize();
-		Path log = this.evidenceDir.resolve("worker-" + mode + ".log");
+		Path log = directory.resolve("worker-" + mode + ".log");
 		List<String> command = new ArrayList<>();
 		command.add(java);
 		addProperty(command, "mode", mode);
 		addProperty(command, "side", side);
-		addProperty(command, "redisUri", redisUri);
-		addProperty(command, "evidenceDir", this.evidenceDir.toString());
+		addProperty(command, "topologyFile", topologyFile.toString());
+		addProperty(command, "evidenceDir", directory.toString());
 		addProperty(command, "oldFixtures", requiredProperty("oldFixtures"));
 		addProperty(command, "newFixtures", requiredProperty("newFixtures"));
 		addProperty(command, "revision", revision);
@@ -135,7 +174,8 @@ class UpgradeCompatibilityIT {
 		command.add(UpgradeCompatibilityWorker.class.getName());
 		Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 		this.workerLogs.put(process, log);
-		System.out.printf("Started %s worker pid=%d revision=%s log=%s%n", mode, process.pid(), revision, log);
+		System.out.printf("Started %s/%s worker pid=%d revision=%s log=%s%n", directory.getFileName(), mode,
+				process.pid(), revision, log);
 		return process;
 	}
 
@@ -159,17 +199,16 @@ class UpgradeCompatibilityIT {
 		}
 	}
 
-	private void writeSummary(String redisUri) throws IOException {
-		Properties seed = stage("old-seed.properties", "old");
-		Properties upgrade = stage("new-upgrade.properties", "new");
-		Properties oldMixed = stage("old-mixed-old.properties", "old");
-		Properties newMixed = stage("new-mixed-new.properties", "new");
-		Properties rollback = stage("old-rollback.properties", "old");
-		assertEquals("0", seed.getProperty("loaderCalls"));
-		assertEquals("0", upgrade.getProperty("loaderCalls"));
-		assertEquals("0", oldMixed.getProperty("loaderCalls"));
-		assertEquals("0", newMixed.getProperty("loaderCalls"));
-		assertEquals("0", rollback.getProperty("loaderCalls"));
+	private Properties writeTopologySummary(Path directory, RedisTopology topology) throws IOException {
+		Properties seed = stage(directory, "old-seed.properties", "old");
+		Properties upgrade = stage(directory, "new-upgrade.properties", "new");
+		Properties oldMixed = stage(directory, "old-mixed-old.properties", "old");
+		Properties newMixed = stage(directory, "new-mixed-new.properties", "new");
+		Properties rollback = stage(directory, "old-rollback.properties", "old");
+		for (Properties stage : List.of(seed, upgrade, oldMixed, newMixed, rollback)) {
+			assertEquals("0", stage.getProperty("loaderCalls"));
+			assertEquals(topology.getMode().name(), stage.getProperty("realRedisMode"));
+		}
 		assertTrue(Long.parseLong(oldMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
 				"Old mixed writer ran before both Redis subscriptions were ready");
 		assertTrue(Long.parseLong(newMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
@@ -183,21 +222,20 @@ class UpgradeCompatibilityIT {
 						&& "true".equals(newMixed.getProperty("bloomBidirectional"))),
 				"boot3ExpandContract", upgrade.getProperty("boot3ExpandContract"), "freshOldRollback",
 				rollback.getProperty("freshOldRollback"), "fixturesByteIdentical", "true", "rollbackBarrier",
-				"NOT_REQUIRED_BOTH_FORMATS_V1", "formatVersion", "1", "realRedisMode", "STANDALONE", "redisUri",
-				redisUri, "oldCommit", this.oldCommit, "newCommit", this.newCommit, "oldRevision", this.oldRevision,
-				"newRevision", this.newRevision, "artifactKind", "GIT_REVISION_NOT_RELEASE");
-		for (String key : List.of("oldWriteNewRead", "newWriteOldRead", "oldToNewCacheInvalidation",
-				"newToOldCacheInvalidation", "bloomBidirectional", "boot3ExpandContract", "freshOldRollback",
-				"fixturesByteIdentical")) {
-			assertEquals("true", summary.getProperty(key), "Missing compatibility assertion " + key);
+				"NOT_REQUIRED_BOTH_FORMATS_V1", "formatVersion", "1", "realRedisMode", topology.getMode().name(),
+				"redisUri", topology.getSeedEndpoint().toRedisUri(Duration.ofSeconds(10)).toString(), "oldCommit",
+				this.oldCommit, "newCommit", this.newCommit, "oldRevision", this.oldRevision, "newRevision",
+				this.newRevision, "artifactKind", "GIT_REVISION_NOT_RELEASE");
+		for (String assertion : ASSERTIONS) {
+			assertEquals("true", summary.getProperty(assertion), "Missing compatibility assertion " + assertion);
 		}
-		new UpgradeCompatibilityWorkerClient(this.evidenceDir, Duration.ofSeconds(1)).report("summary.properties",
-				summary);
+		new UpgradeCompatibilityWorkerClient(directory, Duration.ofSeconds(1)).report("summary.properties", summary);
+		return summary;
 	}
 
-	private Properties stage(String filename, String expectedSide) throws IOException {
+	private Properties stage(Path directory, String filename, String expectedSide) throws IOException {
 		Properties properties = new Properties();
-		Path file = this.evidenceDir.resolve("stages").resolve(filename);
+		Path file = directory.resolve("stages").resolve(filename);
 		try (InputStream input = Files.newInputStream(file)) {
 			properties.load(input);
 		}
@@ -218,8 +256,7 @@ class UpgradeCompatibilityIT {
 			assertTrue(jar.getFileName().toString().contains("-" + expectedRevision), key + " has wrong revision");
 			String recordedHash = evidence.substring(separator + "#sha256=".length());
 			assertTrue(recordedHash.matches("[0-9a-f]{64}"), key + " has malformed SHA-256");
-			assertEquals(recordedHash, UpgradeCompatibilityWorkerClient.sha256(jar),
-					key + " SHA-256 mismatch");
+			assertEquals(recordedHash, UpgradeCompatibilityWorkerClient.sha256(jar), key + " SHA-256 mismatch");
 		}
 		return properties;
 	}

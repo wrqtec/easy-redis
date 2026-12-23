@@ -1,0 +1,63 @@
+# v1.0.0 Release Notes（草案）
+
+> **状态：DRAFT / RC NO-GO / 未发布。** 本文是发布内容准备稿，不是正式公告、风险接受记录或发布授权。当前 Maven 版本仍为 `1.0.0-SNAPSHOT`；真实 groupId、GitHub Owner、Central namespace、签名、staging 和最终制品校验值均未确认。
+>
+> 文档证据基线：`81d68f6234739b6fc4cd809d056e5b5cfa901464` 加后续发布文档变更。该基线不是已冻结的 RC，也不证明后续 commit 与本文内容一致。
+
+## 计划交付内容
+
+- Lettuce-only Redis 客户端封装，统一 Standalone、Master/Replica、Sentinel 和 Cluster 配置与 Ops。
+- 多实例客户端、分布式锁、限流、幂等、Bloom Filter、缓存，以及明确的超时、取消、未知结果和资源关闭语义。
+- Jackson、Fastjson2、Kryo 独立序列化模块；默认不启用 JDK 原生序列化。
+- Micrometer 指标、慢日志、Prometheus 告警、Grafana 模板和默认关闭、强制鉴权的只读监控控制台。
+- Spring Boot 2、3、4 使用相互独立且互斥的 starter；Boot 4 不复用 Boot 3 自动装配。
+- SBOM、许可证、依赖扫描、可复现构建、兼容与故障验证入口，以及迁移、生产运行和回滚手册。
+
+## 当前认证边界
+
+| 范围 | 已有本地证据 | 不得外推 |
+| --- | --- | --- |
+| Spring Boot 2 | Boot 2.7.18 自动发现、配置和 consumer 回归；Core/Boot 2 为 Java 8 字节码 | 不等于已完成真实 JDK 8 运行时或生产认证 |
+| Spring Boot 3 | Boot 3.5.16 / Java 17 装配、AOT、consumer 与真实 Redis 回归 | 不自动认证所有 3.x minor、其他 JDK 或 native-image |
+| Spring Boot 4 | 仅 4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE 独立 starter；四拓扑与 AOT 已执行 | 不支持 Boot 3 starter 混入，不外推其他 4.x、JDK 或 native-image |
+| Redis | Redis 5.0.14、6.2.14、7.4.2、8.0.3 的四拓扑契约与故障矩阵 | 不等于所有 Redis 发行版、托管服务或云网络环境已认证 |
+| 升级与回滚 | Boot 2 独立 Standalone 三阶段、Boot 3 Standalone/Sentinel/Cluster 五阶段已有局部真实 Redis 证据，覆盖双向读写、缓存/Bloom、配置 expand-contract 和全新旧 JVM 回滚 | 不替代统一不可变 new commit 复验、正式 v1/v2 release、Linux 或预生产滚动升级 |
+
+完整支持范围和语义边界以[已知限制](limitations.md)、[部署指南](deployment.md)、[配置全集](config.md)和 [Boot 4 评估](boot4-evaluation.md)为准。
+
+## 升级与迁移
+
+- 新接入或从其他客户端迁移，先阅读[快速开始](quickstart.md)与 [Spring Data Redis/Jedis 迁移指南](migration.md)。
+- 序列化 envelope、普通文本、Fastjson2 和 Kryo 不能直接互换；按[序列化迁移指南](serializer-migration.md)执行双读、灰度、回滚和清理。
+- 锁、幂等、限流和 Bloom 的正确性 keyspace 必须独立于可驱逐业务缓存，并使用 `noeviction`。
+- 跨进程缓存只承诺文档声明的最终一致性；需要旧值防护时显式使用 versioned 模式、currentVersion 和 tombstone。
+- 当前没有正式 v1/v2 发布制品，因此不得把 Git revision 兼容测试写成已发布版本之间的升级承诺。
+
+## 安全与发布阻断
+
+截至 2026-12-23，RC 仍为 **NO-GO**：
+
+1. 2026-12-22 的 Trivy 0.58.1 SBOM 报告仍有 15 条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2）；FS 扫描为 0 不能替代 SBOM 扫描，许可证通过也不能替代漏洞处置。CVE-2026-22732 已对 Boot 2 monitor 专用链实施官方 eager headers 缓解并通过8项定向测试，但依赖 finding、真实容器和完整复验仍未关闭。
+2. 2026-12-23 已核验 Maven Central 同线元数据：Boot 3.5.16、Framework 6.2.19、Security 5.7.14/5.8.16 已是相应最新同线版本；早期记录中的 Security 5.7.16/5.8.18 不存在。因此不能声称存在可直接应用且已验证的同线补丁。剩余处置必须由项目所有者选择并验证兼容升级，或形成具名、到期、可复审的正式风险接受；本文不接受风险。
+3. 真实 PGP 签名、Maven Central staging、远程 CI/required checks、私密漏洞报告渠道、生产 owner/namespace 尚未完成或确认。
+4. 真实预生产迁移、Alertmanager 联动、Pod/SIGTERM、容量、滚动升级回滚及备份恢复演练尚未签收。
+5. ER-512 的统一不可变双 commit 最终执行、正式 release 间升级和预生产滚动证据仍未完成；Boot 2 动态配置与 Boot 3 Sentinel/Cluster 的局部通过不能代替这些证据。
+6. Trivy secret 独立全严重级别扫描已实际执行且当前工作树为 0 finding；漏洞 FS 5 条、SBOM 15 条继续阻断，不可变候选仍须复扫。
+
+漏洞精确清单和证据见[已知漏洞与处置](security/known-vulnerabilities.md)，门禁状态见[发布检查单](release.md)，生产签收项见[生产运行手册](production.md)。
+
+## 制品与校验信息
+
+**尚未生成可发布的 v1.0.0 制品清单。** 以下项目只能在 RC 转为 GO 后填写，不能用 SNAPSHOT 或本地 revision 制品替代：
+
+- 最终版本、groupId、Git tag 和不可变 RC commit；
+- 所有发布 JAR、SBOM、ASC 签名及 SHA-256 清单；
+- 两次隔离构建的一致性报告和签名验证结果；
+- Central staging 关闭/释放结果及发布后仓库查询证据；
+- 与 RC 完全一致的 Release Notes、升级指南和已知问题清单。
+
+## 验证记录摘要
+
+既有本地证据包括 33 模块质量构建、1127 项测试（仅一项依赖 Docker 不可用的负例在 Docker 可用时按条件跳过）、四版本 Redis 四拓扑 372 项测试零失败零跳过、168 项许可证检查、SBOM schema 验证和 129 个制品双构建字节一致。上述数字属于其对应历史 commit 和证据目录，不自动成为后续 RC 的结果；最终发布前必须在唯一候选 commit 上重新执行适用门禁。
+
+真实发布操作须由项目所有者另行明确授权。准备本文不代表已上传、已签名、已 staging、已 release 或已公开可用。

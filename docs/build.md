@@ -137,9 +137,14 @@ export ER512_NEW_REF='<new-full-commit-hash>'
 bash scripts/verify-upgrade-compatibility.sh
 ```
 
-门禁不提供 `HEAD^/HEAD` 默认值，只接受两个显式、不同的 40 位 commit hash，避免分支移动或默认父提交选入未经评审的验证对。两个 revision 分别归档、以唯一 revision 和隔离 Maven 仓库构建；consumer 也从 new 归档编译运行，不使用可能带未提交修改的工作树。同一 worker 只编译一次，再分别用旧、新依赖 classpath 启动独立 JVM，连接同一个真实 Standalone Redis。旧写新读、新写旧读、双向缓存失效、非空 Bloom 状态、Boot3 配置 expand-contract 和全新旧 JVM 回滚均有独立阶段报告；脚本核对完整提交、制品哈希、依赖树、fixtures 和唯一 Surefire XML。证据写入 `target/upgrade-compatibility/<run-id>/`，失败保留现场。
+门禁不提供 `HEAD^/HEAD` 默认值，只接受两个显式、不同的 40 位 commit hash，避免分支移动或默认父提交选入未经评审的验证对。两个 revision 分别归档、以唯一 revision 和隔离 Maven 仓库构建；两个 consumer 也都从 new 归档编译运行，不使用可能带未提交修改的工作树。同一 worker 只编译一次，再分别用旧、新依赖 classpath 启动独立 JVM：
 
-该结果证明所选 Git revision 的 v1 读写兼容，不冒充正式发布制品、真实 v2 writer/降格式读、Boot2 动态配置、Sentinel/Cluster 混部或预生产滚动发布验收；这些边界未完成前不能勾掉 ER-512。
+- Boot 2 独立 consumer 连接真实 Standalone Redis，执行旧写新读、动态配置 expand-contract、新写旧读和全新旧 JVM 回滚。Boot 2/Boot 3 不共享 Spring classpath。
+- Boot 3 consumer 对 Standalone、Sentinel、Cluster 分别执行 seed、upgrade、mixed-old/mixed-new、rollback 五阶段矩阵；跨 JVM topology 文件完整传递 announced/direct/client 地址，发现地址通过测试支持的 resolver 映射到宿主机。旧写新读、新写旧读、双向缓存失效、非空 Bloom 状态、Boot 3 配置 expand-contract 和回滚均按拓扑单独出证。Cluster 数据键统一使用 `{er512}` hash tag，因为 Bloom 初始化脚本要求所有键同 slot；该场景不宣称任意跨 slot 非原子操作获得兼容保证。
+
+脚本核对完整提交、制品哈希、依赖树、八份 byte-identical fixtures 和两条 consumer 的 Surefire XML；独立证据校验器拒绝缺失拓扑/阶段、revision 串线及 false 断言。证据写入 `target/upgrade-compatibility/<run-id>/`，Boot 2 子证据位于 `boot2/`，失败保留现场。
+
+该结果证明所选 Git revision 的 v1 读写兼容及上述本地拓扑/动态配置场景，不冒充正式发布制品、真实 v2 writer/降格式读或预生产滚动发布验收；正式发布和预生产边界未完成前不能勾掉 ER-512。
 
 ### Lettuce 双版本核心兼容（ER-525）
 

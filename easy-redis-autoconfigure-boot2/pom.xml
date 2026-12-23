@@ -247,7 +247,7 @@
         <dependency>
             <groupId>javax.servlet</groupId>
             <artifactId>javax.servlet-api</artifactId>
-            <scope>test</scope>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
@@ -338,6 +338,11 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
                 <configuration>
+                    <!-- HeaderWriterFilter's generic superclass requires Servlet API at compile
+                         time, but bytecode usage analysis only observes the filter in tests. -->
+                    <ignoredNonTestScopedDependencies>
+                        <dependency>javax.servlet:javax.servlet-api</dependency>
+                    </ignoredNonTestScopedDependencies>
                     <!-- the configuration processor only runs as an annotation processor, so
                          bytecode analysis never sees it as used -->
                     <ignoredUnusedDeclaredDependencies>

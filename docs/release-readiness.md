@@ -1,0 +1,44 @@
+# v1.0.0 RC 硬门禁评审
+
+> **结论：NO-GO，未发布。** 本文是 2026-12-23 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `1.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
+
+## 1. 当前门禁状态
+
+历史结果只证明其对应 commit；新增源码、脚本或文档后必须在唯一候选 commit 上重跑受影响门禁。
+
+| 门禁 | 当前状态 | 证据与阻断 |
+| --- | --- | --- |
+| 完整质量/API/装配 | 当前工作树 PASS | 2026-12-23 33 模块完整构建通过，1420 tests、0 failure/error、6 个已说明跳过；不可变候选 commit 仍须复验 |
+| Redis 版本/拓扑/故障 | 当前工作树通过，候选待复验 | 本轮完整 Docker 构建通过；历史 Redis 5/6/7/8 四拓扑仍只属于对应 commit，性能/soak 专项未启用 |
+| 升级、回滚、混合版本 | 进行中 | Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段已有局部/冒烟证据；统一不可变双 commit、正式 release、Linux/预生产仍未完成 |
+| 漏洞处置 | **FAIL / BLOCKED** | 2026-12-23 Trivy FS 5 条、SBOM 15 条 HIGH/CRITICAL 未关闭；CVE-2026-22732 只有 Boot 2 monitor 局部官方缓解，无风险接受人 |
+| 密钥泄露 | 当前工作树 PASS | 2026-12-23 Trivy 独立全严重级别 secret 扫描实际执行，`secret.sarif` 0 finding；不可变候选仍须复扫，不替代外部密钥管理审查 |
+| SBOM / 许可证 | 当前工作树 PASS | 2026-12-23 SBOM schema 与发布不变量通过；169/169 许可证 PASS。不可变候选仍须重建复验，历史 168/168 不外推 |
+| 可复现构建 | 候选复验进行中 | 历史 129 制品字节一致，不证明本轮工作树 |
+| PGP / SBOM 签名 | 未执行 | 无真实签名和验签报告；fail-closed 脚本不是签名 |
+| Central staging | 未执行 | `autoPublish=false`；无真实 staging 关闭/释放证据 |
+| 迁移与生产演练 | 未执行 | GO-01～GO-16、Alertmanager、Pod/SIGTERM、容量、滚动升级、备份恢复和 A/B 签收均未完成 |
+| 发布治理 | 未执行 | 外部 required checks、私密漏洞渠道和真实 owner/namespace 未确认 |
+| Release Notes / 升级指南 | 草案已准备 | [v1.0.0 Release Notes 草案](release-notes-v1.0.md)，不是正式公告 |
+
+## 2. 发布 workflow 的强制边界
+
+`.github/workflows/release.yml` 的签名 job 依赖质量/供应链、可复现构建和升级兼容 job。升级 job 要求两个完整 40 位 commit，new 必须等于不可变 release tag commit，并执行 Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段。workflow 尚未在 GitHub 实际运行，静态接线不能记为 CI 通过。
+
+即使 workflow 全绿，本文列出的预生产和外部治理项仍需实际证据；本地文件、口头确认或自动生成的“PASS”不能替代项目所有者授权。
+
+## 3. 转为 GO 的必要条件
+
+1. 所有硬门禁在同一不可变 RC commit 上通过；任何例外必须关联具体 finding、影响、补偿措施、具名风险接受人、到期日和后续任务。
+2. 真实版本、groupId、GitHub Owner、Central namespace、GPG 和 Central 凭据已配置并通过 fail-closed 预检。
+3. 签名、验签、SBOM、许可证、可复现、升级/回滚、故障、性能、soak 和 staging 证据与 RC 摘要一致。
+4. 目标预生产演练由执行人 A、独立复核人 B 和业务负责人签收；外部 required checks 与私密漏洞渠道实际可用。
+5. 项目所有者明确授权发布；未获得授权前不得运行真实签名、上传、staging 或公开发布。
+
+## 4. 仍需要外部提供的输入
+
+- 最终版本、真实 groupId/Owner/SCM/Central namespace；
+- GPG、Central、发布环境和受保护分支/required check 配置；
+- 目标预生产环境、变更单、执行人 A/B、业务负责人及验收阈值；
+- 15 条漏洞的修复/兼容升级决策，或合规的正式风险接受；
+- 正式发布指令。本文不会代填这些输入，也不会代替所有者批准。

@@ -491,6 +491,9 @@
   **验收**：高危漏洞有修复或正式风险接受记录；发布产物来源和签名可验证。
   **当前进度（2026-12-22）**：CycloneDX 1.6 SBOM 验证通过；`f9651c9` 的双隔离构建中 117 个发布制品逐字节一致。JDK 17 重建 SBOM 后使用 Trivy 0.58.1 完整复扫，SBOM 仍有相同 15 条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2），FS 为 0；首次冷启动 FS 的 5 条均为 SBOM 子集，独立重复复扫与完整复扫报告逐字节一致。Trivy 包装脚本除既有 `--exit-code 1` 修复外，本次又修复 FS 失败导致 SBOM 未执行的问题，现始终分别执行、检查报告并汇总退出状态，负例契约通过。Security 报告所列 5.7.16 / 5.8.18 在公开仓库不存在，未修改依赖、未接受风险。新增聚合 SBOM 许可证政策门禁，根组件和 112 个依赖共 113 项通过，缺失、未知、不合规许可证及非法/不合规表达式均 fail-closed，PR/Nightly/Release 已接线并上传报告；发布链路 Shell 的 Git 可执行位也已修正并纳入回归检查。漏洞处置、真实签名和 Central staging 仍未完成，不能销账；许可证通过不替代法律审查。复扫证据：`target/er510-review-20261222-complete.log`、`target/er510-review-20261222-complete/`。
 
+  **当前进度（2026-12-23）**：15条 HIGH/CRITICAL 已逐项关联官方公告、当前源码条件和消费者措施。CVE-2026-22732 的 Boot 2 monitor 专用链已实施官方 eager headers 缓解，`javax.servlet-api` 改为 optional compile 以支持公开安全链的 Filter 类型；8项定向装配/MockMvc 测试全通过。真实容器、自定义 header 覆盖/删除和完整复扫仍未执行，15条扫描 finding 未关闭，ER-510 不销账。
+  **门禁补充（2026-12-23）**：`verify-trivy.sh` 新增独立全严重级别 secret 文件系统扫描和 `secret.sarif`，与 FS/SBOM 漏洞扫描互不跳过，报告缺失或任一非零均失败；PR/Nightly/Release 均改为前序失败后仍执行 wrapper、核验四份报告并上传。独立漏洞/secret失败契约通过。真实复扫为 FS 5条、SBOM 15条、secret 0条，日志和哈希在 `target/er510-review-20261223-final/`；secret 通过不抵消漏洞阻断。
+
 - [x] **ER-511 冻结公共 API、配置和格式基线**
   以 Revapi 建立 1.0 基线；核对配置废弃、序列化 envelope、key 前缀和错误码兼容策略。首版无旧稳定制品时必须明确 BOOTSTRAP，不能伪造跨版本通过。
   **验收**：后续 1.x 只能向后兼容扩展；破坏性变更必须进入新 major。
@@ -499,6 +502,8 @@
   覆盖旧读新写、配置 expand-contract、序列化 golden fixtures、BF/cache 元数据和滚动发布。
   **验收**：升级与回滚步骤可重复执行；混合版本期间无未声明的数据格式断裂。
   **当前进度（2026-12-22）**：早期 `f9651c9 → 5bb22e6` 矩阵暴露反向缺陷，新 JVM 广播 v1 消息后旧 JVM 仍返回本地 v3；根因是 `MultiLevelCacheImpl` 的 Caffeine replacement 回调误删 `keysByEncoded`，使后续同实例失效降级 NOOP。`740d305` 已修复并保留 `target/upgrade-compatibility/20261222T073820Z-109/` 失败证据。本次以 old=`740d3052671823919aa7e3ebd8913fe9cfa6d04c`、new=`9180b2a8f13a3e2c679f07e2257507786c27cac5` 两个显式完整 Git hash 重跑，最终证据 `target/upgrade-compatibility/20261222T104059Z-95/result.properties` 为 PASS：独立构建两个 revision，五个 old-seed/new-upgrade/mixed-old/mixed-new/fresh-old-rollback JVM 阶段全 PASS，8份 fixtures 字节一致，旧写新读、新写旧读、双向缓存失效、双向 Bloom、Boot 3 expand-contract 和全新旧 JVM 回滚全部为 true；唯一 Surefire XML 为1项、0 failure/error/skipped。门禁现拒绝缺失、符号或短 revision，consumer 和测试类路径均来自 new Git archive；发布脚本负例契约通过。JDK17 下 `./mvnw -Pquality -Dinvoker.skip=true verify` 的30个模块 BUILD SUCCESS，996项单元测试0失败、2项环境 skip 未计通过，Invoker 明确跳过。正式 release、v2、Boot2/动态配置/Sentinel/Cluster 扩展及预生产仍未执行，ER-512 保持未完成。
+
+  **当前进度（2026-12-23）**：新增 Boot 3 Standalone/Sentinel/Cluster 五阶段、Boot 2 Standalone 三阶段与动态 expand-contract；证据校验器独立检查阶段、revision、真实模式和断言。Cluster 首轮因 Bloom 跨 slot 失败，改用 `{er512}`；第二轮订阅握手修正后，本地工作树三拓扑冒烟和 Boot 2 独立三阶段均通过。统一双 commit 入口仍需完整执行，正式 release、真实 v2、Linux/预生产仍未覆盖，保持未完成。
 
 - [x] **ER-527 为 Boot 3 装配增加 Boot 4 fail-closed 版本守卫**
   自动发现、全部公开入口的直接导入和 AOT 处理统一拒绝 Boot 4+ 与未知/非法版本，提供完整迁移诊断和 Boot 4.2.0 隔离 consumer；只明确不支持，不增加 Boot 4 支持声明。
@@ -513,16 +518,19 @@
   提供 Spring Data Redis/Jedis 迁移映射、容量估算、上线 checklist、告警处理、停机、密码轮换和回滚。
   **验收**：按文档可完成一次从旧客户端迁移和预生产上线演练。
   **当前进度（2026-12-15）**：迁移/生产手册、独立 namespace 示例、密码 fail-closed 回归及本地 Standalone ACL 轮换演练已交付；真实预生产的迁移、Alertmanager、Pod/SIGTERM、容量、滚动升级与备份恢复仍需外部环境签收，因此不勾选。
+  **外部阻断复核（2026-12-23）**：GO-01～GO-16 和五项预生产签收均未执行；生产手册已链接当日 NO-GO RC 评审。目标环境、执行人 A/B、业务负责人和原始证据未提供，不能由本地测试代签。
 
 ### 8.3 发布
 
 - [ ] **ER-520 执行 RC 硬门禁评审**
   汇总兼容、故障、soak、性能、安全、许可证、SBOM、签名、staging、文档和未解决问题。
   **验收**：无阻断缺陷；任何例外都有明确风险接受人和后续任务，不能口头跳过。
+  **当前进度（2026-12-23）**：新增 `docs/release-readiness.md`，按候选 commit 汇总各门禁并给出 NO-GO；15条漏洞、正式候选复验、签名/staging、外部 required checks、私密漏洞渠道和预生产签收均未关闭。当前只是评审草案，不是 RC 通过或风险接受。
 
 - [ ] **ER-521 准备 v1.0 正式发布**
   生成 Release Notes、升级指南、完整制品和校验信息；真实发布操作在获得项目所有者明确执行指令后进行。
   **验收**：发布内容与 RC 一致，版本号和坐标正确，发布结果可验证。
+  **当前进度（2026-12-23）**：新增 `docs/release-notes-v1.0.md` 并接入 README/release 导航；发布 workflow 增加两个不可变 upgrade commit、tag/new 绑定和 Boot 2/3 升级签名前置门禁。版本仍为 SNAPSHOT，真实坐标、签名制品、校验值、staging 和发布结果均不存在，保持未完成。
 
 - [x] **ER-522 建立 1.x 维护策略**
   定义补丁版本、安全修复、Boot2 legacy 支持边界、依赖升级和后续 Boot4 独立评估入口。

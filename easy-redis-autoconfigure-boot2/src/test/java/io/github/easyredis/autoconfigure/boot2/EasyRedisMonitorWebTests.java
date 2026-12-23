@@ -27,9 +27,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.HeaderWriterFilter;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -52,6 +56,15 @@ class EasyRedisMonitorWebTests {
 	@Test
 	void apiAndSpaRequireTheConfiguredRole() {
 		this.runner.run((context) -> {
+			SecurityFilterChain chain = context.getBean("easyRedisMonitorSecurityFilterChain",
+					SecurityFilterChain.class);
+			HeaderWriterFilter headerWriter = chain.getFilters()
+				.stream()
+				.filter(HeaderWriterFilter.class::isInstance)
+				.map(HeaderWriterFilter.class::cast)
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("Monitor chain must contain HeaderWriterFilter"));
+			assertThat(ReflectionTestUtils.getField(headerWriter, "shouldWriteHeadersEagerly")).isEqualTo(true);
 			MockMvc mvc = mvc(context);
 			mvc.perform(get("/easy-redis/monitor/api/overview")).andExpect(status().isUnauthorized());
 			mvc.perform(get("/easy-redis/monitor")).andExpect(status().isUnauthorized());
