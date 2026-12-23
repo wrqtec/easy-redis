@@ -60,11 +60,23 @@ run_trivy() {
 # The filesystem scan covers npm locks and other non-Maven inputs. The release
 # SBOM scan also covers Maven optional/test dependencies omitted by Trivy's
 # default filesystem development-dependency suppression.
+FS_STATUS=0
+SBOM_STATUS=0
 run_trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
     --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
-    "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/fs.sarif" .
-[[ -s "$REPORT_DIR/fs.sarif" ]] || { echo 'FAIL Trivy did not create the filesystem SARIF report' >&2; exit 1; }
+    "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/fs.sarif" . || FS_STATUS=$?
+if [[ ! -s "$REPORT_DIR/fs.sarif" ]]; then
+    echo 'FAIL Trivy did not create the filesystem SARIF report' >&2
+    if (( FS_STATUS == 0 )); then FS_STATUS=1; fi
+fi
 run_trivy sbom --severity HIGH,CRITICAL --exit-code 1 "${DB_ARGS[@]}" \
-    --format sarif --output "/src/$REPORT_REL/sbom.sarif" "/src/$SBOM_REL"
-[[ -s "$REPORT_DIR/sbom.sarif" ]] || { echo 'FAIL Trivy did not create the SBOM SARIF report' >&2; exit 1; }
+    --format sarif --output "/src/$REPORT_REL/sbom.sarif" "/src/$SBOM_REL" || SBOM_STATUS=$?
+if [[ ! -s "$REPORT_DIR/sbom.sarif" ]]; then
+    echo 'FAIL Trivy did not create the SBOM SARIF report' >&2
+    if (( SBOM_STATUS == 0 )); then SBOM_STATUS=1; fi
+fi
+if (( FS_STATUS != 0 || SBOM_STATUS != 0 )); then
+    printf 'FAIL Trivy scans: filesystem exit=%d, SBOM exit=%d\n' "$FS_STATUS" "$SBOM_STATUS" >&2
+    exit 1
+fi
 printf 'PASS Trivy filesystem and release SBOM scans: no HIGH/CRITICAL findings\n'

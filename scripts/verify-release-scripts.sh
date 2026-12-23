@@ -120,10 +120,15 @@ grep -q '/src/target/trivy/sbom.sarif /src/target/easy-redis-sbom.json' "$WORK/d
   fail "Trivy SBOM input/output paths are incorrect"
 [[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 2 ]] || \
   fail "both Trivy scans must return nonzero on HIGH/CRITICAL findings"
+: >"$WORK/docker.log"
 if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
-  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >/dev/null 2>&1; then
+  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >"$WORK/trivy-failure.log" 2>&1; then
   fail "Trivy wrapper accepted a HIGH/CRITICAL scanner failure"
 fi
+grep -q ' fs ' "$WORK/docker.log" || fail "filesystem scan was not invoked after a scanner failure"
+grep -q ' sbom ' "$WORK/docker.log" || fail "filesystem failure prevented the release SBOM scan"
+grep -q 'filesystem exit=1, SBOM exit=1' "$WORK/trivy-failure.log" || \
+  fail "Trivy wrapper did not preserve both scanner exit statuses"
 
 "$ROOT_DIR/scripts/verify-licenses.sh" --self-test >"$WORK/licenses.log" || \
   fail "license policy self-tests failed"

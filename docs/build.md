@@ -247,7 +247,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 
 `verify-licenses.sh` 对根组件和全部发布依赖执行显式 SPDX 允许列表及 `AND`/`OR`/`WITH` 表达式求值，缺失、未知名称或不合规许可证均失败，并生成带 SBOM/政策 SHA-256 的逐项报告。政策、当前范围及法律审查边界见 [第三方依赖许可证政策](security/license-policy.md)。
 
-`verify-trivy.sh` 使用固定 digest 的 Trivy 同时扫描工作区与聚合 SBOM；任一 HIGH/CRITICAL 即失败。Boot 2.7 当前剩余 OSS 无上兼容修复的 HIGH/CRITICAL 不通过本地 ignore 掩盖，逐项证据与未决处置见 [已知高危依赖与发布阻断](security/known-vulnerabilities.md)；必须记录正式风险接受或升级基线后再发布。
+`verify-trivy.sh` 使用固定 digest 的 Trivy 分别扫描工作区与聚合 SBOM，保存各自退出状态并检查两份 SARIF；任一项检出 HIGH/CRITICAL、扫描失败或报告缺失都不会跳过另一项，完成两项检查后汇总失败。Boot 2.7 当前剩余 OSS 无上兼容修复的 HIGH/CRITICAL 不通过本地 ignore 掩盖，逐项证据与未决处置见 [已知高危依赖与发布阻断](security/known-vulnerabilities.md)；必须记录正式风险接受或升级基线后再发布。
 
 不修改当前工作树的双副本可复现验证：
 

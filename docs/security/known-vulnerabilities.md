@@ -26,7 +26,7 @@
 
 这些结果不能被“Starter 默认关闭”“仅库依赖”或“未启动 Web 容器”整体驳回。逐条源码可达性分析只能作为正式风险接受的输入，不能代替升级，也不能把不相关模块的扫描结果删除。
 
-Boot 2 的一个 Security CVE 虽可由 5.7.16 修复，但同线仍有只列出 6.x/7.x 修复版本的 CRITICAL；只升级单个包不能解除整条依赖线阻断。Boot 3.5.16 的两条 spring-webmvc 6.2.19 CRITICAL 在当前扫描中也只列出 7.0.9，意味着现有 6.2 OSS 线没有可直接宣称的无升级修复。应通过项目所有者批准的兼容升级计划、充分的逐条源码调用链证据，或有负责人和到期日的书面风险接受处置；不得以临时忽略、静默改扫描范围或临时切换到未认证 Boot 4 来规避。
+Trivy 报告虽为 Security CVE-2025-22228 列出 5.7.16 / 5.8.18 等修复版本，但 2026-12-22 核验 Maven Central 与 Spring 公开发布记录后确认：公开 5.7 线最新为 5.7.14、5.8 线最新为 5.8.16，5.7.16 BOM 请求返回 404，不能执行不存在的兼容补丁，也不能把仍低于报告修复版本的 5.8.16 当成修复。同线其余漏洞仍只列出 6.x/7.x 修复版本；Boot 3.5.16 的两条 spring-webmvc 6.2.19 CRITICAL 也只列出 7.0.9。应通过项目所有者批准的兼容升级计划、充分的逐条源码调用链证据，或有负责人和到期日的书面风险接受处置；不得以临时忽略、静默改扫描范围或临时切换到未认证 Boot 4 来规避。
 
 **ER-510 仍保持未完成，ER-520 发布门禁不能通过。** 本文件没有项目所有者签署的风险接受，也不把未来版本修复日期当作当前已修复。
 
@@ -42,6 +42,13 @@ Boot 2 的一个 Security CVE 虽可由 5.7.16 修复，但同线仍有只列出
 - 缺失 SARIF、数据库下载失败和 Docker 不可用仍然失败，不能当作“无漏洞”。
 
 门禁已经 fail-closed，不等于漏洞已经修复。
+
+### 2.1 2026-12-22 双扫描与可达性复核
+
+- 真实复扫又发现 `set -e` 会在 FS 返回 1 后跳过 SBOM。`scripts/verify-trivy.sh` 现分别保存 FS/SBOM 退出状态，始终执行两项扫描并检查各自 SARIF，最后汇总失败；`scripts/verify-release-scripts.sh` 新增“第一次扫描失败仍执行第二次”的负例，完整发布脚本契约通过。
+- JDK 17 重建 SBOM（SHA-256 `f3c77e8db417a5b5f96911c1ee59a3b8864270e7cfe9504bd5205bdb9e08eeae`）后，完整复扫和独立重复复扫均得到 FS 0 条、SBOM 15 条，两份 SARIF 哈希分别稳定为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45` 和 `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`。最终日志 `target/er510-review-20261222-complete.log` 为 `filesystem exit=0, SBOM exit=1`，不是安全 PASS。
+- 首次冷启动 FS 报告曾有 5 条 HIGH，全部属于上述 SBOM 15 条子集；保留 `target/er510-review-20261222/fs.sarif` 作为差异证据，不据此减少阻断项。
+- 全仓库 Java 源码没有 `BCryptPasswordEncoder` 或 `PasswordEncoder` 引用；Boot 2 依赖树确认 `spring-security-crypto:5.7.14` 由 `spring-security-core:5.7.14:test` 引入，optional `spring-security-config` / `spring-security-web` 为 compile 路径。该可达性信息只供所有者评估 CVE-2025-22228，不删除扫描结果，也不代表其余 14 条不可达。
 
 ## 3. 可接受处置的最低证据
 
