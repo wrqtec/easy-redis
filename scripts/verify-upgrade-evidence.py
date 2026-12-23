@@ -106,9 +106,28 @@ def verify_stages(root, topology, stages, args):
             require(properties, "realRedisMode", topology, context)
 
 
+def verify_mixed_readiness(root, topology):
+    for filename in ("old-mixed-old.properties", "new-mixed-new.properties"):
+        relative = Path(topology) / "stages" / filename
+        properties = load(root, relative)
+        context = str(relative)
+        if topology == "CLUSTER":
+            require(properties, "cacheReadiness", "PEER_READY_PLUS_REAL_INVALIDATION", context)
+        else:
+            require(properties, "cacheReadiness", "TWO_SUBSCRIBERS", context)
+            subscribers = require(properties, "cacheSubscriptionSubscribers", None, context)
+            try:
+                count = int(subscribers)
+            except ValueError:
+                fail(f"{context} cacheSubscriptionSubscribers is not an integer: {subscribers!r}")
+            if count < 2:
+                fail(f"{context} cacheSubscriptionSubscribers expected >= 2, got {count}")
+
+
 def verify_boot3(root, args):
     for topology in TOPOLOGIES:
         verify_stages(root, topology, BOOT3_STAGES, args)
+        verify_mixed_readiness(root, topology)
         relative = Path(topology) / "stages" / "summary.properties"
         summary = load(root, relative)
         verify_summary(summary, args, BOOT3_ASSERTIONS, str(relative))
@@ -166,6 +185,12 @@ def self_test_fixture(root, consumer, args):
             }
             if topology:
                 values["realRedisMode"] = topology
+                if mode.startswith("mixed-"):
+                    if topology == "CLUSTER":
+                        values["cacheReadiness"] = "PEER_READY_PLUS_REAL_INVALIDATION"
+                    else:
+                        values["cacheReadiness"] = "TWO_SUBSCRIBERS"
+                        values["cacheSubscriptionSubscribers"] = "2"
             prefix = Path(topology) if topology else Path()
             write_fixture(root, prefix / "stages" / filename, values)
         summary = dict(common)
@@ -217,6 +242,13 @@ def self_test():
         stage.write_text(stage.read_text(encoding="utf-8").replace("revision=old-revision",
                          "revision=" + args.new_revision), encoding="utf-8")
         expect_rejection(lambda: verify_boot3(wrong, args))
+
+        missing_readiness = root / "missing-readiness"
+        shutil.copytree(root / "valid-boot3", missing_readiness)
+        stage = missing_readiness / "CLUSTER" / "stages" / "old-mixed-old.properties"
+        stage.write_text("".join(line for line in stage.read_text(encoding="utf-8").splitlines(keepends=True)
+                         if not line.startswith("cacheReadiness=")), encoding="utf-8")
+        expect_rejection(lambda: verify_boot3(missing_readiness, args))
 
         false_assertion = root / "false-assertion"
         shutil.copytree(root / "valid-boot2", false_assertion)

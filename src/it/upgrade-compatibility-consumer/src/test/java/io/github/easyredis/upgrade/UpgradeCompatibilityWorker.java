@@ -163,14 +163,16 @@ public final class UpgradeCompatibilityWorker {
 				try (MultiLevelCache<String, String> cache = MultiLevelCaches
 					.<String, String>builder(client, CACHE_NAME, key -> {
 						this.loaderCalls.incrementAndGet();
-						throw new IllegalStateException("Loader must not be called for pre-populated compatibility data");
+						throw new IllegalStateException(
+								"Loader must not be called for pre-populated compatibility data");
 					})
 					.serializer(serializer)
 					.keyEncoder(CacheKeyEncoder.stringKeys())
 					.valueType(String.class)
 					.settings(settings)
 					.build();
-						BloomFilter bloom = BloomFilters.open(client, BLOOM_NAME, BloomFilterSettings.of(1000, 0.01, 7))) {
+						BloomFilter bloom = BloomFilters.open(client, BLOOM_NAME,
+								BloomFilterSettings.of(1000, 0.01, 7))) {
 					switch (this.mode) {
 						case "seed" -> seed(client, cache, bloom, result);
 						case "upgrade" -> upgrade(client, cache, bloom, context, result);
@@ -227,7 +229,7 @@ public final class UpgradeCompatibilityWorker {
 	private void mixedOld(EasyRedisClient client, MultiLevelCache<String, String> cache, BloomFilter bloom,
 			Properties result) throws Exception {
 		require("new-value".equals(cache.get(CACHE_KEY).getValue()), "Mixed old JVM could not warm new value");
-		result.setProperty("cacheSubscriptionSubscribers", Long.toString(awaitCacheSubscriptions(client)));
+		awaitMixedCacheReady(client, result);
 		this.files.marker("old-mixed.ready", "old cache warmed");
 		this.files.awaitMarker("new-mixed.ready");
 		long oldVersion = cache.put(CACHE_KEY, "old-mixed-value");
@@ -248,7 +250,7 @@ public final class UpgradeCompatibilityWorker {
 	private void mixedNew(EasyRedisClient client, MultiLevelCache<String, String> cache, BloomFilter bloom,
 			Properties result) throws Exception {
 		require("new-value".equals(cache.get(CACHE_KEY).getValue()), "Mixed new JVM could not warm new value");
-		result.setProperty("cacheSubscriptionSubscribers", Long.toString(awaitCacheSubscriptions(client)));
+		awaitMixedCacheReady(client, result);
 		this.files.marker("new-mixed.ready", "new cache warmed");
 		String oldWrite = this.files.awaitMarker("old-mixed.put.done");
 		awaitCacheValue(cache, "old-mixed-value", oldWrite);
@@ -305,22 +307,32 @@ public final class UpgradeCompatibilityWorker {
 		result.setProperty("contractedCommandTimeout", "4s");
 	}
 
+	private void awaitMixedCacheReady(EasyRedisClient client, Properties result) throws Exception {
+		if (this.topology.getMode() == RedisDeploymentMode.CLUSTER) {
+			String peer = "old".equals(this.side) ? "new" : "old";
+			this.files.marker(this.side + "-mixed.cache-ready",
+					"synchronous subscribe and initial cache read complete");
+			this.files.awaitMarker(peer + "-mixed.cache-ready");
+			result.setProperty("cacheReadiness", "PEER_READY_PLUS_REAL_INVALIDATION");
+			return;
+		}
+		result.setProperty("cacheSubscriptionSubscribers", Long.toString(awaitCacheSubscriptions(client)));
+		result.setProperty("cacheReadiness", "TWO_SUBSCRIBERS");
+	}
+
 	private long awaitCacheSubscriptions(EasyRedisClient client) throws InterruptedException {
 		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
 		long subscribers = 0;
-		boolean cluster = this.topology.getMode() == RedisDeploymentMode.CLUSTER;
-		long requiredSubscribers = cluster ? 1 : 2;
 		while (System.nanoTime() < deadline) {
 			subscribers = client.pubSub()
 				.publish(CACHE_NAME + ":easyredis:cache:invalidate", "er512-subscription-ready:0");
-			if (subscribers >= requiredSubscribers) {
+			if (subscribers >= 2) {
 				return subscribers;
 			}
 			Thread.sleep(50);
 		}
 		throw new IllegalStateException(this.side + " JVM observed only " + subscribers
-				+ " ready cache subscriptions; required local signal=" + requiredSubscribers
-				+ "; Cluster readiness additionally requires both revision markers and real invalidation reads");
+				+ " ready cache subscriptions; both revision subscriptions are required before mixed writes");
 	}
 
 	private void awaitCacheValue(MultiLevelCache<String, String> cache, String expected, String writeEvidence)

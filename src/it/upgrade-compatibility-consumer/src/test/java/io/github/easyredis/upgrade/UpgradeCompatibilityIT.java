@@ -43,7 +43,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-/** Drives two immutable Git-revision dependency classpaths against real Redis topologies. */
+/**
+ * Drives two immutable Git-revision dependency classpaths against real Redis topologies.
+ */
 class UpgradeCompatibilityIT {
 
 	private static final List<String> FIXTURES = List.of(
@@ -92,16 +94,15 @@ class UpgradeCompatibilityIT {
 		Properties overall = UpgradeCompatibilityWorkerClient.properties("status", "PASS", "oldCommit", this.oldCommit,
 				"newCommit", this.newCommit, "oldRevision", this.oldRevision, "newRevision", this.newRevision,
 				"formatVersion", "1", "artifactKind", "GIT_REVISION_NOT_RELEASE", "fixturesByteIdentical", "true",
-				"rollbackBarrier", "NOT_REQUIRED_BOTH_FORMATS_V1", "topologyCount",
-				Integer.toString(TOPOLOGIES.size()), "realRedisModes",
-				TOPOLOGIES.stream().map(Enum::name).collect(Collectors.joining(",")));
+				"rollbackBarrier", "NOT_REQUIRED_BOTH_FORMATS_V1", "topologyCount", Integer.toString(TOPOLOGIES.size()),
+				"realRedisModes", TOPOLOGIES.stream().map(Enum::name).collect(Collectors.joining(",")));
 		for (RedisDeploymentMode mode : TOPOLOGIES) {
 			Properties topology = runTopology(mode);
 			overall.setProperty("topology." + mode.name() + ".status", topology.getProperty("status"));
 			for (String assertion : ASSERTIONS) {
 				String aggregate = overall.getProperty(assertion, "true");
-				overall.setProperty(assertion,
-						Boolean.toString(Boolean.parseBoolean(aggregate) && "true".equals(topology.getProperty(assertion))));
+				overall.setProperty(assertion, Boolean
+					.toString(Boolean.parseBoolean(aggregate) && "true".equals(topology.getProperty(assertion))));
 			}
 		}
 		for (String assertion : ASSERTIONS) {
@@ -117,7 +118,8 @@ class UpgradeCompatibilityIT {
 		Files.createDirectories(stages);
 		for (String stage : List.of("old-seed.properties", "new-upgrade.properties", "old-mixed-old.properties",
 				"new-mixed-new.properties", "old-rollback.properties")) {
-			assertFalse(Files.exists(stages.resolve(stage)), "Evidence directory must not contain stale stage " + stage);
+			assertFalse(Files.exists(stages.resolve(stage)),
+					"Evidence directory must not contain stale stage " + stage);
 		}
 
 		try (RedisTestEnvironment redis = RedisTestEnvironment.start(mode)) {
@@ -209,10 +211,17 @@ class UpgradeCompatibilityIT {
 			assertEquals("0", stage.getProperty("loaderCalls"));
 			assertEquals(topology.getMode().name(), stage.getProperty("realRedisMode"));
 		}
-		assertTrue(Long.parseLong(oldMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
-				"Old mixed writer ran before both Redis subscriptions were ready");
-		assertTrue(Long.parseLong(newMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
-				"New mixed writer ran before both Redis subscriptions were ready");
+		if (topology.getMode() == RedisDeploymentMode.CLUSTER) {
+			for (Properties stage : List.of(oldMixed, newMixed)) {
+				assertEquals("PEER_READY_PLUS_REAL_INVALIDATION", stage.getProperty("cacheReadiness"));
+			}
+		}
+		else {
+			assertTrue(Long.parseLong(oldMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
+					"Old mixed writer ran before both Redis subscriptions were ready");
+			assertTrue(Long.parseLong(newMixed.getProperty("cacheSubscriptionSubscribers")) >= 2,
+					"New mixed writer ran before both Redis subscriptions were ready");
+		}
 
 		Properties summary = UpgradeCompatibilityWorkerClient.properties("status", "PASS", "oldWriteNewRead",
 				upgrade.getProperty("oldWriteNewRead"), "newWriteOldRead", rollback.getProperty("newWriteOldRead"),
