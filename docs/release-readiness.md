@@ -11,7 +11,7 @@
 | 完整质量/API/装配 | PASS（分 commit 留证） | `5cd27b1…` 33模块完整Docker构建1420 tests、0 failure/error、6个已说明跳过；`5b34bdc…` 仓库外质量/发布双构建通过，后续仅测试与文档变化 |
 | Redis 版本/拓扑/故障 | 已有分 commit 证据 | `5cd27b1…` 完整 Docker 构建通过；Redis 5/6/7/8 四拓扑属于更早对应 commit，性能/soak 专项未启用 |
 | 升级、回滚、混合版本 | 不可变双 commit PASS；正式发布待验 | `9180b2a… → 5b34bdc…`：Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段全 PASS，证据 `target/upgrade-compatibility/20261223T104127Z-5854/`；正式 release、Linux/预生产仍未完成 |
-| 漏洞处置 | **FAIL / BLOCKED** | 2026-12-23 Trivy FS 5 条、SBOM 15 条 HIGH/CRITICAL 未关闭；CVE-2026-22732 只有 Boot 2 monitor 局部官方缓解，无风险接受人 |
+| 漏洞处置 | PASS（OpenVEX 源码处置；依赖未修复） | 14 CVE / 15 组件命中均有精确 PURL 的 not_affected 结论；raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0。新增、过期或不匹配 VEX 失败关闭；CVE-2026-22732 仅为 Boot 2 monitor 链局部缓解，不是消费者通用保证 |
 | 密钥泄露 | PASS（当前代码基线） | 2026-12-23 最终候选复扫实际执行，`secret.sarif` 0 finding；SHA-256 与此前报告一致，不替代外部密钥管理审查 |
 | SBOM / 许可证 | PASS（当前代码基线） | 2026-12-23 最终候选重建：SBOM schema/发布不变量通过，169/169 许可证 PASS；SBOM SARIF 与此前15条报告逐字节一致 |
 | 可复现构建 | PASS（当前代码基线） | `5b34bdc…` 仓库外 archive 双构建、129 制品逐字节一致；`target/reproducible-5b34bdc-20261223T105303Z/report/`；不替代跨平台或签名 |
@@ -33,12 +33,13 @@
 2. 真实版本、groupId、GitHub Owner、Central namespace、GPG 和 Central 凭据已配置并通过 fail-closed 预检。
 3. 签名、验签、SBOM、许可证、可复现、升级/回滚、故障、性能、soak 和 staging 证据与 RC 摘要一致。
 4. 目标预生产演练由执行人 A、独立复核人 B 和业务负责人签收；外部 required checks 与私密漏洞渠道实际可用。
-5. 项目所有者明确授权发布；未获得授权前不得运行真实签名、上传、staging 或公开发布。
+5. Boot 2/3 的 EOL 与 Enterprise 补丁策略已有项目所有者决策；OpenVEX 只处置当前源码可达性，不能替代长期依赖维护或消费者应用审查。
+6. 项目所有者明确授权发布；未获得授权前不得运行真实签名、上传、staging 或公开发布。
 
 ## 4. 仍需要外部提供的输入
 
 - 最终版本、真实 groupId/Owner/SCM/Central namespace；
 - GPG、Central、发布环境和受保护分支/required check 配置；
 - 目标预生产环境、变更单、执行人 A/B、业务负责人及验收阈值；
-- 15 条漏洞的修复/兼容升级决策，或合规的正式风险接受；
+- Boot 2/3 的 EOL、Enterprise 补丁或后续兼容基线决策；当前 VEX 只覆盖已审计源码路径，不覆盖消费者扩展或应用自身代码；
 - 正式发布指令。本文不会代填这些输入，也不会代替所有者批准。

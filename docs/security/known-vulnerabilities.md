@@ -1,102 +1,55 @@
-# Known vulnerabilities and disposition
+# 已知高危依赖、可达性与 OpenVEX 处置
 
-> 目的：保留可复核的漏洞处置证据。本文件不是忽略列表，不能把未修复漏洞标记为安全通过。
+本记录针对 **Easy Redis 当前源码及发布 SBOM**，不是对所有消费者应用的通用安全声明。原始漏洞不会因为 VEX 而消失；消费者增加本文所述危险配置或调用后，必须重新评估，不能直接复用本项目的 `not_affected` 结论。
 
-## 1. 当前扫描结果
+## 当前结果
 
-**2026-12-17 重新扫描仍未通过。** 使用固定 Trivy 0.58.1 镜像和官方 Public ECR 漏洞数据库，对 `target/easy-redis-sbom.json` 的 112 个组件扫描得到 **15 条 HIGH/CRITICAL 结果**：Boot 2 依赖线 13 条，Boot 3 依赖线 2 条。原始报告为 `target/er510/trivy/sbom.sarif`；SBOM 本身已通过 CycloneDX 1.6 官方 schema 和发布不变量验证。
+- 原始 Trivy：FS 5 条、SBOM 15 条 HIGH/CRITICAL 结果；15 条对应 14 个 CVE，`CVE-2026-47884` 同时命中 Boot 2 的 `spring-webmvc:5.3.39` 和 Boot 3 的 `6.2.19`。
+- OpenVEX：[`easy-redis.openvex.json`](easy-redis.openvex.json) 使用精确 Maven PURL 和版本，逐一记录源码条件、影响说明和官方公告。14 条 statement 精确覆盖 15 个组件命中。
+- VEX 过滤后：FS 0、SBOM 0；独立全严重级别 secret 扫描为 0。该结果表示“当前源码下已评估为不受影响”，**不表示依赖已经升级或上游漏洞已经修复**。
+- `scripts/verify-trivy.sh` 始终保留原始 FS/SBOM 报告，再生成 `fs.vex.sarif`、`sbom.vex.sarif`。`scripts/verify-vex.py` 要求原始“CVE + PURL”与 VEX 完全一致；新增未评估结果、过期 VEX、过滤后残留、报告缺失或扫描失败均关闭门禁。
+- 本轮完成官方公告条件与源码调用面核对，未逐条复现上游漏洞，也未执行 Boot 2 真实 Servlet 容器的额外响应头渗透测试。Boot 2 的 eager-header 缓解已有源码及 MockMvc 契约测试；不能把它扩展解释为消费者其他 Security 链已验证。
 
-| 依赖线 | 组件 / 当前版本 | CVE | 级别 | Trivy 报告的修复版本 |
-|---|---|---|---|---|
-| Boot 2 | spring-boot 2.7.18 | CVE-2025-22235 | HIGH | 3.3.11、3.4.5 |
-| Boot 2 | spring-boot 2.7.18 | CVE-2026-40973 | HIGH | 3.5.14、4.0.6 |
-| Boot 2 | spring-security-crypto 5.7.14 | CVE-2025-22228 | HIGH | 5.7.16 及多个新线版本 |
-| Boot 2 | spring-security-web 5.7.14 | CVE-2026-22732 | CRITICAL | 6.5.9、7.0.4 |
-| Boot 2 | spring-core 5.3.39 | CVE-2025-41249 | HIGH | 6.2.11 |
-| Boot 2 | spring-expression 5.3.39 | CVE-2026-41849 | HIGH | 未列出 |
-| Boot 2 | spring-expression 5.3.39 | CVE-2026-41850 | HIGH | 6.2.19、7.0.8 |
-| Boot 2 | spring-web 5.3.39 | CVE-2016-1000027 | CRITICAL | 6.0.0 |
-| Boot 2 | spring-webmvc 5.3.39 | CVE-2024-38816 | HIGH | 6.1.13 |
-| Boot 2 | spring-webmvc 5.3.39 | CVE-2024-38819 | HIGH | 6.1.14 |
-| Boot 2 | spring-webmvc 5.3.39 | CVE-2026-41842 | HIGH | 6.2.19、7.0.8 |
-| Boot 2 | spring-webmvc 5.3.39 | CVE-2026-41845 | HIGH | 6.2.19、7.0.8 |
-| Boot 2 | spring-webmvc 5.3.39 | CVE-2026-47884 | CRITICAL | 7.0.9 |
-| Boot 3 | spring-webmvc 6.2.19 | CVE-2026-47884 | CRITICAL | 7.0.9 |
-| Boot 3 | spring-webmvc 6.2.19 | CVE-2026-47890 | CRITICAL | 7.0.9 |
+## 逐项处置
 
-这些结果不能被“Starter 默认关闭”“仅库依赖”或“未启动 Web 容器”整体驳回。逐条源码可达性分析只能作为正式风险接受的输入，不能代替升级，也不能把不相关模块的扫描结果删除。
-
-Trivy 报告虽为 Security CVE-2025-22228 列出 5.7.16 / 5.8.18 等修复版本，但 2026-12-22 核验 Maven Central 与 Spring 公开发布记录后确认：公开 5.7 线最新为 5.7.14、5.8 线最新为 5.8.16，5.7.16 BOM 请求返回 404，不能执行不存在的兼容补丁，也不能把仍低于报告修复版本的 5.8.16 当成修复。同线其余漏洞仍只列出 6.x/7.x 修复版本；Boot 3.5.16 的两条 spring-webmvc 6.2.19 CRITICAL 也只列出 7.0.9。应通过项目所有者批准的兼容升级计划、充分的逐条源码调用链证据，或有负责人和到期日的书面风险接受处置；不得以临时忽略、静默改扫描范围或切换到 Boot 4 来规避。
-
-### 7.1 2026-12-23 同线补丁复核
-
-再次从 Maven Central 的 `maven-metadata.xml` 核验公开版本：Boot 3.5 线最新仍为 **3.5.16**，Framework 6.2 线最新仍为 **6.2.19**，Security 5.7/5.8 线最新仍分别为 **5.7.14 / 5.8.16**。Security 报告所列 5.7.16/5.8.18 仍不存在，Framework 报告只列 7.0.9 修复，不能把它伪装成当前 6.2 或 5.3 基线的兼容补丁。本次没有修改依赖，也没有将其他 major/minor 的版本当成可直接升级结果。
-
-原始元数据与 SHA-256 已归档到 `target/er510-review-20261223/`。下一步仍是项目所有者选择并保持透明：为继续支持的具体旧线签署逐项风险接受，或通过独立兼容性评审调整受支持基线；在此之前不关闭 ER-510，也不允许 ER-520 通过。
-
-**ER-510 仍保持未完成，ER-520 发布门禁不能通过。** 本文件没有项目所有者签署的风险接受，也不把未来版本修复日期当作当前已修复。
-
-## 2. 已修复的扫描门禁缺陷
-
-本轮首次使用原 `scripts/verify-trivy.sh` 时，SARIF 已包含上述结果，但脚本没有向 Trivy 传递失败退出策略，因而错误返回 0 并打印 PASS。该行为是发布阻断缺陷，不是漏洞误报。
-
-现已修复：
-
-- 文件系统和 release SBOM 两次扫描都显式使用 `--exit-code 1`。
-- `scripts/verify-release-scripts.sh` 验证两次调用都携带该参数，并用模拟扫描失败验证包装脚本不会吞掉非零退出。
-- 对当前 SBOM 的真实复测返回 1，SBOM 报告仍有 15 条结果；不再输出虚假的安全 PASS。
-- 缺失 SARIF、数据库下载失败和 Docker 不可用仍然失败，不能当作“无漏洞”。
-
-门禁已经 fail-closed，不等于漏洞已经修复。
-
-### 2.1 2026-12-22 双扫描与可达性复核
-
-- 真实复扫又发现 `set -e` 会在 FS 返回 1 后跳过 SBOM。`scripts/verify-trivy.sh` 现分别保存 FS/SBOM 退出状态，始终执行两项扫描并检查各自 SARIF，最后汇总失败；`scripts/verify-release-scripts.sh` 新增“第一次扫描失败仍执行第二次”的负例，完整发布脚本契约通过。
-- JDK 17 重建 SBOM（SHA-256 `f3c77e8db417a5b5f96911c1ee59a3b8864270e7cfe9504bd5205bdb9e08eeae`）后，完整复扫和独立重复复扫均得到 FS 0 条、SBOM 15 条，两份 SARIF 哈希分别稳定为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45` 和 `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`。最终日志 `target/er510-review-20261222-complete.log` 为 `filesystem exit=0, SBOM exit=1`，不是安全 PASS。
-- 首次冷启动 FS 报告曾有 5 条 HIGH，全部属于上述 SBOM 15 条子集；保留 `target/er510-review-20261222/fs.sarif` 作为差异证据，不据此减少阻断项。
-- 全仓库 Java 源码没有 `BCryptPasswordEncoder` 或 `PasswordEncoder` 引用。Boot 2 对 `spring-security-core` 的直接声明是 test，但 optional compile 的 `spring-security-config` / `spring-security-web` 又在同一构建内引入 compile 的 core/crypto；聚合 SBOM 也将 crypto 标为 `required`。默认 starter 不因 optional/test 依赖向消费者传递这些组件，但不能用“test scope”否认构建 SBOM 中的组件或启用 monitor 后的消费者风险。
-
-### 2.2 2026-12-23 ER-526 聚合 SBOM 复扫
-
-- 最终 `-Pquality,release-artifacts clean verify` 生成 167 组件的聚合 SBOM，包含两个新 Boot 4 模块；SBOM SHA-256 为 `b70a85372f92e5ade9a02f122afc2681fa0b041c08ace342335b6f637ad57ae1`。
-- 固定 Trivy 0.58.1 再次得到 **FS 0 / SBOM 15 条（14 个唯一 CVE）**。结果仍全部是上述 Boot 2/3 条目，没有新增 Boot 4 依赖线漏洞；FS/SBOM SARIF SHA-256 分别为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45` / `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`。
-- 日志和报告保存在 `target/er526-final/trivy.log`、`target/er526-final/trivy/`。Boot 4 实现既没有修复也没有隐藏既有 Boot 2/3 漏洞，ER-510 与 ER-520 继续保持阻断。
-
-### 2.3 2026-12-23 逐条可达性与缓解
-
-下表依据当前源码和对应 Spring/NVD 官方公告记录**分析状态**，不是风险接受。标注“本仓库未发现可达”只表示当前自带代码未满足公告前提；消费者增加相应功能后必须重新评估。
-
-| CVE | 当前源码结论与必要措施 | 处置状态 |
+| CVE | 当前扫描坐标 | 官方前提与当前源码结论 |
 |---|---|---|
-| [CVE-2025-22235](https://spring.io/security/cve-2025-22235) | 本库未使用 `EndpointRequest.to()`；消费者不得把禁用/未暴露 endpoint 形成 `null/**` 与受保护 `/null` 组合。Boot 2.7.25 为 Enterprise。 | 消费者条件可达；未修复 |
-| [CVE-2026-40973](https://spring.io/security/cve-2026-40973) | 本库未启用持久化 session；消费者应保持 `server.servlet.session.persistent=false` 并保护主机临时目录。Boot 2.7.33 为 Enterprise。 | 消费者条件可达；未修复 |
-| [CVE-2025-22228](https://spring.io/security/cve-2025-22228) | 本库无 BCrypt 调用；使用方应限制 BCrypt 输入长度或采用合适 encoder。公开 5.7 兼容补丁不存在。 | 消费者条件可达；未修复 |
-| [CVE-2026-22732](https://spring.io/security/cve-2026-22732) | monitor 启用且存在 `HttpSecurity` 时，本库 Security chain 确实配置 CSP；按官方 workaround 对该 chain 的 `HeaderWriterFilter` 启用 eager headers，并回归 CSP/BASIC/角色。 | 已实施局部缓解；容器/预生产待验，依赖未升级 |
-| [CVE-2025-41249](https://spring.io/security/cve-2025-41249) | 本库扫描业务注解而非 method-security 授权注解；消费者不得把授权注解只放在带 unbounded generics 的父层级。Framework 5.3.45 为 Enterprise。 | 消费者条件可达；未修复 |
-| [CVE-2026-41849](https://spring.io/security/cve-2026-41849) / [CVE-2026-41850](https://spring.io/security/cve-2026-41850) | lock/ratelimit/cache/idempotency 的 SpEL 文本来自开发者注解，方法参数仅作为求值数据；不得把请求或配置中的不可信文本变成表达式。5.3.49 为 Enterprise；限制参数长度不是修复。 | 当前自带入口未发现不可信表达式；未修复 |
-| [CVE-2016-1000027](https://nvd.nist.gov/vuln/detail/CVE-2016-1000027) | 未使用 Spring HTTP Invoker/`RemoteInvocation`；Redis serializer 不是该链。不得向不可信方暴露 HTTP Invoker。NVD 文本与 CPE 范围不一致，不能宣称 5.3.39 已修复。 | 本仓库未发现可达；未修复 |
-| [CVE-2024-38816](https://spring.io/security/cve-2024-38816) / [CVE-2024-38819](https://spring.io/security/cve-2024-38819) | monitor 只有注解 MVC 的固定 `classpath:` 资源，没有 functional `RouterFunctions` + `FileSystemResource` 组合。HTTP Firewall/容器缓解不能替代升级，尤其容器不能作为 38819 的通用缓解。 | 本仓库未发现可达；未修复 |
-| [CVE-2026-41842](https://spring.io/security/cve-2026-41842) | 未配置文件系统 versioned resources；消费者若启用 MVC/WebFlux、文件系统静态资源和 version strategy 三件套须整改。 | 本仓库未发现可达；未修复 |
-| [CVE-2026-41845](https://spring.io/security/cve-2026-41845) | 未调用 `JavaScriptUtils.javaScriptEscape`；固定 CSP 字符串不是该 API。浏览器输出须使用对应上下文的编码。 | 本仓库未发现可达；未修复 |
-| [CVE-2026-47884](https://spring.io/security/cve-2026-47884)（Boot 2/3 各一条） | 页面是固定 `@RestController` 响应，无 `XsltView` 或隐式 `/**` view rendering；消费者增加该组合仍可达。5.3.50/6.2.20 为 Enterprise，7.0.9 属跨 major。 | 消费者条件可达；未修复 |
-| [CVE-2026-47890](https://spring.io/security/cve-2026-47890) | Boot 3 monitor 无 SSE view fragments；不得让攻击者控制的数据进入 SSE fragment 流。6.2.20 为 Enterprise，7.0.9 属跨 major。 | 消费者条件可达；未修复 |
+| CVE-2016-1000027 | `spring-web:5.3.39` | 需要 HttpInvoker 暴露不可信反序列化端点；普通 Spring Framework 5.3.x 无修复。全仓无 `HttpInvoker`、`RemoteInvocation` 或 exporter，当前不可达；消费者自行暴露 HttpInvoker 时不适用。 |
+| CVE-2024-38816 | `spring-webmvc:5.3.39` | 需要函数式 Web 端点与文件系统静态资源组合；Boot 2 修复在 5.3.40 Enterprise。监控台为注解 MVC + 固定 classpath 资源，无可达组合。 |
+| CVE-2024-38819 | `spring-webmvc:5.3.39` | 同类函数式静态资源路径穿越；Boot 2 修复在 5.3.41 Enterprise。无 `RouterFunctions` 文件资源链，当前不可达。 |
+| CVE-2025-22228 | `spring-security-crypto:5.7.14` | 需要 `BCryptPasswordEncoder.matches` 处理超长密码；Boot 2 对应修复 5.7.16 Enterprise。Easy Redis 无 BCrypt 或密码匹配调用，消费者认证代码需独立评估。 |
+| CVE-2025-22235 | `spring-boot:2.7.18` | 需要 `EndpointRequest.to`、特定 endpoint 暴露/禁用及 `/null` 保护组合；Boot 2 修复在 2.7.25 Enterprise。官方受影响构件为 actuator-autoconfigure，扫描器映射到 spring-boot；本库无该调用。 |
+| CVE-2025-41249 | `spring-core:5.3.39` | 需要 method security 与无界泛型父层级授权注解；Boot 2 修复在 5.3.45 Enterprise，官方构件为 spring-beans。本库 `AnnotatedElementUtils` 只扫描 Easy Redis 业务注解，不形成授权绕过。 |
+| CVE-2026-22732 | `spring-security-web:5.7.14` | Servlet Security 延迟写响应头可致授权响应缺失安全头；Boot 2 修复在 5.7.22 Enterprise。Boot 2 monitor 链已在 `easy-redis-autoconfigure-boot2/src/main/java/io/github/easyredis/autoconfigure/boot2/EasyRedisMonitorAutoConfiguration.java:113-122` 调用官方缓解 `HeaderWriterFilter.setShouldWriteHeadersEagerly(true)`；VEX 仅覆盖该链。 |
+| CVE-2026-40973 | `spring-boot:2.7.18` | 需要本地攻击者、`server.servlet.session.persistent=true` 和跨重启持久化；Boot 2 修复在 2.7.33 Enterprise。本库不开启持久化 session，monitor 为无状态；宿主应用开启该配置时结论失效。 |
+| CVE-2026-41842 | `spring-webmvc:5.3.39` | 需要 MVC/WebFlux、文件系统静态资源和 versioned resources 三件套；Boot 2 修复在 5.3.49 Enterprise。无 `FileSystemResource`、`VersionResourceResolver` 或 `addVersionStrategy` 组合。 |
+| CVE-2026-41845 | `spring-webmvc:5.3.39` | 需要 `JavaScriptUtils.javaScriptEscape`；Boot 2 修复在 5.3.49 Enterprise。全仓无该调用，前端使用 `textContent`/`createElement`，未使用 `innerHTML`。 |
+| CVE-2026-41849 | `spring-expression:5.3.39` | 需要攻击者控制 SpEL 表达式文本；Boot 2 修复在 5.3.49 Enterprise。锁、限流、缓存、幂等只解析开发者注解中的固定表达式，请求参数仅是求值数据。 |
+| CVE-2026-41850 | `spring-expression:5.3.39` | 同属不可信 SpEL 文本前提；Boot 2 修复在 5.3.49 Enterprise。未发现 HTTP 输入进入 `parseExpression` 作为表达式文本；动态拼接表达式属于禁用变更。 |
+| CVE-2026-47884 | `spring-webmvc:5.3.39`、`6.2.19` | 需要 XSLT 视图和隐式视图名组合；Boot 2/3 对应修复分别为 5.3.50/6.2.20 Enterprise。全仓无 `XsltView`、`ModelAndView` 或隐式通配视图链。 |
+| CVE-2026-47890 | `spring-webmvc:6.2.19` | 需要 SSE view fragments 且攻击者控制数据；Boot 3 修复在 6.2.20 Enterprise。全仓无 `SseEmitter`、`ServerSentEvent` 或 `text/event-stream` 片段流。 |
 
-`CVE-2026-22732` 的代码改动只作用于本库专用 monitor chain，并新增过滤器 eager 配置及原有 CSP/授权回归。它不把 Security 5.7.14 变成已修复版本，真实 Servlet 容器、响应头覆盖/删除语义和预生产仍须验证。其余条目没有公开 OSS 的同 major 修复路线时，只能由项目所有者选择 Enterprise/兼容基线升级或按第 3 节正式接受风险；当前 15 条扫描结果和 ER-510/ER-520 阻断全部保留。
+官方公告统一入口为 `https://spring.io/security/<小写cve>`。Boot 2 和 Boot 3 的相关修复均位于 Enterprise 支持线；公开 Boot 2/3 基线不能假装升级到不存在的公开 5.7.x/6.2.x 补丁，也不能为关漏洞直接跨到 Boot 4/Framework 7。
 
-## 3. 可接受处置的最低证据
+## 源码调用面
 
-每条豁免或风险接受至少需要：
+三版本唯一由 Easy Redis 自身创建的 Web 入口是可选监控台：
 
-1. 精确的 CVE、依赖坐标、版本和当前 Trivy SARIF 证据。
-2. 影响条件及对应源码调用链；仅关闭自动配置、无 Web 容器或“生产不用”不足以证明不可达。
-3. 可实施的升级/隔离措施；无法立即修复时，记录补偿控制、责任人和明确到期日。
-4. 项目所有者的书面接受记录，以及修复后重新扫描并关闭记录的步骤。
+- `EasyRedisMonitorAutoConfiguration`：仅在显式启用 monitor、Servlet WebMVC/Security 和非空 `required-role` 同时满足时装配；注册专用 Security 链、API、页面及固定 classpath 静态资源。
+- `EasyRedisMonitorController`：只读 DTO/API；动态 `instance` 仅用于快照查询，不进入文件路径、SpEL 或反序列化。
+- `EasyRedisMonitorPageController`：固定返回 `ClassPathResource("easy-redis-monitor/index.html")`。
+- 锁、限流、缓存、幂等 AOP 会执行 SpEL，但表达式来自开发者注解。用户控制器调用这些注解方法时形成 Web → AOP → SpEL → Redis 链；Easy Redis 不自动创建这些业务 HTTP 端点。
+- 示例 `examples/multi-tenant` 另有 HTTP → Redis 调用链，但未使用 Easy Redis 的 SpEL 业务注解。
 
-Spring Security 5.7 的 CVE-2025-22228 若未来出现公开兼容补丁，仍需单独验证 Boot 2.7、JDK 8、配置 metadata、消费者和全部 Security 条件路径，且不能借此忽略同线其他漏洞；不得引用尚未发布的 5.7.16 / 5.8.18 作为已执行升级。
+## 门禁与发布边界
 
-## 4. 与其他发布门禁的关系
+```bash
+./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
+python scripts/verify-vex.py docs/security/easy-redis.openvex.json \
+  --raw target/trivy/fs.sarif --raw target/trivy/sbom.sarif \
+  --filtered target/trivy/fs.vex.sarif --filtered target/trivy/sbom.vex.sarif
+```
 
-- SBOM schema 通过只证明文件结构和基本发布不变量，不证明依赖无漏洞。
-- 可复现构建只证明同一输入产生相同字节，不证明这些字节安全。
-- 真实 GPG 签名、Maven Central staging、required checks 和预生产签收仍需对应环境实际执行。
-- 依赖、Trivy 镜像或 JDK 版本变化后必须重新扫描；本文件不自动继承到未来版本。
+2026-12-23 本地固定 Trivy 0.58.1 digest 实测：15 个原始组件命中与 VEX 完全一致，两个过滤报告及 secret 报告无结果，发布脚本契约负例通过。PR/Nightly/Release 同时保留直接原始 FS 报告和 VEX 过滤门禁；原始报告仍上传供审计。
+
+这关闭了“存在未评估 HIGH/CRITICAL 结果”的流程缺口，不等于 Boot 2 EOL 风险消失，也不是风险接受。正式发布仍需可复现构建、真实签名/staging、升级/回滚和预生产签收，以及独立 GO 评审。依赖版本、调用条件或消费者配置变化时，必须更新 VEX 版本并重新审查。

@@ -266,7 +266,9 @@ bash scripts/verify-dependency-diff.sh --self-test
 
 `verify-licenses.sh` 对根组件和全部发布依赖执行显式 SPDX 允许列表及 `AND`/`OR`/`WITH` 表达式求值，缺失、未知名称或不合规许可证均失败，并生成带 SBOM/政策 SHA-256 的逐项报告。政策、当前范围及法律审查边界见 [第三方依赖许可证政策](security/license-policy.md)。
 
-`verify-trivy.sh` 使用固定 digest 的 Trivy 分别扫描工作区与聚合 SBOM，保存各自退出状态并检查两份 SARIF；任一项检出 HIGH/CRITICAL、扫描失败或报告缺失都不会跳过另一项，完成两项检查后汇总失败。Boot 2.7 当前剩余 OSS 无上兼容修复的 HIGH/CRITICAL 不通过本地 ignore 掩盖，逐项证据与未决处置见 [已知高危依赖与发布阻断](security/known-vulnerabilities.md)；必须记录正式风险接受或升级基线后再发布。
+`verify-trivy.sh` 使用固定 digest 的 Trivy 分别执行工作区与聚合 SBOM 原始扫描，保留 raw SARIF，再以 `docs/security/easy-redis.openvex.json` 执行 VEX 过滤门禁；secret 使用独立全严重级别扫描。`verify-vex.py` 要求 raw 的每个组件/CVE 都有精确 PURL 的 `not_affected` 声明，拒绝未处置、过期或不匹配声明，并要求过滤后 SARIF 无 finding。原始结果不会因 VEX 被删除；新增漏洞、扫描失败、报告缺失或 secret finding 均失败关闭。
+
+2026-12-23 已完成 14 CVE / 15 个组件命中的逐项处置，raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0，secret 0。PR/Nightly/Release 的直接文件系统门禁和 wrapper 都使用同一 OpenVEX。该结果只覆盖当前审计源码路径，不表示 Boot 2/3 依赖已修复或消费者应用不受影响；Boot 2/3 EOL 与 Enterprise 补丁策略仍须维护决策。逐项证据见 [已知漏洞与处置](security/known-vulnerabilities.md)。
 
 不修改当前工作树的双副本可复现验证：
 

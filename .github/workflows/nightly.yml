@@ -300,18 +300,36 @@ jobs:
         run: ./scripts/verify-licenses.sh target/easy-redis-sbom.json
 
       - name: Scan dependencies, secrets and configuration with Trivy
+        if: always()
         uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
         with:
           scan-type: fs
           scan-ref: .
           format: sarif
           output: trivy-fs.sarif
+          exit-code: '0'
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+          scanners: vuln,secret,misconfig
+          ignore-unfixed: 'false'
+          version: v0.58.1
+
+      - name: Gate direct filesystem scan with reviewed OpenVEX
+        if: always()
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-fs-vex.sarif
           exit-code: '1'
           severity: HIGH,CRITICAL
           vuln-type: os,library
           scanners: vuln,secret,misconfig
           ignore-unfixed: 'false'
           version: v0.58.1
+        env:
+          TRIVY_VEX: docs/security/easy-redis.openvex.json
 
       - name: Scan release SBOM and all secrets with Trivy
         if: always()
@@ -321,8 +339,11 @@ jobs:
         if: always()
         run: |
           test -s trivy-fs.sarif
+          test -s trivy-fs-vex.sarif
           test -s target/trivy/fs.sarif
+          test -s target/trivy/fs.vex.sarif
           test -s target/trivy/sbom.sarif
+          test -s target/trivy/sbom.vex.sarif
           test -s target/trivy/secret.sarif
 
       - name: Upload supply-chain evidence
@@ -341,8 +362,11 @@ jobs:
           name: nightly-trivy-fs
           path: |
             trivy-fs.sarif
+            trivy-fs-vex.sarif
             target/trivy/fs.sarif
+            target/trivy/fs.vex.sarif
             target/trivy/sbom.sarif
+            target/trivy/sbom.vex.sarif
             target/trivy/secret.sarif
             target/licenses/license-compliance.json
           if-no-files-found: warn

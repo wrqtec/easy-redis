@@ -106,7 +106,24 @@ if PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-signatures.sh" >/dev/null 2>&1; 
   fail "missing SBOM signature was accepted"
 fi
 
-cp "$ROOT_DIR/scripts/verify-trivy.sh" "$WORK/scripts/"
+cp "$ROOT_DIR/scripts/verify-trivy.sh" "$ROOT_DIR/scripts/verify-vex.py" "$WORK/scripts/"
+mkdir -p "$WORK/docs/security"
+cat >"$WORK/docs/security/easy-redis.openvex.json" <<'JSON'
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "urn:easy-redis:test-vex",
+  "author": "Release script test",
+  "timestamp": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "statements": [{
+    "vulnerability": {"name": "CVE-0000-0001"},
+    "products": [{"@id": "pkg:maven/org.example/dependency@1.0.0"}],
+    "status": "not_affected",
+    "justification": "vulnerable_code_not_in_execute_path",
+    "impact_statement": "Hermetic test fixture"
+  }]
+}
+JSON
 printf '{}\n' >"$WORK/target/easy-redis-sbom.json"
 cat >"$WORK/bin/docker" <<'SH'
 #!/usr/bin/env bash
@@ -129,7 +146,18 @@ done
 if [[ "${DOCKER_CREATE_REPORTS:-1}" == 1 ]]; then
   target="$WORK_ROOT/${output#/src/}"
   mkdir -p "$(dirname "$target")"
-  printf '{"runs":[]}\n' >"$target"
+  if [[ "${DOCKER_FILTERED_REMAINING:-0}" == 1 && "$invocation" == *'--vex'* ]]; then
+    printf '%s\n' '{"runs":[{"results":[{"ruleId":"CVE-0000-0001","locations":[{"message":{"text":"Java: org.example:dependency@1.0.0"}}]}]}]}' >"$target"
+  elif [[ "$invocation" == *'--vex'* || "$invocation" == *'--scanners secret'* ]]; then
+    printf '{"runs":[]}\n' >"$target"
+  elif [[ "${DOCKER_RAW_UNEXPECTED:-0}" == 1 ]]; then
+    printf '%s\n' '{"runs":[{"results":[{"ruleId":"CVE-0000-0002","locations":[{"message":{"text":"Java: org.example:unexpected@2.0.0"}}]}]}]}' >"$target"
+  else
+    printf '%s\n' '{"runs":[{"results":[{"ruleId":"CVE-0000-0001","locations":[{"message":{"text":"Java: org.example:dependency@1.0.0"}}]}]}]}' >"$target"
+  fi
+fi
+if [[ "${DOCKER_RAW_FAILURE:-0}" == 1 && "$invocation" == *'--exit-code 0'* ]]; then
+  exit 1
 fi
 if [[ "${DOCKER_SECRET_FAILURE:-0}" == 1 && "$invocation" == *'--scanners secret'* ]]; then
   exit 1
@@ -153,7 +181,9 @@ grep -q ' sbom ' "$WORK/docker.log" || fail "release SBOM scan was not invoked"
 grep -q '/src/target/trivy/sbom.sarif /src/target/easy-redis-sbom.json' "$WORK/docker.log" || \
   fail "Trivy SBOM input/output paths are incorrect"
 [[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 3 ]] || \
-  fail "both vulnerability scans and the secret scan must return nonzero on findings"
+  fail "both VEX-filtered vulnerability scans and the secret scan must return nonzero on findings"
+[[ "$(grep -c -- '--vex /src/docs/security/easy-redis.openvex.json' "$WORK/docker.log")" -eq 2 ]] || \
+  fail "both vulnerability scans must use the repository OpenVEX assessment"
 grep -q -- '--scanners secret' "$WORK/docker.log" || fail "secret scan was not invoked"
 if grep -q -- '--scanners secret.*--severity' "$WORK/docker.log"; then
   fail "secret scan must not suppress lower-severity findings"
@@ -165,8 +195,44 @@ if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
 fi
 grep -q ' fs ' "$WORK/docker.log" || fail "filesystem scan was not invoked after a scanner failure"
 grep -q ' sbom ' "$WORK/docker.log" || fail "filesystem failure prevented the release SBOM scan"
-grep -q 'filesystem exit=1, SBOM exit=1, secret exit=0' "$WORK/trivy-failure.log" || \
-  fail "Trivy wrapper did not preserve all three scanner exit statuses"
+grep -q 'filesystem exit=0, SBOM exit=0, VEX filesystem exit=1, VEX SBOM exit=1, secret exit=0, assessment exit=0' "$WORK/trivy-failure.log" || \
+  fail "Trivy wrapper did not preserve all scanner exit statuses"
+: >"$WORK/docker.log"
+if DOCKER_RAW_FAILURE=1 PATH="$WORK/bin:$PATH" \
+  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >/dev/null 2>&1; then
+  fail "Trivy wrapper accepted a raw scanner operational failure"
+fi
+if DOCKER_RAW_UNEXPECTED=1 PATH="$WORK/bin:$PATH" \
+  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >"$WORK/trivy-unexpected.log" 2>&1; then
+  fail "Trivy wrapper accepted an unassessed raw finding"
+fi
+grep -q 'unassessed raw finding: CVE-0000-0002' "$WORK/trivy-unexpected.log" || \
+  fail "Trivy wrapper did not identify the unassessed raw finding"
+if DOCKER_FILTERED_REMAINING=1 PATH="$WORK/bin:$PATH" \
+  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >"$WORK/trivy-filtered.log" 2>&1; then
+  fail "Trivy wrapper accepted a finding which remained after VEX filtering"
+fi
+grep -q 'finding remains after VEX: CVE-0000-0001' "$WORK/trivy-filtered.log" || \
+  fail "Trivy wrapper did not identify the finding which remained after VEX"
+cp "$WORK/docs/security/easy-redis.openvex.json" "$WORK/docs/security/stale.openvex.json"
+python - "$WORK/docs/security/stale.openvex.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+document = json.loads(path.read_text(encoding="utf-8"))
+document["statements"][0]["products"].append(
+    {"@id": "pkg:maven/org.example/removed@0.9.0"}
+)
+path.write_text(json.dumps(document), encoding="utf-8")
+PY
+if PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-trivy.sh" \
+  target/easy-redis-sbom.json target/trivy docs/security/stale.openvex.json \
+  >"$WORK/trivy-stale.log" 2>&1; then
+  fail "Trivy wrapper accepted a stale VEX statement"
+fi
+grep -q 'stale VEX statement: CVE-0000-0001 pkg:maven/org.example/removed@0.9.0' \
+  "$WORK/trivy-stale.log" || fail "Trivy wrapper did not identify the stale VEX statement"
 
 "$ROOT_DIR/scripts/verify-licenses.sh" --self-test >"$WORK/licenses.log" || \
   fail "license policy self-tests failed"
@@ -198,10 +264,14 @@ for workflow in pr nightly release; do
     fail "$workflow workflow does not wire the license policy"
   grep -q 'target/licenses/license-compliance.json' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not upload the license report"
-  for report in fs.sarif sbom.sarif secret.sarif; do
+  for report in fs.sarif fs.vex.sarif sbom.sarif sbom.vex.sarif secret.sarif; do
     grep -q "target/trivy/$report" "$ROOT_DIR/.github/workflows/$workflow.yml" || \
       fail "$workflow workflow does not retain the $report report"
   done
+  grep -q 'trivy-fs-vex.sarif' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+    fail "$workflow workflow does not retain the direct VEX-filtered report"
+  grep -q 'TRIVY_VEX: docs/security/easy-redis.openvex.json' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+    fail "$workflow direct Trivy gate does not use OpenVEX"
   python - "$ROOT_DIR/.github/workflows/$workflow.yml" <<'PY' || fail "Trivy wrapper must run after earlier scan failures"
 from pathlib import Path
 import sys

@@ -491,10 +491,10 @@
   **验收**：高危漏洞有修复或正式风险接受记录；发布产物来源和签名可验证。
   **当前进度（2026-12-22）**：CycloneDX 1.6 SBOM 验证通过；`f9651c9` 的双隔离构建中 117 个发布制品逐字节一致。JDK 17 重建 SBOM 后使用 Trivy 0.58.1 完整复扫，SBOM 仍有相同 15 条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2），FS 为 0；首次冷启动 FS 的 5 条均为 SBOM 子集，独立重复复扫与完整复扫报告逐字节一致。Trivy 包装脚本除既有 `--exit-code 1` 修复外，本次又修复 FS 失败导致 SBOM 未执行的问题，现始终分别执行、检查报告并汇总退出状态，负例契约通过。Security 报告所列 5.7.16 / 5.8.18 在公开仓库不存在，未修改依赖、未接受风险。新增聚合 SBOM 许可证政策门禁，根组件和 112 个依赖共 113 项通过，缺失、未知、不合规许可证及非法/不合规表达式均 fail-closed，PR/Nightly/Release 已接线并上传报告；发布链路 Shell 的 Git 可执行位也已修正并纳入回归检查。漏洞处置、真实签名和 Central staging 仍未完成，不能销账；许可证通过不替代法律审查。复扫证据：`target/er510-review-20261222-complete.log`、`target/er510-review-20261222-complete/`。
 
-  **当前进度（2026-12-23）**：15条 HIGH/CRITICAL 已逐项关联官方公告、当前源码条件和消费者措施。CVE-2026-22732 的 Boot 2 monitor 专用链已实施官方 eager headers 缓解，`javax.servlet-api` 改为 optional compile 以支持公开安全链的 Filter 类型；8项定向装配/MockMvc 测试全通过。真实容器、自定义 header 覆盖/删除和完整复扫仍未执行，15条扫描 finding 未关闭，ER-510 不销账。
+  **当前进度（2026-12-23）**：14个 CVE / 15个组件命中已逐项关联官方公告、当前源码条件和消费者措施。`docs/security/easy-redis.openvex.json` 使用精确 PURL 登记 `not_affected`；`verify-vex.py` 拒绝未处置、过期或不匹配声明，`verify-trivy.sh` 与 PR/Nightly/Release 直接 FS 门禁均保留 raw 报告并执行 VEX 过滤门禁。真实复扫 raw FS 5 / SBOM 15、filtered FS 0 / SBOM 0、secret 0；失败关闭契约通过。CVE-2026-22732 的 Boot 2 monitor 专用链另有官方 eager headers 缓解，8项定向装配/MockMvc测试通过。OpenVEX不是依赖修复、消费者应用保证或风险接受；Boot2/3 EOL与Enterprise补丁策略仍待维护决策，真实签名/staging未完成，ER-510不销账。
   **门禁补充（2026-12-23）**：`verify-trivy.sh` 新增独立全严重级别 secret 文件系统扫描和 `secret.sarif`，与 FS/SBOM 漏洞扫描互不跳过，报告缺失或任一非零均失败；PR/Nightly/Release 均改为前序失败后仍执行 wrapper、核验四份报告并上传。独立漏洞/secret失败契约通过。真实复扫为 FS 5条、SBOM 15条、secret 0条，日志和哈希在 `target/er510-review-20261223-final/`；secret 通过不抵消漏洞阻断。
   **可复现证据（2026-12-23）**：不可变 commit `5b34bdc5ddbecba4d4996929a609165461fa40ca` 的仓库外 archive 以JDK17完成两次隔离质量/发布构建，129个发布制品逐字节一致，证据 `target/reproducible-5b34bdc-20261223T105303Z/report/`；不替代跨平台、签名或staging。
-  **最终候选复扫（2026-12-23）**：SBOM schema/不变量与169/169许可证PASS；Trivy FS 5、SBOM 15、secret 0，SBOM/secret SARIF与此前报告逐字节一致。15条漏洞仍无具名风险接受，ER-510和RC继续阻断。
+  **最终候选复扫（2026-12-23）**：SBOM schema/不变量与169/169许可证PASS；原始 Trivy FS 5、SBOM 15、secret 0 均留证。后续 OpenVEX 复扫在相同 SBOM 上逐项精确匹配15个组件结果，filtered FS/SBOM 均无 finding；新增、过期、不匹配声明及过滤后残留均有负例验证。RC 的“未处置漏洞”阻断已解除，但 Boot2/3 EOL/Enterprise 决策、真实签名/staging、外部治理和预生产仍未完成，ER-510与整体RC继续按各自边界跟踪。
 
 - [x] **ER-511 冻结公共 API、配置和格式基线**
   以 Revapi 建立 1.0 基线；核对配置废弃、序列化 envelope、key 前缀和错误码兼容策略。首版无旧稳定制品时必须明确 BOOTSTRAP，不能伪造跨版本通过。
@@ -527,7 +527,7 @@
 - [ ] **ER-520 执行 RC 硬门禁评审**
   汇总兼容、故障、soak、性能、安全、许可证、SBOM、签名、staging、文档和未解决问题。
   **验收**：无阻断缺陷；任何例外都有明确风险接受人和后续任务，不能口头跳过。
-  **当前进度（2026-12-23）**：新增 `docs/release-readiness.md`，按候选 commit 汇总各门禁并给出 NO-GO；15条漏洞、正式候选复验、签名/staging、外部 required checks、私密漏洞渠道和预生产签收均未关闭。当前只是评审草案，不是 RC 通过或风险接受。
+  **当前进度（2026-12-23）**：`docs/release-readiness.md` 按候选 commit 汇总各门禁并给出 NO-GO。14 CVE / 15组件命中的 OpenVEX 源码处置和失败关闭门禁已完成，漏洞行不再是未处置阻断；Boot2/3 EOL/Enterprise策略、正式候选复验、签名/staging、外部 required checks、私密漏洞渠道和预生产签收仍未关闭。当前只是评审草案，不是 RC 通过、依赖修复或发布授权。
 
 - [ ] **ER-521 准备 v1.0 正式发布**
   生成 Release Notes、升级指南、完整制品和校验信息；真实发布操作在获得项目所有者明确执行指令后进行。

@@ -38,12 +38,12 @@
 
 截至 2026-12-23，RC 仍为 **NO-GO**：
 
-1. 2026-12-23 的 Trivy 0.58.1 报告仍有 FS 5条 HIGH、SBOM 15条 HIGH/CRITICAL（Boot 2 线 13、Boot 3 线 2），FS 5条为SBOM子集。CVE-2026-22732 已对 Boot 2 monitor 专用链实施官方 eager headers 缓解并通过8项定向测试和33模块完整构建，但依赖 finding、真实容器验证仍未关闭，许可证通过不能替代漏洞处置。
-2. 2026-12-23 已核验 Maven Central 同线元数据：Boot 3.5.16、Framework 6.2.19、Security 5.7.14/5.8.16 已是相应最新同线版本；早期记录中的 Security 5.7.16/5.8.18 不存在。因此不能声称存在可直接应用且已验证的同线补丁。剩余处置必须由项目所有者选择并验证兼容升级，或形成具名、到期、可复审的正式风险接受；本文不接受风险。
+1. 2026-12-23 的 Trivy 0.58.1 原始报告保留 FS 5条 HIGH、SBOM 15条 HIGH/CRITICAL（14个 CVE；Boot 2 线13条、Boot 3 线2条），FS 5条为SBOM子集。14个 CVE / 15个精确组件命中已完成官方条件与源码调用链审计，并登记为 OpenVEX `not_affected`；VEX 过滤后 FS 0 / SBOM 0。CVE-2026-22732 的 Boot 2 monitor 专用链另有官方 eager headers 缓解。该处置不表示依赖已修复，也不覆盖消费者应用代码。
+2. Boot 3 的 Spring Security 5.7.14 与 Spring WebMVC 6.2.19 不存在可直接应用的公开 OSS 同线安全补丁；Boot 2 对应修复也均为 Enterprise。项目所有者仍须决定 EOL、Enterprise 或后续兼容基线策略，不能把 OpenVEX 当成升级替代。早期记录的 Security 5.7.16/5.8.18 在 Maven Central 返回 404，不能按不存在版本升级。
 3. 真实 PGP 签名、Maven Central staging、远程 CI/required checks、私密漏洞报告渠道、生产 owner/namespace 尚未完成或确认。
 4. 真实预生产迁移、Alertmanager 联动、Pod/SIGTERM、容量、滚动升级回滚及备份恢复演练尚未签收。
 5. ER-512 的统一不可变双 commit 验收已通过；正式 release 间升级、真实 v2 和预生产滚动证据仍未完成，不能用 Git revision 测试替代这些证据。
-6. Trivy secret 独立全严重级别扫描已在当前代码基线实际执行且为 0 finding；漏洞 FS 5 条、SBOM 15 条继续阻断，SBOM/secret 报告与此前结果逐字节一致。
+6. Trivy secret 独立全严重级别扫描已在当前代码基线实际执行且为 0 finding。漏洞 raw FS 5 条、SBOM 15 条继续作为原始证据保留；OpenVEX 门禁已逐项过滤并有失败关闭测试，RC 不再因“未处置漏洞”阻断，但依赖 EOL/补丁策略和其余发布门禁仍未完成。
 
 漏洞精确清单和证据见[已知漏洞与处置](security/known-vulnerabilities.md)，门禁状态见[发布检查单](release.md)，生产签收项见[生产运行手册](production.md)。
 

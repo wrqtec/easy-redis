@@ -276,4 +276,6 @@ Boot 2 独立矩阵使用 old=`9180b2a8f13a3e2c679f07e2257507786c27cac5`、new=`
 
 2026-12-23 对 commit `5b34bdc5ddbecba4d4996929a609165461fa40ca` 的仓库外 archive 完成两次隔离 `-Pquality,release-artifacts clean package`；JDK 17、33模块均成功，129个发布制品逐字节一致，`reproducibility.diff` 为空，证据 `target/reproducible-5b34bdc-20261223T105303Z/report/`。`source.txt` 明确 source archive 无Git元数据，并以 `workflow_sha=5b34bdc…` 固定来源，避免把调用方工作树误记为候选。该结果不替代Linux、跨平台或真实签名验证。
 
-最终候选复扫于19:50完成：SBOM schema/发布不变量和169/169许可证通过；Trivy仍按预期为FS 5、SBOM 15、secret 0，三路退出 `1/1/0`。SBOM SARIF SHA-256仍为 `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`，secret SARIF仍为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45`，证明与此前结果逐字节一致；FS报告为 `25c9793c71077eec0bd0f644d408ee5c33fb4d5872de098365db5e2fc1789e9a`。RC继续NO-GO。
+最终候选复扫于19:50完成：SBOM schema/发布不变量和169/169许可证通过；Trivy仍按预期为FS 5、SBOM 15、secret 0，三路退出 `1/1/0`。SBOM SARIF SHA-256仍为 `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`，secret SARIF仍为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45`，证明与此前结果逐字节一致；FS报告为 `25c9793c71077eec0bd0f644d408ee5c33fb4d5872de098365db5e2fc1789e9a`。当时RC继续NO-GO。
+
+随后在同一 SBOM 上完成14 CVE / 15组件命中的官方条件与源码调用链审计，并以 `docs/security/easy-redis.openvex.json` 登记精确 PURL 的 `not_affected`。Trivy raw FS/SBOM报告继续保留5/15条，VEX过滤后均为0，secret为0；`verify-vex.py` 对未处置、过期、不匹配声明和过滤后残留失败关闭，PR/Nightly/Release的直接FS门禁同步接线。该结果只关闭“未处置漏洞”阻断，不表示依赖修复或消费者应用安全；Boot2/3 EOL/Enterprise策略、真实签名/staging、外部治理和预生产仍是RC边界。
