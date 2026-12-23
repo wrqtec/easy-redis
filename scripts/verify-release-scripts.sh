@@ -60,6 +60,19 @@ if ER512_OLD_REF="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
 fi
 grep -qF 'old commit must be an ancestor of the new commit' "$WORK/upgrade-reversed.log" || \
   fail "upgrade compatibility did not explain the reversed commit rejection"
+mkdir -p "$WORK/jdk8/bin"
+cat >"$WORK/jdk8/bin/java" <<'SH'
+#!/usr/bin/env bash
+printf 'java version "1.8.0_171"\n' >&2
+SH
+chmod +x "$WORK/jdk8/bin/java"
+if JAVA_HOME="$WORK/jdk8" ER512_OLD_REF="$(git -C "$ROOT_DIR" rev-parse 'HEAD^')" \
+  ER512_NEW_REF="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" >"$WORK/upgrade-jdk8.log" 2>&1; then
+  fail "upgrade compatibility accepted a JDK 8 Maven runtime"
+fi
+grep -qF 'ER-512 requires JDK 17' "$WORK/upgrade-jdk8.log" || \
+  fail "upgrade compatibility did not explain the JDK 17 requirement"
 grep -qF 'CONSUMER="$RUN_DIR/new/source/src/it/upgrade-compatibility-consumer"' \
   "$ROOT_DIR/scripts/verify-upgrade-compatibility.sh" || \
   fail "upgrade compatibility must run the consumer from the immutable new archive"

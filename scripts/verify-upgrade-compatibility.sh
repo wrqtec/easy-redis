@@ -73,6 +73,19 @@ if [[ "$(basename "$MVN")" == 'mvnw' && ! -x "$MVN" ]]; then
   printf 'ER-512 Maven wrapper is not executable: %s\n' "$MVN" >&2
   exit 2
 fi
+JAVA_BIN=${JAVA_HOME:+"$JAVA_HOME/bin/java"}
+JAVA_BIN=${JAVA_BIN:-java}
+if ! JAVA_VERSION_OUTPUT="$("$JAVA_BIN" -version 2>&1)"; then
+  printf 'ER-512 cannot execute the JAVA_HOME Java runtime: %s\n' "$JAVA_BIN" >&2
+  exit 2
+fi
+case "$JAVA_VERSION_OUTPUT" in
+  *'version "17.'*|*'version "17"'*) ;;
+  *)
+    printf 'ER-512 requires JDK 17; JAVA_HOME runtime was: %s\n' "$JAVA_VERSION_OUTPUT" >&2
+    exit 2
+    ;;
+esac
 if ! docker info >/dev/null 2>&1; then
   printf 'ER-512 requires a reachable Docker daemon; no skipped-container fallback is allowed.\n' >&2
   exit 2
