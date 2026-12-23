@@ -27,7 +27,7 @@
     <packaging>pom</packaging>
 
     <name>Easy Redis Parent</name>
-    <description>Enterprise Redis integration for Spring Boot 2.7 and 3.x.</description>
+    <description>Enterprise Redis integration for Spring Boot 4 (2.x mainline). Boot 2/3 modules are frozen legacy (ADR-29): kept for regression coverage, never published.</description>
     <url>https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection>scm:git:https://github.com/${owner}/easy-redis.git</connection>
@@ -45,7 +45,7 @@
 
     <properties>
         <owner>easyredis</owner>
-        <revision>1.0.0-SNAPSHOT</revision>
+        <revision>2.0.0-SNAPSHOT</revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>

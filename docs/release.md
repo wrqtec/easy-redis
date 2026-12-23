@@ -1,6 +1,6 @@
 # 发布说明
 
-当前开发坐标为 `io.github.easyredis:1.0.0-SNAPSHOT`，真实 GitHub Owner、Maven Central namespace、SCM 和版本只在发布临时副本中替换。当前没有执行签名、上传或公开发布。
+当前开发坐标为 `io.github.easyredis:2.0.0-SNAPSHOT`，真实 GitHub Owner、Maven Central namespace、SCM 和版本只在发布临时副本中替换。当前没有执行签名、上传或公开发布。
 
 本地普通发布制品与供应链检查：
 
@@ -15,7 +15,7 @@
 
 签名发布由独立 `release-signed` profile 和 `.github/workflows/release.yml` 处理；缺少真实 Owner、GPG 或 Central 凭据必须失败。Central 仅 validated staging，`autoPublish=false`。
 
-workflow 必须提供 `upgrade_old_commit` 和 `upgrade_new_commit` 两个完整 Git commit，new 必须等于不可变 release tag 的 commit；Boot 2 Standalone 三阶段和 Boot 3 Standalone/Sentinel/Cluster 五阶段全部通过后才进入签名 staging。当前状态见 [RC 硬门禁评审](release-readiness.md)，版本说明见 [Release Notes 草案](release-notes-v1.0.md)；两者均不是发布授权。
+workflow 必须提供 `upgrade_old_commit` 和 `upgrade_new_commit` 两个完整 Git commit，new 必须等于不可变 release tag 的 commit；Boot 2 Standalone 三阶段和 Boot 3 Standalone/Sentinel/Cluster 五阶段全部通过后才进入签名 staging。当前状态见 [RC 硬门禁评审](release-readiness.md)，版本说明见 [Release Notes 草案](release-notes-v2.0.md)；两者均不是发布授权。
 
 完整门禁、空 API Javadoc 边界和凭据要求见 [build.md](build.md)。发布前还必须完成目标版本的 Docker 四模式、跨 Boot/JDK、Revapi、Trivy、可复现和外部消费端验证；skip 或不可用的检查不得写成通过。
 
@@ -266,7 +266,7 @@ JDK17单线程微基准实测：INFO解析100,000次为233,941.879 ops/s、4,274
 
 Boot 2 独立矩阵使用 old=`9180b2a8f13a3e2c679f07e2257507786c27cac5`、new=`81d68f6234739b6fc4cd809d056e5b5cfa901464` 完成三阶段，1项 IT、0 failure/error/skipped，Boot 2 class major=52，证据在 `src/it/upgrade-compatibility-boot2-consumer/target/boot2-evidence/`。统一脚本、发布 workflow 接线、最终格式/质量检查及新 commit 的端到端验收仍需实际执行；正式 release、真实 v2、Linux 和预生产仍未覆盖，ER-512 不销账。
 
-2026-12-23 准备 ER-520 / ER-521 发布材料：新增 [RC 硬门禁评审](release-readiness.md) 和 [v1.0.0 Release Notes 草案](release-notes-v1.0.md)，总体状态为 NO-GO。发布 workflow 新增两个不可变 upgrade commit 输入、tag/new commit 绑定、Boot 2/3 升级 job 和签名前置依赖；本地尚未执行该 GitHub workflow，也没有执行签名、Central staging 或公开发布。15条漏洞、真实 owner/namespace、外部 required checks、私密漏洞渠道和预生产签收仍是发布阻断项。
+2026-12-23 准备 ER-520 / ER-521 发布材料：新增 [RC 硬门禁评审](release-readiness.md) 和 [v1.0.0 Release Notes 草案](release-notes-v2.0.md)，总体状态为 NO-GO。发布 workflow 新增两个不可变 upgrade commit 输入、tag/new commit 绑定、Boot 2/3 升级 job 和签名前置依赖；本地尚未执行该 GitHub workflow，也没有执行签名、Central staging 或公开发布。15条漏洞、真实 owner/namespace、外部 required checks、私密漏洞渠道和预生产签收仍是发布阻断项。
 
 2026-12-23 当前工作树完整复验：JDK 17 执行 `-Pquality,release-artifacts,docker-verify clean verify`，33个模块 BUILD SUCCESS，耗时20:39，完成于16:12:16+08:00；245份 Surefire/Failsafe XML 共1420 tests、0 failure/error、6 skipped。跳过项为两个无 Chrome 浏览器用例、一个 Docker 可用时不执行的不可用负例，以及未启用专项 profile 的 PerformanceBenchmark/SerializerBenchmark/Soak，不能据此宣称浏览器、性能或 soak 验收完成。日志与汇总保存在 `target/er510-review-20261223-final/`。
 

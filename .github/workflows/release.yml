@@ -66,10 +66,13 @@ jobs:
         run: ./scripts/verify-release-scripts.sh
 
       - name: Build ordinary release-artifacts
+        # ADR-29: only supported 2.x publications are built/SBOM-scanned; frozen
+        # Boot 2/3 legacy stays in the separate full-reactor regression jobs.
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
           "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
-          -Pquality,release-artifacts,docker-verify clean verify
+          -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"
+          -am -Pquality,release-artifacts,docker-verify clean verify
 
       - name: Verify public API compatibility before staging
         run: ./scripts/verify-api-compatibility.sh
@@ -398,7 +401,8 @@ jobs:
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
           "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
-          -Pquality,release-artifacts,release-signed clean verify
+          -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"
+          -am -Pquality,release-artifacts,release-signed clean verify
 
       - name: Recheck public API compatibility in the signed build
         run: ./scripts/verify-api-compatibility.sh
@@ -421,7 +425,8 @@ jobs:
         run: >-
           ./mvnw --batch-mode --no-transfer-progress
           "-Drevision=${RELEASE_VERSION}" "-Downer=${RELEASE_OWNER}"
-          -Pquality,release-artifacts,release-signed deploy
+          -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"
+          -am -Pquality,release-artifacts,release-signed deploy
 
       - name: Prove the deployed lifecycle reproduced the attested bytes
         run: |

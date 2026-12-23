@@ -311,8 +311,9 @@ if grep -q '<goal>analyze</goal>\|<oldGroupId>' "$ROOT_DIR/pom.xml"; then
 fi
 
 api_root="$WORK/api-project"
-mkdir -p "$api_root/scripts" "$api_root/config/compatibility"
+mkdir -p "$api_root/scripts" "$api_root/config/compatibility" "$api_root/config/release"
 cp "$ROOT_DIR/scripts/verify-api-compatibility.sh" "$api_root/scripts/"
+cp "$ROOT_DIR/config/release/published-modules.txt" "$api_root/config/release/"
 cat >"$api_root/mvnw" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -328,29 +329,29 @@ api_baseline="$api_root/config/compatibility/api-baseline.properties"
 export API_MAVEN_LOG="$WORK/api-maven.log"
 printf 'previousVersion=NONE\npreviousGroupId=\n' >"$api_baseline"
 : >"$API_MAVEN_LOG"
-FAKE_PROJECT_VERSION=1.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" \
+FAKE_PROJECT_VERSION=2.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" \
   >"$WORK/api-bootstrap.log" || fail "first SNAPSHOT bootstrap was rejected"
 grep -q 'BOOTSTRAP: Revapi NOT RUN' "$WORK/api-bootstrap.log" || \
   fail "bootstrap did not explicitly report that Revapi was not run"
 if grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG"; then
   fail "bootstrap unexpectedly invoked Revapi"
 fi
-FAKE_PROJECT_VERSION=1.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null || \
-  fail "first 1.0.0 release bootstrap was rejected"
-if FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+FAKE_PROJECT_VERSION=2.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null || \
+  fail "first 2.0.0 release bootstrap was rejected"
+if FAKE_PROJECT_VERSION=2.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "a later release reused the NONE bootstrap"
 fi
 printf 'previousVersion=NONE\n' >"$api_baseline"
-if FAKE_PROJECT_VERSION=1.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+if FAKE_PROJECT_VERSION=2.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "an incomplete API baseline was accepted"
 fi
-printf 'previousVersion=1.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
-if FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+printf 'previousVersion=2.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
+if FAKE_PROJECT_VERSION=2.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "an invalid previous version was accepted"
 fi
-printf 'previousVersion=1.0.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
+printf 'previousVersion=2.0.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
 : >"$API_MAVEN_LOG"
-FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" \
+FAKE_PROJECT_VERSION=2.0.1 "$api_root/scripts/verify-api-compatibility.sh" \
   >"$WORK/api-real.log" || fail "a real API baseline was rejected"
 grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG" || fail "a real baseline did not invoke Revapi"
 grep -q -- '-Drevapi.previousGroupId=io.github.realowner' "$API_MAVEN_LOG" || \
@@ -358,22 +359,25 @@ grep -q -- '-Drevapi.previousGroupId=io.github.realowner' "$API_MAVEN_LOG" || \
 for module in easy-redis-autoconfigure-boot4 easy-redis-spring-boot4-starter; do
   grep -q -- "$module" "$API_MAVEN_LOG" || fail "API compatibility omits $module"
 done
-grep -q -- '-Drevapi.previousVersion=1.0.0' "$API_MAVEN_LOG" || \
+grep -q -- '-Drevapi.previousVersion=2.0.0' "$API_MAVEN_LOG" || \
   fail "Revapi did not receive the old version"
 grep -q -- '-Dmaven.test.skip=true' "$API_MAVEN_LOG" || \
   fail "the static API check unexpectedly requires test compilation"
 if grep -q 'easy-redis-build-tests\|easy-redis-test-support\|examples/' "$API_MAVEN_LOG"; then
   fail "the API check includes unpublished modules"
 fi
-if FAKE_PROJECT_VERSION=1.0.1 FAKE_MAVEN_STATUS=1 \
+if grep -q 'easy-redis-autoconfigure-boot2\|easy-redis-spring-boot2-starter\|easy-redis-autoconfigure-boot3\|easy-redis-spring-boot3-starter' "$API_MAVEN_LOG"; then
+  fail "the API check includes frozen Boot 2/3 legacy modules (ADR-29)"
+fi
+if FAKE_PROJECT_VERSION=2.0.1 FAKE_MAVEN_STATUS=1 \
   "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "a Revapi/Maven failure was swallowed"
 fi
-if FAKE_PROJECT_VERSION=1.0.1 RELEASE_GROUP_ID=io.github.otherowner \
+if FAKE_PROJECT_VERSION=2.0.1 RELEASE_GROUP_ID=io.github.otherowner \
   "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "a release groupId mismatch was accepted"
 fi
-if FAKE_PROJECT_VERSION=1.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+if FAKE_PROJECT_VERSION=2.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "self-comparison with the current release was accepted"
 fi
 

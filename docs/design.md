@@ -89,7 +89,7 @@
 
 **API 边界：** 每个模块明确 `api`（语义化版本承诺）、`spi`（面向扩展者、独立演进）与 `internal`（调用方禁止使用）包，发布 Javadoc 只覆盖 api/spi，Revapi 分别配置兼容规则。所有 Jar 声明稳定的 `Automatic-Module-Name`，禁止 split package；不为了“支持 JPMS”仓促承诺完整模块路径，先保证 classpath 与 automatic module 实测可用。GraalVM native 只在完成 AOT 处理、动态代理/SpEL/序列化 `RuntimeHints` 与 native-image 契约测试后声明支持；虚拟线程只可作为业务执行器选项，不能替代 Netty EventLoop、有界背压或阻塞连接隔离。
 
-**1.0 候选承诺面（ER-511）：** 当前没有公开稳定版本，不能伪造跨版本比较。`PublishedArtifactContractTests` 列出的 16 个发布模块中，现有 public/protected Java 表面在首版前保守纳入兼容评审，`core.spi` 是面向扩展者的 SPI，与普通 API 同样严格；BOM 和空 starter 没有 Java 字节码比较对象，test-support、build-tests 和 examples 不属于发布 API。首版不以大规模改包制造“理想边界”，也不预先添加 `internal` 通配符或宽泛 Revapi ignore；未来缩小承诺面必须在稳定发布前显式评审。Revapi 是唯一的 Java 二进制兼容门禁，不再并列引入 Japicmp 或自维护文本签名。`config/compatibility/api-baseline.properties` 的 `NONE` 仅允许首个 `1.0.0` 及其 SNAPSHOT，且必须报告 `BOOTSTRAP: Revapi NOT RUN`；Central 首次发布后固定真实 groupId/version，后续 PR、nightly、unsigned/signed release 统一执行真实 Revapi，缺失基线、坐标不一致和比较失败均 fail-closed。
+**1.0 候选承诺面（ER-511）：** 当前没有公开稳定版本，不能伪造跨版本比较。`PublishedArtifactContractTests` 列出的发布模块（ADR-29 后为 13 个，单一来源 `config/release/published-modules.txt`）中，现有 public/protected Java 表面在首版前保守纳入兼容评审，`core.spi` 是面向扩展者的 SPI，与普通 API 同样严格；BOM 和空 starter 没有 Java 字节码比较对象，test-support、build-tests 和 examples 不属于发布 API。首版不以大规模改包制造“理想边界”，也不预先添加 `internal` 通配符或宽泛 Revapi ignore；未来缩小承诺面必须在稳定发布前显式评审。Revapi 是唯一的 Java 二进制兼容门禁，不再并列引入 Japicmp 或自维护文本签名。`config/compatibility/api-baseline.properties` 的 `NONE` 仅允许首个 `2.0.0` 及其 SNAPSHOT，且必须报告 `BOOTSTRAP: Revapi NOT RUN`；Central 首次发布后固定真实 groupId/version，后续 PR、nightly、unsigned/signed release 统一执行真实 Revapi，缺失基线、坐标不一致和比较失败均 fail-closed。
 
 ### 2.2 Maven 模块划分
 
@@ -183,6 +183,8 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 **关键认知：主要差异集中在装配壳层。** 连接管理、API 封装、序列化、组件算法与 Boot 版本无关；Actuator、AOP、Web、AOT 等适配仍按支持矩阵独立认证，不能用“99%”掩盖兼容工作。
 
 **版本现状（2026-12-23）：** Spring Boot 4.2.0 对应 Spring Framework 7.1.0，基线为 Java 17、Jakarta EE 11 / Servlet 6.1；本项目只认证该精确 minor，不外推其他版本。当前发布线为 Boot 2.7.18 / 3.5.16，以及 ER-526 独立实现的 Boot 4.2.0 模块。ER-523 的直接升级 NO-GO 是历史评估证据，不能替代新模块的完整认证。Boot 3 artifact 在 Boot 4+、未知或非法版本下仍由自动发现、全部公开入口和 AOT 统一 fail-closed，并指引改用独立 Boot 4 starter；Boot 4 artifact 在 Boot 3 环境同样拒绝运行，不能只守主入口、静默 back off 或混用未验证装配。
+
+**支持基线调整（2026-12-23，ADR-29）：** 项目所有者已批准：自下一发布线 **2.0.0** 起，受支持主线仅为 **Boot 4（当前认证 4.2.0 / Framework 7.1.0 / Java 17）**；Boot 2 / Boot 3 装配与 starter 转为 **legacy 冻结**，代码与既有测试证据保留，但不再进入受支持发布物、不再承诺缺陷或安全修复。动因是 ER-510 的 15 条 HIGH/CRITICAL 在 Boot 2/3 公开依赖线上无兼容修复（同线补丁不存在或仅 Enterprise 付费提供，公开修复均需跨 major 至 Framework 7.x），且 Boot 4 模块已完成独立认证、实测扫描无对应结果。三条装配壳的代码结构与互斥约束不变，变化的只是受支持与发布范围；1.x 的 ER-510/ER-520 阻断不因此解除，legacy 漏洞清单在 [已知漏洞处置](security/known-vulnerabilities.md) 永久保留，供仍使用旧模块的用户自查。
 
 ### 4.2 实现方案
 
@@ -821,6 +823,9 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 | v0.3 | 幂等、BF、多级缓存及 reconciler；连接平滑重建、热 key、多租户示例 | 组件对抗性状态机、缓存版本协议、升级回滚、generation 泄漏与 Pub/Sub 丢失窗口测试全绿；重建本身不额外拒绝新命令（正常背压除外） |
 | v0.4 | 只读监控控制台与短窗口趋势，外部 exporter/Grafana 为推荐生产路径 | 单进程视图标识、采集预算、拓扑采集去重、默认关闭和强制角色鉴权测试全绿 |
 | v1.0 | API/格式/配置冻结，完整文档、兼容矩阵、生产检查清单 | 关键故障矩阵、24h soak、升级回滚、性能预算、供应链和发布签名全部为强制 RC 门禁；<5% 目标按负载矩阵评估 |
+| v2.0 | 受支持基线切换为 Boot 4 唯一主线（ADR-29）；Boot 2/3 模块 legacy 冻结；Boot 2/3 → Boot 4 迁移指南 | 发布物仅含 Boot 4 线模块；SBOM/Trivy 对实际发布物扫描通过；迁移指南覆盖 JDK 17、Jakarta 命名空间、starter 坐标切换与配置/序列化兼容；legacy 漏洞清单与 EOL 声明公开 |
+
+**1.x 与 2.0 的关系（ADR-29）：** 1.x 尚未发布 GA 且受 ER-510/ER-520 阻断，该阻断不因基线调整而解除。首个公开 GA 可直接以 v2.0 发布；只有当所有者另行签署全部 15 条已知漏洞的正式风险接受时，才允许额外发布一个明确标注冻结/EOL 的 1.x 版本供老用户使用。
 
 ---
 
@@ -856,6 +861,7 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 | ADR-26 | 组件正确性 keyspace 默认强制 noeviction 预检；严格状态不可与可驱逐业务缓存混用 | 锁、幂等、限流和 BF bitmap 被驱逐会静默破坏语义 | 已确认（企业级新增） |
 | ADR-27 | 指标、慢日志、核心告警/runbook、SBOM/签名从首个公开版本交付，关键故障测试是 RC 硬门禁 | 可观测性、安全与可恢复性不是事后增强项 | 已确认（企业级新增） |
 | ADR-28 | Boot 2/3 保持独立；Boot 4 仅通过独立 Spring Framework 7 装配实施，发布坐标暂保留 `io.github.<owner>` 参数位 | 复用 core/算法/序列化器，Boot 2/3/4 starter 互斥；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | ER-526 已完成 Boot 4.2.0 / JDK 17 本地认证；外部发布边界独立保留 |
+| ADR-29 | 2.0 起受支持基线仅为 Boot 4；Boot 2/3 转 legacy 冻结，不进入受支持发布物、不再承诺修复 | Boot 2/3 公开依赖线对 15 条 HIGH/CRITICAL 无兼容修复（同线补丁不存在或仅 Enterprise 付费提供），继续支持将永久阻断发布门禁；旧系统用户升级概率低，如实冻结比持续维护更诚实；Boot 4.2.0 已完成独立认证且实测扫描干净 | 已确认（2026-12-23 所有者批准）；ER-510/ER-520 阻断保持至 2.0 发布物切换并复扫通过 |
 
 **ADR-28 / ER-523 评估基线（2026-12-16）**：候选为 Spring Boot **4.2.0**、Spring Framework **7.1.0**、Java **17**，Servlet **6.1**；官方系统要求为 Java 17–27、GraalVM 25+，但本项目只先实测 Java 17，native-image 不在本轮承诺内。候选依赖以 Boot 4.2.0 BOM 为准，不允许为了通过探针而任意挑选其他依赖版本。独立实现必须复用 core/算法/序列化器，而非建立第二套业务逻辑；Boot 2/3/4 starter 互斥，绑定 DTO、条件装配、配置 metadata、AOT 和 consumer 分别验证。
 
@@ -868,6 +874,8 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 官方依据：[Boot 4.2.0 System Requirements](https://docs.spring.io/spring-boot/system-requirements.html)、[Boot 4.0 Migration Guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)、[Boot 4.2.0 API](https://docs.spring.io/spring-boot/api/java/allclasses-index.html) 与 [Boot 4.2.0 BOM](https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom)。Boot 4.0.10 / Framework 7.0.11 和 4.1.3 仅为官方其他稳定线信息，不在首轮候选范围；Boot 4.2.0 探针结果不得外推到这些版本。
 
 **ER-523 评审结论：** 直接依赖升级不通过。临时适配可编译且 Standalone、Master/Replica、Sentinel 契约通过，但 Lettuce 7 的 Cluster 初始节点连接语义导致现有 fail-fast 配置触发 `ER-CMD-002`；Boot 3/4 又共同暴露 `easyRedisRegistryConfig` instance supplier 的既有 AOT 缺陷。诊断性 `ACCEPT_COMMANDS` 不是修复，不改变断连契约。完整结果见 [Boot 4 独立评估](boot4-evaluation.md)；后续先完成 ER-524 当前线自动发现/AOT、ER-525 Lettuce 7 核心兼容，再由 ER-526 独立实现 Boot 4 装配。当前支持声明不变。
+
+**ADR-29 实施边界（2026-12-23）**：本决策仅调整受支持与发布范围，不回改 1.x 历史证据、不删除 legacy 模块源码与既有测试。2.0 发布物的 SBOM/Trivy 范围随实际发布模块公开缩小，属于经所有者批准的基线变更，不是静默改扫描范围；legacy 模块若被用户本地构建或继续使用，其 15 条已知漏洞及未来新漏洞均由使用方自担，项目不再提供补丁。是否为老用户额外发布一个 1.x 冻结版本由所有者另行决定：若发布，必须先按 known-vulnerabilities 第 3 节完成全部 15 条的正式风险接受，否则首个公开 GA 直接以 2.0.0 发布。2.0 仍只认证 Boot 4.2.0 / Java 17，不外推其他 minor、JDK 或 native-image；Boot 2/3 → Boot 4 迁移指南（JDK 17、Jakarta 命名空间、starter 坐标切换、配置与序列化兼容）是 2.0 发布阻断项。具体 CI 矩阵、发布 workflow 与构建配置的收缩在后续构建变更中单独实施和评审，本段不授权跳过任何既有验收。
 
 **ER-512 多拓扑与 Boot 2 扩展（2026-12-23）**：统一 Git-revision 验收必须分别运行 Boot 2 和 Boot 3 consumer，禁止为了复用代码把两条 Spring 装配线放进同一 classpath。Boot 2 独立 consumer 负责真实 Standalone 的旧写新读、新写旧读、全新旧 JVM 回滚和动态配置 expand-contract；Boot 3 consumer 在既有 serializer/cache/Bloom 兼容断言上扩展为 Standalone、Sentinel、Cluster 三种真实拓扑的五阶段混合版本矩阵。跨 JVM 只传递经过完整字段校验的只读 topology 文件，Sentinel/Cluster 使用测试支持提供的 announced-address 到 host endpoint 映射；任何阶段、拓扑或 revision 缺失都使门禁失败。Cluster 的 string/cache/Bloom 键统一使用 `{er512}` hash tag，只认证同 slot 兼容路径，不把 Bloom 多键脚本包装成跨 slot 能力。Maven 退出码和 Surefire XML 必须同时通过，独立校验器复核每条阶段报告的 side/mode/revision/commit 与最终 true 断言，防止进程失败或报告缺失后误写 PASS。该扩展仍不冒充正式 v1/v2 发布制品或预生产滚动发布证据。
 

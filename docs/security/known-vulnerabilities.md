@@ -29,7 +29,7 @@
 | CVE-2026-47884 | `spring-webmvc:5.3.39`、`6.2.19` | 需要 XSLT 视图和隐式视图名组合；Boot 2/3 对应修复分别为 5.3.50/6.2.20 Enterprise。全仓无 `XsltView`、`ModelAndView` 或隐式通配视图链。 |
 | CVE-2026-47890 | `spring-webmvc:6.2.19` | 需要 SSE view fragments 且攻击者控制数据；Boot 3 修复在 6.2.20 Enterprise。全仓无 `SseEmitter`、`ServerSentEvent` 或 `text/event-stream` 片段流。 |
 
-官方公告统一入口为 `https://spring.io/security/<小写cve>`。Boot 2 和 Boot 3 的相关修复均位于 Enterprise 支持线；公开 Boot 2/3 基线不能假装升级到不存在的公开 5.7.x/6.2.x 补丁，也不能为关漏洞直接跨到 Boot 4/Framework 7。
+官方公告统一入口为 `https://spring.io/security/<小写cve>`。Boot 2 和 Boot 3 的相关修复均位于 Enterprise 支持线；公开 Boot 2/3 基线不能假装升级到不存在的公开 5.7.x/6.2.x 补丁，也不能在 1.x 内为关漏洞直接跨到 Boot 4/Framework 7。2.0 的受支持基线切换是另一件事：经所有者批准的 ADR-29 决策，见下节。
 
 ## 源码调用面
 
@@ -53,3 +53,15 @@ python scripts/verify-vex.py docs/security/easy-redis.openvex.json \
 2026-12-23 本地固定 Trivy 0.58.1 digest 实测：15 个原始组件命中与 VEX 完全一致，两个过滤报告及 secret 报告无结果，发布脚本契约负例通过。PR/Nightly/Release 同时保留直接原始 FS 报告和 VEX 过滤门禁；原始报告仍上传供审计。
 
 这关闭了“存在未评估 HIGH/CRITICAL 结果”的流程缺口，不等于 Boot 2 EOL 风险消失，也不是风险接受。正式发布仍需可复现构建、真实签名/staging、升级/回滚和预生产签收，以及独立 GO 评审。依赖版本、调用条件或消费者配置变化时，必须更新 VEX 版本并重新审查。
+
+## 基线调整决定（2026-12-23，ADR-29）
+
+项目所有者已批准：自 **2.0.0** 起，受支持发布线仅保留 **Boot 4**（当前认证 4.2.0 / Framework 7.1.0 / Java 17）；Boot 2/3 装配与 starter 转 **legacy 冻结**，代码与本文全部证据保留，不再进入受支持发布物、不再承诺缺陷或安全修复。理由：公开同线补丁不存在或仅 Enterprise 付费提供，跨 major 至 Framework 7.x 是唯一真实修复路径；旧系统用户升级概率低，继续维护旧线缺乏实际受益人；Boot 4 独立模块已完成 ER-526 认证且实测扫描无上述结果。
+
+与本文 OpenVEX 处置的关系：
+
+- VEX 记录的是“当前源码可达性评估”，不是升级或风险接受；ADR-29 决定的是“未来发布与维护范围”。两者独立成立，本决定不回改任何 VEX statement、SARIF 或哈希证据。
+- 2.0 发布物不再包含 Boot 2/3 模块后，其 SBOM/Trivy 范围随实际发布物公开缩小，属经所有者批准的基线变更，不是静默改扫描范围；2.0 以实际发布物的原始扫描通过为目标，不借 VEX 过滤把已移除模块的旧发现带出发布线。
+- legacy 模块被用户本地构建或继续使用时，15 条原始发现及未来新漏洞由使用方自担；本文与 `easy-redis.openvex.json` 作为 legacy 风险证据永久保留，VEX 的 `not_affected` 结论仍只限于本文记录的源码条件。
+- 若所有者另行决定发布 1.x 冻结版，须另行完成正式风险接受与发布评审；本决定本身不构成 1.x 发布授权。
+- 本次仅文档变更：未修改依赖、构建、VEX 或发布配置，未执行新的扫描。

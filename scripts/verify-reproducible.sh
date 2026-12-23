@@ -91,8 +91,15 @@ build_copy() {
   if command -v cygpath >/dev/null 2>&1; then
     native_repository="$(cygpath -m "$repository")"
   fi
+  # ADR-29: reproducibility covers exactly the supported 2.x publications;
+  # frozen Boot 2/3 legacy modules are not part of the release artifact set.
+  local published_modules
+  published_modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' \
+    "$ROOT_DIR/config/release/published-modules.txt" | paste -sd, -)"
+  [[ -n "$published_modules" ]] || fail "published-module list is empty"
   local maven_args=(--batch-mode --no-transfer-progress
     "-Dmaven.repo.local=$native_repository"
+    -pl ".,$published_modules" -am
     -Pquality,release-artifacts clean verify)
   if [[ "$release_requested" == true ]]; then
     maven_args=("-Drevision=$RELEASE_VERSION" "-Downer=$RELEASE_OWNER" "${maven_args[@]}")

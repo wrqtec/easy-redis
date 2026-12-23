@@ -65,8 +65,8 @@ version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'
 
 if [[ "$previous_version" == NONE ]]; then
   [[ -z "$previous_group_id" ]] || fail "bootstrap requires an empty previousGroupId"
-  [[ "$current_version" == 1.0.0-SNAPSHOT || "$current_version" == 1.0.0 ]] || \
-    fail "NONE is permitted only for the first 1.0.0 release and its SNAPSHOT"
+  [[ "$current_version" == 2.0.0-SNAPSHOT || "$current_version" == 2.0.0 ]] || \
+    fail "NONE is permitted only for the first 2.0.0 release and its SNAPSHOT"
   printf 'BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=%s).\n' \
     "$current_version"
   exit 0
@@ -86,7 +86,12 @@ fi
 
 # Test support, build tests and examples are not published API artifacts. Compile
 # only the explicit publication surface; Revapi still resolves every old artifact.
-published_modules='easy-redis-bom,easy-redis-core,easy-redis-serializer-jackson,easy-redis-serializer-fastjson2,easy-redis-serializer-kryo,easy-redis-autoconfigure-boot2,easy-redis-spring-boot2-starter,easy-redis-autoconfigure-boot3,easy-redis-spring-boot3-starter,easy-redis-autoconfigure-boot4,easy-redis-spring-boot4-starter,easy-redis-lock,easy-redis-ratelimit,easy-redis-idempotency,easy-redis-bloom,easy-redis-resilience4j,easy-redis-cache,easy-redis-monitor'
+# ADR-29: the supported publication list has a single source of truth. Frozen
+# Boot 2/3 legacy modules are absent and are never compared or published.
+published_modules_file="$ROOT_DIR/config/release/published-modules.txt"
+[[ -f "$published_modules_file" ]] || fail "missing published-module list: $published_modules_file"
+published_modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$published_modules_file" | paste -sd, -)"
+[[ -n "$published_modules" ]] || fail "published-module list is empty"
 printf 'API compatibility: current=%s, previous=%s:%s; Revapi is required.\n' \
   "$current_version" "$previous_group_id" "$previous_version"
 ./mvnw --batch-mode --no-transfer-progress \

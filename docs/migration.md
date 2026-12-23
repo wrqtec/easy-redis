@@ -4,6 +4,34 @@
 
 配套可执行示例见 [`examples/migration`](../examples/migration/README.md)：它用 `StringRedisTemplate` 读取旧 raw String 与 PTTL，经应用转换后用 `EasyRedisClient` 写入**独立新 namespace**，并验证新值、TTL 和旧源不变。它不是通用数据搬迁工具。
 
+## 0. Boot 2 / Boot 3 → Boot 4（2.0，ADR-29）
+
+自 2.0.0 起，只有 **Spring Boot 4.2.0 / Java 17** 的 `easy-redis-spring-boot4-starter` 受支持并发布；Boot 2.7 / 3.x 的 starter 转为 legacy 冻结：代码与既有回归保留，不再发布、不再修复（含安全补丁）。仍在 Boot 2/3 上使用的系统可以继续运行既有制品，但须自担其 EOL 依赖风险（见[维护政策](maintenance.md)与[已知漏洞](security/known-vulnerabilities.md)）。
+
+**迁移前置条件（缺一不可）：**
+
+1. **JDK 17+**：Boot 4 与 easy-redis 2.x 装配的字节码基线是 Java 17；core/组件的 Java 8 字节码可以原样在 17 运行。
+2. **Spring Boot 4.2.0**：先按 Spring 官方迁移指南完成应用自身的 Boot 升级；本库只认证 4.2.0 / Framework 7.1.0 / Lettuce 7.8.0.RELEASE 组合，不外推其他 4.x minor 或 native-image。
+3. **Jakarta 命名空间**：应用代码中 `javax.servlet.*`、`javax.annotation.*` 等须迁移到 `jakarta.*`（Boot 4 生态要求，与本库无关但会阻塞启动）。
+
+**迁移步骤：**
+
+| 步骤 | 操作 | 验证 |
+| --- | --- | --- |
+| 1 | 替换 starter 坐标：`easy-redis-spring-boot2-starter` / `easy-redis-spring-boot3-starter` → `easy-redis-spring-boot4-starter`，版本 `2.0.0`，BOM 同步升级 | 依赖树中不再出现任何 boot2/boot3 artifact |
+| 2 | 确认依赖收敛到 Lettuce 7.8.0 / Netty 4.2.20 / Spring Framework 7.1.0 | `mvn dependency:tree`；不要手工把 Lettuce 降回 6.x |
+| 3 | 启动应用 | 混入 boot3-starter 会触发明确的互斥失败诊断（ER-526），按提示移除即可 |
+| 4 | 回归业务测试 + 真实 Redis 四拓扑冒烟 | 配置、序列化、组件行为见下方兼容性说明 |
+
+**兼容性说明（数据不动，客户端换壳）：**
+
+- `easyredis.*` 配置 key、默认值与校验语义保持不变，以[配置全集](config.md)为准；Boot 4 的配置元数据与 Boot 3 一致。
+- Redis 中的数据无需搬迁：序列化 envelope 沿用既有 Jackson2 格式，已与 Boot 4 自带的 Jackson3 验证共存；`TypeRef`/序列化升级仍按[序列化迁移指南](serializer-migration.md)独立执行。
+- Core 公共 API、锁/限流/幂等/Bloom/缓存组件语义不变；变化集中在 Spring 装配壳（Framework 7 的 Health、Observation、Security、Web Server 适配）。
+- 回滚 = 换回旧 starter + 旧 Boot 基线；Redis 数据无格式变化，可直接回退，但回退后重新承担 legacy EOL 风险。
+
+**尚未覆盖**：Boot 4.0/4.1、其他 JDK、native-image、Linux/预生产滚动升级未认证（见[已知限制](limitations.md)）。
+
 ## 1. 先盘点，不直接换客户端
 
 | 盘点项 | 必须记录的内容 |

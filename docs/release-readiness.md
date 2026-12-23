@@ -1,6 +1,6 @@
-# v1.0.0 RC 硬门禁评审
+# v2.0.0 RC 硬门禁评审
 
-> **结论：NO-GO，未发布。** 本文是 2026-12-23 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `1.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
+> **结论：NO-GO，未发布。** 本文是 2026-12-23 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `2.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
 
 ## 1. 当前门禁状态
 
@@ -19,7 +19,8 @@
 | Central staging | 未执行 | `autoPublish=false`；无真实 staging 关闭/释放证据 |
 | 迁移与生产演练 | 未执行 | GO-01～GO-16、Alertmanager、Pod/SIGTERM、容量、滚动升级、备份恢复和 A/B 签收均未完成 |
 | 发布治理 | 未执行 | 外部 required checks、私密漏洞渠道和真实 owner/namespace 未确认 |
-| Release Notes / 升级指南 | 草案已准备 | [v1.0.0 Release Notes 草案](release-notes-v1.0.md)，不是正式公告 |
+| Release Notes / 升级指南 | 草案已准备 | [v2.0.0 Release Notes 草案](release-notes-v2.0.md)（含 Boot 2/3 → Boot 4 迁移指南），不是正式公告 |
+| 基线切换（ADR-29 / ER-527） | 已决策，本地验证通过 | 2.0 起仅 Boot 4 主线发布（14 模块含 BOM，`config/release/published-modules.txt`）；JDK 17 全量 33 项目与发布物收缩 16 项目构建通过，SBOM 无 legacy 模块与旧漏洞版本；Boot 2/3 legacy 冻结不进发布物，15 条原始发现与 OpenVEX 证据永久保留；发布物原始扫描须在新候选 commit 复验（本机无 Trivy，待 CI） |
 
 ## 2. 发布 workflow 的强制边界
 
@@ -33,7 +34,7 @@
 2. 真实版本、groupId、GitHub Owner、Central namespace、GPG 和 Central 凭据已配置并通过 fail-closed 预检。
 3. 签名、验签、SBOM、许可证、可复现、升级/回滚、故障、性能、soak 和 staging 证据与 RC 摘要一致。
 4. 目标预生产演练由执行人 A、独立复核人 B 和业务负责人签收；外部 required checks 与私密漏洞渠道实际可用。
-5. Boot 2/3 的 EOL 与 Enterprise 补丁策略已有项目所有者决策；OpenVEX 只处置当前源码可达性，不能替代长期依赖维护或消费者应用审查。
+5. Boot 2/3 的 EOL 策略已由所有者决策（2026-12-23，ADR-29：legacy 冻结、不再发布）；OpenVEX 只处置当前源码可达性，不能替代长期依赖维护或消费者应用审查。
 6. 项目所有者明确授权发布；未获得授权前不得运行真实签名、上传、staging 或公开发布。
 
 ## 4. 仍需要外部提供的输入
@@ -41,5 +42,5 @@
 - 最终版本、真实 groupId/Owner/SCM/Central namespace；
 - GPG、Central、发布环境和受保护分支/required check 配置；
 - 目标预生产环境、变更单、执行人 A/B、业务负责人及验收阈值；
-- Boot 2/3 的 EOL、Enterprise 补丁或后续兼容基线决策；当前 VEX 只覆盖已审计源码路径，不覆盖消费者扩展或应用自身代码；
+- Boot 2/3 的 EOL 决策已完成（ADR-29：legacy 冻结）；当前 VEX 只覆盖已审计源码路径，不覆盖消费者扩展或应用自身代码；
 - 正式发布指令。本文不会代填这些输入，也不会代替所有者批准。

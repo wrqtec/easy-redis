@@ -107,7 +107,7 @@ bash scripts/verify-failure-matrix.sh all
 
 ## 11. 当前版本是否已通过跨版本 API 兼容验收？
 
-不能这样宣称。当前开发版本是 `1.0.0-SNAPSHOT`，`config/compatibility/api-baseline.properties` 中仍是：
+不能这样宣称。当前开发版本是 `2.0.0-SNAPSHOT`，`config/compatibility/api-baseline.properties` 中仍是：
 
 ```properties
 previousVersion=NONE

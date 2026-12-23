@@ -31,7 +31,7 @@
 # 构建后运行任一示例（以 simplest 为例）
 ./mvnw -q -pl examples/simplest -am install -DskipTests
 cd examples/simplest && ../../mvnw spring-boot:run
-# 或：java -jar target/easy-redis-example-simplest-1.0.0-SNAPSHOT.jar
+# 或：java -jar target/easy-redis-example-simplest-2.0.0-SNAPSHOT.jar
 ```
 
 启动日志中可看到各 demo 的读写结果；`graceful-shutdown` 示例在收到 SIGTERM 时演示优雅排干。

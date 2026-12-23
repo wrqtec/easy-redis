@@ -291,7 +291,11 @@ jobs:
         run: ./scripts/verify-release-scripts.sh
 
       - name: Build release artifacts and aggregate CycloneDX SBOM
-        run: ./mvnw --batch-mode --no-transfer-progress -Pquality,release-artifacts clean verify
+        # ADR-29: release artifacts and SBOM/Trivy scope = supported 2.x list.
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"
+          -am -Pquality,release-artifacts clean verify
 
       - name: Validate CycloneDX 1.6 JSON Schema
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json

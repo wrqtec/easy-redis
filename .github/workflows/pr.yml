@@ -34,13 +34,13 @@ jobs:
             line: Java 8 modules only (quality runs on JDK 17+)
             profiles: '!java17-modules,!quality'
           - java: '17'
-            line: Boot 2 + Boot 3 + Boot 4
+            line: Boot 4 mainline + Boot 2/3 legacy regression
             profiles: quality
           - java: '21'
-            line: Boot 2 + Boot 3 + Boot 4
+            line: Boot 4 mainline + Boot 2/3 legacy regression
             profiles: quality
           - java: '25'
-            line: Boot 2 + Boot 3 + Boot 4
+            line: Boot 4 mainline + Boot 2/3 legacy regression
             profiles: quality
     steps:
       - name: Check out merge commit
@@ -271,7 +271,12 @@ jobs:
         run: ./scripts/verify-release-scripts.sh
 
       - name: Build release artifacts and aggregate CycloneDX SBOM
-        run: ./mvnw --batch-mode --no-transfer-progress -Pquality,release-artifacts clean verify
+        # ADR-29: the release artifact set (and its SBOM/Trivy scope) is exactly
+        # the supported 2.x publication list; frozen Boot 2/3 legacy is absent.
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"
+          -am -Pquality,release-artifacts clean verify
 
       - name: Validate CycloneDX 1.6 JSON Schema
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json

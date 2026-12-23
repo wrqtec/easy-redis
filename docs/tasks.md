@@ -2,7 +2,7 @@
 
 > 上游设计：[design.md](./design.md)
 > 当前状态：核心能力已实施并持续验收；安全、真实升级与发布门禁待完成。
-> 首版范围：Spring Boot 2.7 / 3.x；Boot 4 仅由 ER-526 独立认证明确的 4.2.0 / Java 17 组合，不外推其他 4.x。
+> 首版范围：2.0 起仅 Spring Boot 4.2.0 / Java 17（ADR-29）；Boot 2.7 / 3.x 模块为 legacy 冻结，代码与回归保留，不再发布、不再修复。Boot 4 不外推其他 4.x。
 > 发布坐标：暂保留 `io.github.<owner>`，GitHub owner / Maven Central namespace 后续统一替换。
 
 ---
@@ -33,7 +33,7 @@
 
 - 实现符合 `design.md`，公共行为有单元测试或契约测试；
 - 涉及并发、网络、连接或状态机的任务有对应故障注入测试；
-- Boot 相关任务分别在 Boot 2.7 / Boot 3 验证；
+- Boot 相关任务在 Boot 4.2.0 验证；Boot 2.7 / Boot 3 legacy 模块只需保持既有冻结回归通过（ADR-29）；
 - core 与组件算法保持 JDK 8 API/字节码约束，Spring 集成只存在于对应装配壳；
 - 新配置有元数据、默认值、校验、脱敏和失败提示；
 - 新队列、定时器、线程池和缓存有容量、生命周期、取消与泄漏测试；
@@ -529,10 +529,10 @@
   **验收**：无阻断缺陷；任何例外都有明确风险接受人和后续任务，不能口头跳过。
   **当前进度（2026-12-23）**：`docs/release-readiness.md` 按候选 commit 汇总各门禁并给出 NO-GO。14 CVE / 15组件命中的 OpenVEX 源码处置和失败关闭门禁已完成，漏洞行不再是未处置阻断；Boot2/3 EOL/Enterprise策略、正式候选复验、签名/staging、外部 required checks、私密漏洞渠道和预生产签收仍未关闭。当前只是评审草案，不是 RC 通过、依赖修复或发布授权。
 
-- [ ] **ER-521 准备 v1.0 正式发布**
+- [ ] **ER-521 准备 v2.0 正式发布**
   生成 Release Notes、升级指南、完整制品和校验信息；真实发布操作在获得项目所有者明确执行指令后进行。
   **验收**：发布内容与 RC 一致，版本号和坐标正确，发布结果可验证。
-  **当前进度（2026-12-23）**：新增 `docs/release-notes-v1.0.md` 并接入 README/release 导航；发布 workflow 增加两个不可变 upgrade commit、tag/new 绑定和 Boot 2/3 升级签名前置门禁。版本仍为 SNAPSHOT，真实坐标、签名制品、校验值、staging 和发布结果均不存在，保持未完成。
+  **当前进度（2026-12-23）**：新增 Release Notes 草案（现 `docs/release-notes-v2.0.md`，ER-527 更名）并接入 README/release 导航；发布 workflow 增加两个不可变 upgrade commit、tag/new 绑定和 Boot 2/3 升级签名前置门禁。版本仍为 SNAPSHOT，真实坐标、签名制品、校验值、staging 和发布结果均不存在，保持未完成。
 
 - [x] **ER-522 建立 1.x 维护策略**
   定义补丁版本、安全修复、Boot2 legacy 支持边界、依赖升级和后续 Boot4 独立评估入口。
@@ -561,6 +561,11 @@
   **实施内容**：独立 autoconfigure/starter/smoke、正向与负向 consumer、AOT、metadata/health/lifecycle/observation/security/web/refresh 契约及真实 Standalone/MasterReplica/Sentinel/Cluster starter 测试。Boot 2/3/4 starter 互斥并给出迁移指引；新增首发 API 不冒充跨版本 Revapi。
   **发布边界**：同步 BOM/Invoker/CI/classfile/API/SBOM/license/Trivy/reproducibility 接线。完成以最终无失败、无未解释跳过构建、真实四拓扑和证据目录为准；Docker 可用时条件跳过的“Docker 不可用”负例不属于认证缺口，Boot 4.0/4.1、其他 JDK、native、Linux/预生产仍须单独验证，ER-510/ER-520/ER-521 的独立阻断不因本项关闭。
   **结果（2026-12-23）**：Boot 4.2.0 / JDK 17 独立实现、consumer/AOT、Jackson2/3 共存和三条 starter 互斥均通过。33 模块质量与发布制品构建通过；真实 Chrome 全量复验 1127 tests、0 failure/error，仅保留 Docker 可用时不执行其负例的一项环境 skip。四个 Redis major 的 starter 四拓扑共 372 tests、零跳过，Boot 2/3/4 故障组通过。许可证 168/168、SBOM schema 和 129 个制品双隔离字节比较通过；可复现验证使用预置共享 Maven 缓存，原冷缓存脚本超时未记 PASS。Trivy 仍为 FS 0 / SBOM 15，ER-510 继续阻断。证据见 `target/er526-final/`；GitHub Linux、其他 JDK/minor、native、真实签名/staging 和预生产未执行。
+
+- [x] **ER-527 执行 2.0 基线切换与发布物收缩（ADR-29）**
+  经所有者决策（2026-12-23，旧系统升级概率低且旧线无公开同线安全修复），2.0 起仅发布 Boot 4 主线；Boot 2/3 四个模块转 legacy 冻结。开发版本统一为 `2.0.0-SNAPSHOT`；BOM 移除 legacy 条目（17→13）；发布模块单一来源 `config/release/published-modules.txt`（14 模块，含 BOM）；发布相关 Maven 命令（pr/nightly/release supply-chain、release-signed 构建与 deploy、verify-api-compatibility.sh、verify-reproducible.sh）统一为 `-pl .,<清单> -am`；legacy pom 显式 `maven.deploy.skip=true`；API 基线 NONE 引导更新为 2.0.0；`docs/migration.md` 新增 Boot 2/3 → Boot 4 迁移指南。
+  **验收**：发布物构建/SBOM 只含 14 个受支持模块（含 BOM）且不含 legacy；legacy 全量回归（编译、测试、Invoker 消费者）保持通过；发布脚本自测试与发布契约测试通过；legacy 15 条原始漏洞证据永久保留，OpenVEX 不因 SBOM 收缩而 stale；迁移指南交付（2.0 发布阻断项）。
+  **结果（2026-12-23，JDK 17）**：全量 `-Pquality clean verify` 33 个 reactor 项目全部 SUCCESS（含 4 个 legacy 回归与发布契约测试，新增 legacy 冻结/清单一致性/BOM 收缩断言通过）；发布物收缩 `-pl .,<清单> -am -Pquality,release-artifacts clean verify` 16 个项目（parent+14 清单+test-support 闭包）全部 SUCCESS。`target/easy-redis-sbom.json` 中 legacy 模块（autoconfigure-boot2/3、spring-boot2/3-starter）零出现，旧漏洞版本 5.3.39/5.7.14/6.2.19/2.7.18/3.5.16 零出现；Spring 组件为已修复的 spring-webmvc 7.1.0 / spring-security-core 7.2.0。`scripts/verify-release-scripts.sh` 自测试 PASS；`verify-api-compatibility.sh` 输出 BOOTSTRAP current=2.0.0-SNAPSHOT。未执行：Trivy 实扫（本机无 trivy，推送后由 CI 执行）、Docker 四拓扑、完整 release 演练与真实签名/staging——仍属 ER-520/ER-521 边界，不因本项关闭。
 
 ---
 
