@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.autoconfigure.boot3;
 
+import java.util.function.Predicate;
+
 import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.autoconfigure.condition.ConditionMessage;
 import org.springframework.boot.autoconfigure.condition.ConditionOutcome;
@@ -23,6 +25,7 @@ import org.springframework.context.annotation.ConditionContext;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.type.AnnotatedTypeMetadata;
+import org.springframework.util.ClassUtils;
 
 /** Fail-closed runtime guard shared by every public Boot 3 entry point. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -32,7 +35,19 @@ final class SupportedSpringBootVersionCondition extends SpringBootCondition {
 	public ConditionOutcome getMatchOutcome(ConditionContext context, AnnotatedTypeMetadata metadata) {
 		String version = SpringBootVersion.getVersion();
 		requireSupportedVersion(version);
+		requireNoConflictingAutoConfiguration(className -> ClassUtils.isPresent(className, context.getClassLoader()));
 		return ConditionOutcome.match(ConditionMessage.of("supported Spring Boot version " + version));
+	}
+
+	static void requireNoConflictingAutoConfiguration(Predicate<String> classPresence) {
+		String version = SpringBootVersion.getVersion();
+		if (classPresence.test("io.github.easyredis.autoconfigure.boot2.EasyRedisAutoConfiguration")) {
+			throw new UnsupportedSpringBootVersionException(version, "easy-redis-spring-boot2-starter");
+		}
+		if (classPresence.test("io.github.easyredis.autoconfigure.boot4.EasyRedisAutoConfiguration")) {
+			throw new UnsupportedSpringBootVersionException(version, "easy-redis-spring-boot4-starter");
+		}
+
 	}
 
 	static void requireSupportedVersion(String version) {

@@ -164,6 +164,11 @@ for workflow in pr nightly release; do
     fail "$workflow workflow does not wire API compatibility"
   grep -q 'scripts/verify-lettuce-compatibility.sh all' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not wire both Lettuce compatibility lines"
+  for required in 'boot4-contract:' 'boot4-consumer' 'boot4-version-guard-consumer' \
+    'examples/boot4-smoke' 'target/aot-verification/*/aot-runtime.log'; do
+    grep -qF -- "$required" "$ROOT_DIR/.github/workflows/$workflow.yml" || \
+      fail "$workflow workflow is missing Boot 4 consumer/guard evidence: $required"
+  done
 done
 [[ "$(grep -c 'scripts/verify-api-compatibility.sh' "$ROOT_DIR/.github/workflows/release.yml")" -ge 2 ]] || \
   fail "unsigned and signed release paths must both verify API compatibility"
@@ -221,6 +226,9 @@ FAKE_PROJECT_VERSION=1.0.1 "$api_root/scripts/verify-api-compatibility.sh" \
 grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG" || fail "a real baseline did not invoke Revapi"
 grep -q -- '-Drevapi.previousGroupId=io.github.realowner' "$API_MAVEN_LOG" || \
   fail "Revapi did not receive the old groupId"
+for module in easy-redis-autoconfigure-boot4 easy-redis-spring-boot4-starter; do
+  grep -q -- "$module" "$API_MAVEN_LOG" || fail "API compatibility omits $module"
+done
 grep -q -- '-Drevapi.previousVersion=1.0.0' "$API_MAVEN_LOG" || \
   fail "Revapi did not receive the old version"
 grep -q -- '-Dmaven.test.skip=true' "$API_MAVEN_LOG" || \

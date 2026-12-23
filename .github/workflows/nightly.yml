@@ -58,16 +58,16 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ matrix.java }}" == "8" ]]; then
-            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter examples/boot3-smoke; do
+            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter easy-redis-autoconfigure-boot4 easy-redis-spring-boot4-starter examples/boot3-smoke examples/boot4-smoke; do
               [[ ! -e "$module/target" ]] || {
-                echo "Boot 3 module was built on JDK 8: $module" >&2
+                echo "Java 17 module was built on JDK 8: $module" >&2
                 exit 1
               }
             done
           else
-            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter examples/boot3-smoke; do
+            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter easy-redis-autoconfigure-boot4 easy-redis-spring-boot4-starter examples/boot3-smoke examples/boot4-smoke; do
               [[ -d "$module/target" ]] || {
-                echo "Boot 3 module was not built on JDK ${{ matrix.java }}: $module" >&2
+                echo "Java 17 module was not built on JDK ${{ matrix.java }}: $module" >&2
                 exit 1
               }
             done
@@ -204,6 +204,71 @@ jobs:
           path: target/failure-matrix/
           if-no-files-found: error
           retention-days: 30
+
+  boot4-contract:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Boot 4 smoke + build contracts + consumer
+            invoker: boot4-consumer
+            projects: easy-redis-build-tests,examples/boot4-smoke
+          - name: Boot 3 starter on Boot 4 negative guard
+            invoker: boot4-version-guard-consumer
+            projects: easy-redis-build-tests
+    steps:
+      - name: Check out scheduled commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Verify selected Boot generation consumer
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress -Pquality
+          -pl "${{ matrix.projects }}" -am
+          "-Dinvoker.test=${{ matrix.invoker }}" clean verify
+
+      - name: Require non-empty Boot generation evidence
+        shell: bash
+        run: |
+          report_dir="easy-redis-build-tests/target/it/${{ matrix.invoker }}"
+          test -s "$report_dir/build.log"
+          test -s "$report_dir/target/dependency-tree.txt"
+          for report in "$report_dir"/target/surefire-reports/TEST-*.xml \
+            easy-redis-build-tests/target/surefire-reports/TEST-*.xml; do
+            test -s "$report"
+          done
+          if [[ "${{ matrix.invoker }}" == "boot4-consumer" ]]; then
+            for report in "$report_dir"/target/aot-verification/*/aot-runtime.log \
+              examples/boot4-smoke/target/surefire-reports/TEST-*.xml; do
+              test -s "$report"
+            done
+          fi
+
+      - name: Upload Boot generation consumer evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-${{ matrix.invoker }}
+          path: |
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/build.log
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/target/dependency-tree.txt
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/target/aot-verification/
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/target/surefire-reports/
+            easy-redis-build-tests/target/surefire-reports/
+            examples/boot4-smoke/target/surefire-reports/
+          if-no-files-found: error
+          retention-days: 14
 
   supply-chain:
     name: Nightly SBOM and Trivy gate

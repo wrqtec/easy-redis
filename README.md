@@ -1,6 +1,6 @@
 # easy-redis
 
-面向 Spring Boot 2.7 / 3.x 的 Lettuce-only Redis starter，目标是统一 Standalone、Sentinel、Cluster 与 Master/Replica，并提供明确失败语义的多实例客户端、锁、限流、幂等、Bloom Filter 和缓存组件。
+面向 Spring Boot 2.7 / 3.x / 4.2.0 的 Lettuce-only Redis starter，目标是统一 Standalone、Sentinel、Cluster 与 Master/Replica，并提供明确失败语义的多实例客户端、锁、限流、幂等、Bloom Filter 和缓存组件。
 
 ## 当前状态
 
@@ -9,9 +9,9 @@
 - 文档导航：[快速开始](docs/quickstart.md) · [组件指南](docs/components.md) · [部署指南](docs/deployment.md) · [生产运行手册](docs/production.md) · [Spring Data/Jedis 迁移](docs/migration.md) · [序列化升级](docs/serializer-migration.md) · [安全指南](docs/security.md) · [1.x 维护与安全响应](docs/maintenance.md) · [配置全集](docs/config.md) · [排障指南](docs/troubleshooting.md) · [FAQ](docs/faq.md) · [已知限制](docs/limitations.md)。
 - 可运行示例：`examples/simplest`、`examples/named-multi-instance`、`examples/pubsub`、`examples/pipeline`，覆盖锁、限流、幂等、Bloom、Cache 的 [`examples/components`](examples/components/README.md)，以及 Spring Data raw value 向独立新 namespace 迁移的 [`examples/migration`](examples/migration/README.md)；真实 Redis 示例通过 `-Pdocker-verify` 执行。
 - Core 与 Boot 2.7：Java 8 字节码基线。
-- Boot 3.x：Java 17 字节码基线。
+- Boot 3.x / 4.2.0：Java 17 字节码基线；Boot 4 使用独立 starter。
 - 主构建：JDK 17；额外 CI 使用 JDK 21 和 JDK 25。
-- Spring Boot 4：首版明确不支持。
+- Spring Boot 4：仅认证 4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE 组合，不外推到其他 4.x 或 native-image。
 - 开发坐标：`io.github.easyredis`；正式发布前必须替换为真实 GitHub Owner 对应的坐标。发布检查单与门禁状态见 [docs/release.md](docs/release.md)。
 
 ## 构建
@@ -20,7 +20,7 @@
 JAVA_HOME=/path/to/jdk-17 ./mvnw clean verify
 ```
 
-Windows 使用 `mvnw.cmd`。首次构建需要访问 Maven Central。默认启用 `quality`；`-Pjava17-modules` 自动在 JDK 17+ 激活 Boot 3 和对应示例。
+Windows 使用 `mvnw.cmd`。首次构建需要访问 Maven Central。默认启用 `quality`；`-Pjava17-modules` 自动在 JDK 17+ 激活 Boot 3、Boot 4 和对应示例。
 
 ```bash
 # 只编译、不运行测试（不能作为质量验收通过）

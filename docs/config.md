@@ -4,8 +4,8 @@
 
 - 绑定 DTO：`easy-redis-core` 的 `io.github.easyredis.core.config.spec`（`RedisSpec` / `EasyRedisSpec` 及子 Spec）。
 - 不可变运行时模型与默认值：`io.github.easyredis.core.config` 的 `*Settings.defaults()` 与 `EasyRedisInstanceConfig`。
-- Boot 绑定入口：`easy-redis-autoconfigure-boot2/boot3` 的 `EasyRedisProperties`（`@ConfigurationProperties("easy.redis")`，继承 `EasyRedisSpec`）。
-- 配置元数据：两个 autoconfigure 模块的 `META-INF/additional-spring-configuration-metadata.json`（内容一致）。
+- Boot 绑定入口：`easy-redis-autoconfigure-boot2` / `easy-redis-autoconfigure-boot3` / `easy-redis-autoconfigure-boot4` 的 `EasyRedisProperties`（`@ConfigurationProperties("easy.redis")`，继承 `EasyRedisSpec`）。
+- 配置元数据：三个 autoconfigure 模块的 `META-INF/additional-spring-configuration-metadata.json`（内容一致）。
 
 约定：
 
@@ -24,7 +24,7 @@
 | `easy.redis.instances` | `Map<String, RedisSpec>` | 空 | 命名实例。实例名必须匹配 `[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。**命名实例不继承顶层任何值**——每个实例完全由自己的键定义。 |
 | `easy.redis.primary-instance` | String | 无（回退 `default`） | 未限定符注入时使用的实例名；必须指向 `default` 实例或某个已配置的命名实例，否则启动失败。 |
 | `easy.redis.refresh.enabled` | Boolean | `true` | 是否装配配置刷新端口与触发器。Spring Cloud Context 存在时自动桥接 `EnvironmentChangeEvent`，也可调用 `EasyRedisRefreshTrigger.refresh()`。 |
-| `easy.redis.refresh.generation-enabled` | Boolean | `false` | Boot 2/3 重建时是否使用稳定 `GenerationRoutingClient` 外观并发布新 client generation。默认保留原有直接替换 client 行为。 |
+| `easy.redis.refresh.generation-enabled` | Boolean | `false` | Boot 2/3/4 重建时是否使用稳定 `GenerationRoutingClient` 外观并发布新 client generation。默认保留原有直接替换 client 行为。 |
 | `easy.redis.refresh.generation-max-retention` | Duration | `30s` | generation 模式下旧代最长保留时间，必须 `> 0`；到期使旧 Scope、SCAN、锁 admission 与 Pub/Sub 订阅按各自语义退出或重建。 |
 | `easy.redis.ratelimit.enabled` | Boolean | `true` | 是否装配 `@RateLimiter` 切面；仅在 `easy-redis-ratelimit` 与 Spring AOP 存在时生效。 |
 | `easy.redis.ratelimit.aspect-order` | Integer | `-400` | 限流切面顺序，默认位于 `@EasyLock (-300)`、幂等、缓存与事务外层。 |
@@ -241,7 +241,7 @@ easy:
 
 实例名规则：`[a-z][a-z0-9-]*`；保留名 `default`、`manager` 被拒绝。命名实例不继承顶层值——`session` 不会拿到顶层的 `nodes`。本例没有顶层连接属性，因此没有 default，`session` 可以安全占用 `easyRedisClient` 别名。
 
-若同时配置顶层 `nodes` 与 `primary-instance: session`，default 已占用 `easyRedisClient`，Boot 2/3 会抛出别名冲突并终止启动，不能依赖 bean overriding。需要 default Primary 时删除 `primary-instance`，其他实例通过 `@Qualifier("sessionRedisClient")` 注入；需要命名 Primary 时删除顶层连接属性。
+若同时配置顶层 `nodes` 与 `primary-instance: session`，default 已占用 `easyRedisClient`，Boot 2/3/4 会抛出别名冲突并终止启动，不能依赖 bean overriding。需要 default Primary 时删除 `primary-instance`，其他实例通过 `@Qualifier("sessionRedisClient")` 注入；需要命名 Primary 时删除顶层连接属性。
 
 ## 5. 配置热更新
 
@@ -256,7 +256,7 @@ easy:
 
 刷新事务按实例串行执行，任一步失败都会逆序回滚；事件观察者异常不会回滚配置。共享资源先构造候选再原子切换，旧引用延迟到 lease 释放后关闭。
 
-Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTrigger`；存在 Spring Cloud Context 时，`EnvironmentChangeEvent` 自动触发同样的完整重绑定流程。未启用时不能依赖热更新生效。
+Boot2/Boot3/Boot4 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTrigger`；存在 Spring Cloud Context 时，`EnvironmentChangeEvent` 自动触发同样的完整重绑定流程。未启用时不能依赖热更新生效。
 
 启用 `easy.redis.refresh.generation-enabled=true` 后，FactoryBean 暴露稳定的 `EasyRedisClient` 路由外观；重建先创建并关闭校验候选物理 client，readiness 默认要求 UP，成功才发布新 generation。候选失败保留当前代；其他 participant 失败会用 previous 配置创建新代完成回滚。旧代在引用归零或 `generation-max-retention` 到期后有界退出。默认 `false`，未启用时不能依赖 generation 路由。
 
@@ -270,11 +270,11 @@ Boot2/Boot3 在 `easy.redis.refresh.enabled=true` 时提供 `EasyRedisRefreshTri
 
 三选一（或声明自定义 `EasyRedisSerializer` bean）。key 永远按 UTF-8 字符串编码，不随序列化器变化；前缀由 `key-prefix`/`channel-prefix` 统一编码（`KeyCodec`）。
 
-Boot2/Boot3 也按命名实例通过 `InstanceSpiResolver` 解析 `KeyPrefixStrategy`：实例限定 bean 优先，其次是全局用户 bean，未声明时使用固定 `key-prefix`。动态策略在命令调用线程同步执行，异步任务必须显式捕获并恢复租户上下文；配置变更仍按重启发布。完整 alpha/beta、动态前缀与独立命名实例示例见 `examples/multi-tenant/README.md`。前缀只防止误写，不是授权边界，也不会自动隔离 Pub/Sub channel。
+Boot2/Boot3/Boot4 也按命名实例通过 `InstanceSpiResolver` 解析 `KeyPrefixStrategy`：实例限定 bean 优先，其次是全局用户 bean，未声明时使用固定 `key-prefix`。动态策略在命令调用线程同步执行，异步任务必须显式捕获并恢复租户上下文；配置变更仍按重启发布。完整 alpha/beta、动态前缀与独立命名实例示例见 `examples/multi-tenant/README.md`。前缀只防止误写，不是授权边界，也不会自动隔离 Pub/Sub channel。
 
 ### 6.1 配置兼容与废弃策略（1.0）
 
-Boot2/Boot3 以 annotation processor 合并后的 `META-INF/spring-configuration-metadata.json` 为机器可读基线；`ConfigurationMetadataCompatibilityTests` 将 groups/properties/hints 规范化后，与各自 `src/test/resources/compatibility/configuration-metadata-v1.json` 比较。属性名、类型、默认值、来源和 deprecation 元数据变化必须产生可审查的 fixture diff，description 和排版不作为二进制兼容变化。当前基线没有 deprecated 配置项。
+Boot2/Boot3/Boot4 以 annotation processor 合并后的 `META-INF/spring-configuration-metadata.json` 为机器可读基线；`ConfigurationMetadataCompatibilityTests` 将 groups/properties/hints 规范化后，与各自 `src/test/resources/compatibility/configuration-metadata-v1.json` 比较。属性名、类型、默认值、来源和 deprecation 元数据变化必须产生可审查的 fixture diff，description 和排版不作为二进制兼容变化。当前基线没有 deprecated 配置项。
 
 1.x 只允许向后兼容扩展：新增可选属性必须提供保持既有行为的默认值；既有属性不得改名、删除、缩窄取值或悄悄改变类型、默认值与语义。确需演进时，先在代码和 additional metadata 中同步标记 `deprecated-since`、废弃原因和 `replacement`，更新本参考与 fixture；删除只进入新 major，并配套迁移说明。配置 fixture 不能自动更新，禁止用改快照代替兼容评审。在线 expand-contract 与混合版本配置演练属于 ER-512，不因静态元数据一致就宣称已经通过。
 
@@ -307,7 +307,7 @@ MultiLevelCache<String, String> cache = MultiLevelCaches
 
 ### 7.1 @EasyCacheable 与业务版本
 
-Boot2/Boot3 在 cache 模块和 Spring AOP 存在时装配 `@EasyCacheable`，默认 `easy.redis.cache.enabled=true`；`easy.redis.cache.instance` 设置默认实例，`easy.redis.cache.aspect-order` 默认 `-500`，位于限流、锁和幂等之外。
+Boot2/Boot3/Boot4 在 cache 模块和 Spring AOP 存在时装配 `@EasyCacheable`，默认 `easy.redis.cache.enabled=true`；`easy.redis.cache.instance` 设置默认实例，`easy.redis.cache.aspect-order` 默认 `-500`，位于限流、锁和幂等之外。
 
 ```java
 @EasyCacheable(value = "'orders'", key = "#id", version = "#version")
@@ -321,7 +321,7 @@ public Order find(long id) { ... }
 
 ## 8. 连接 generation 路由（M3）
 
-`GenerationRoutingClient` 为直接注入的 client 提供稳定门面；Boot2/Boot3 的自动轮换由 `easy.redis.refresh.generation-enabled` 显式开启。调用方先完整构造并验证新 client，再发布：
+`GenerationRoutingClient` 为直接注入的 client 提供稳定门面；Boot2/Boot3/Boot4 的自动轮换由 `easy.redis.refresh.generation-enabled` 显式开启。调用方先完整构造并验证新 client，再发布：
 
 ```java
 GenerationRoutingClient client = new GenerationRoutingClient(initial, Duration.ofSeconds(30));
@@ -334,7 +334,7 @@ long generation = client.publish(rebuilt); // 默认要求新 client healthCheck
 
 ## 9. 监控装配（M4）
 
-`easy-redis-monitor` 是显式引入的独立模块，Boot2/Boot3 Starter 不传递它。`easy.redis.monitor.enabled` 默认 `false`；只有存在监控模块、Servlet Web 应用和该开关时才装配监控配置。
+`easy-redis-monitor` 是显式引入的独立模块，Boot2/Boot3/Boot4 Starter 不传递它。`easy.redis.monitor.enabled` 默认 `false`；只有存在监控模块、Servlet Web 应用和该开关时才装配监控配置。
 
 开启时必须显式设置 `easy.redis.monitor.required-role`（例如 `EASY_REDIS_MONITOR_READ`），并同时提供 Spring MVC、Spring Security 与可构造的 `HttpSecurity`。角色为空或缺少必需类时启动失败，不允许无鉴权降级。启用后 `/easy-redis/monitor`、`/easy-redis/monitor/static/**` 和 `/easy-redis/monitor/api/**` 统一经过专用高优先级安全链；HTTP Basic 用户必须具备该角色，未认证返回401，角色不足返回403。只允许内网/管理网络暴露，禁止直接暴露公网。
 
@@ -406,7 +406,7 @@ easy:
 
 ### 9.4 v0.4 验收与浏览器冒烟
 
-Boot 2/3 的 MVC、安全、静态资源和默认关闭回归通过 reactor quality 执行；真实浏览器使用实际随机端口 Tomcat、Spring Security、DefaultClientMetricsMonitor 和 SPA，不以 MockMvc 冒充浏览器：
+Boot 2/3/4 的 MVC、安全、静态资源和默认关闭回归通过 reactor quality 执行；真实浏览器使用实际随机端口 Tomcat、Spring Security、DefaultClientMetricsMonitor 和 SPA，不以 MockMvc 冒充浏览器：
 
 ```bash
 ./mvnw -Pquality -pl easy-redis-monitor,easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3 -am verify -DskipITs

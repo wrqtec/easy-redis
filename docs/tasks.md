@@ -2,7 +2,7 @@
 
 > 上游设计：[design.md](./design.md)
 > 当前状态：核心能力已实施并持续验收；安全、真实升级与发布门禁待完成。
-> 首版范围：Spring Boot 2.7 / 3.x；**不支持 Spring Boot 4**。
+> 首版范围：Spring Boot 2.7 / 3.x；Boot 4 仅由 ER-526 独立认证明确的 4.2.0 / Java 17 组合，不外推其他 4.x。
 > 发布坐标：暂保留 `io.github.<owner>`，GitHub owner / Maven Central namespace 后续统一替换。
 
 ---
@@ -544,9 +544,13 @@
   **验收**：Lettuce 6.1.10/7.8 双基线编译和真实 Redis 四模式契约通过，故障注入及 Boot 2/3 既有基线无回归；设计评审明确运行时依赖升级边界。
   **结果（2026-12-17）**：core/monitor 已迁移到共有 URI builder、凭据/TLS/timeout API；Cluster 初始 WRITE 与 READ 连接按同一 command-timeout deadline 就绪，失败取消并关闭连接。独立 consumer 对 Lettuce 6.1.10.RELEASE/Netty 4.1.137.Final 和 7.8.0.RELEASE/Netty 4.2.20.Final 各运行七份真实四模式、故障与 resharding 套件，各80项通过且零跳过。JDK17完整 `-Pquality,docker-verify clean verify` 的30个模块 BUILD SUCCESS，耗时13:12；证据见 `target/lettuce-compatibility/`。默认 Lettuce 6.1 依赖不变，starter 7.8、Boot 4 与 native-image 未认证。
 
-- [ ] **ER-526 独立实现 Spring Boot 4 装配与认证**
+- [x] **ER-526 独立实现 Spring Boot 4 装配与认证**
   在 ER-524、ER-525 完成后新增 `easy-redis-autoconfigure-boot4` / starter，适配 Framework 7、Health、Security、Observation、Web Server 和 Jackson 2/3；当前 Boot 3 artifact 在 Boot 4 环境必须给出明确不支持诊断，starter 互斥。
   **验收**：独立 consumer 的配置绑定、metadata、自动发现、公共/序列化/错误契约、AOT 和真实 Redis 四模式矩阵通过，Boot 2/3 回归通过；只认证明确列出的 Boot 4 minor 与 JDK，验收前仍不支持 Boot 4。
+  **固定范围**：Boot 4.2.0 / Framework 7.1.0 / Java 17，Lettuce 7.8.0.RELEASE / Netty 4.2.20.Final；复用 core、算法和既有 Jackson2 envelope，验证与 Boot Jackson3 共存，不新增 Jackson3 serializer。
+  **实施内容**：独立 autoconfigure/starter/smoke、正向与负向 consumer、AOT、metadata/health/lifecycle/observation/security/web/refresh 契约及真实 Standalone/MasterReplica/Sentinel/Cluster starter 测试。Boot 2/3/4 starter 互斥并给出迁移指引；新增首发 API 不冒充跨版本 Revapi。
+  **发布边界**：同步 BOM/Invoker/CI/classfile/API/SBOM/license/Trivy/reproducibility 接线。完成以最终无失败、无未解释跳过构建、真实四拓扑和证据目录为准；Docker 可用时条件跳过的“Docker 不可用”负例不属于认证缺口，Boot 4.0/4.1、其他 JDK、native、Linux/预生产仍须单独验证，ER-510/ER-520/ER-521 的独立阻断不因本项关闭。
+  **结果（2026-12-23）**：Boot 4.2.0 / JDK 17 独立实现、consumer/AOT、Jackson2/3 共存和三条 starter 互斥均通过。33 模块质量与发布制品构建通过；真实 Chrome 全量复验 1127 tests、0 failure/error，仅保留 Docker 可用时不执行其负例的一项环境 skip。四个 Redis major 的 starter 四拓扑共 372 tests、零跳过，Boot 2/3/4 故障组通过。许可证 168/168、SBOM schema 和 129 个制品双隔离字节比较通过；可复现验证使用预置共享 Maven 缓存，原冷缓存脚本超时未记 PASS。Trivy 仍为 FS 0 / SBOM 15，ER-510 继续阻断。证据见 `target/er526-final/`；GitHub Linux、其他 JDK/minor、native、真实签名/staging 和预生产未执行。
 
 ---
 
@@ -555,7 +559,7 @@
 | 门禁 | 最低执行阶段 | 必测内容 | 通过标准 |
 |---|---|---|---|
 | 单元与格式 | 每个 PR | 配置、KeyCodec、序列化、异常、状态机、格式和架构 | 全绿，无被忽略的失败 |
-| Boot 装配 | 每个涉及装配的 PR | Boot2/Boot3 ApplicationContextRunner、别名、条件、元数据、错误提示 | 两条线都通过 |
+| Boot 装配 | 每个涉及装配的 PR | Boot2/Boot3/Boot4 ApplicationContextRunner、别名、条件、元数据、错误提示 | 三条线都通过 |
 | 四模式 TCK | M1 起每日，发布前全量 | 同一 API 契约 + 模式专属语义 | 四模式通过，专属差异有断言 |
 | 并发/状态机 | 对应组件开发任务内 | 锁、幂等、BF、缓存、watchdog、WorkScope | 正常和异常状态均闭环 |
 | 故障注入 | M1 起每日，RC 全量 | 网络、进程、拓扑、超时未知、重连、背压、停机 | 行为与文档一致，资源可恢复 |

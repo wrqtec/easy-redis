@@ -28,7 +28,15 @@ public final class UnsupportedSpringBootVersionException extends RuntimeExceptio
 
 	UnsupportedSpringBootVersionException(String detectedVersion) {
 		super("easy-redis Boot 3 auto-configuration requires Spring Boot 3.x (verified with 3.5.16); detected "
-				+ displayVersion(detectedVersion) + ". No easy-redis Boot 4 module has been released.");
+				+ displayVersion(detectedVersion)
+				+ ". Exclude easy-redis-spring-boot3-starter and use easy-redis-spring-boot4-starter "
+				+ "for Spring Boot 4.x; do not combine easy-redis Boot starters.");
+		this.detectedVersion = detectedVersion;
+	}
+
+	UnsupportedSpringBootVersionException(String detectedVersion, String conflictingStarter) {
+		super("easy-redis Boot starters are mutually exclusive. Exclude " + conflictingStarter
+				+ " and retain easy-redis-spring-boot3-starter for Spring Boot 3.x.");
 		this.detectedVersion = detectedVersion;
 	}
 

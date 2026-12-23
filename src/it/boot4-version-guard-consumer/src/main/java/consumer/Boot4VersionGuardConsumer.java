@@ -31,7 +31,9 @@ public final class Boot4VersionGuardConsumer {
     static void requireVersionGuard(Throwable failure) {
         for (Throwable current = failure; current != null; current = current.getCause()) {
             if (current instanceof UnsupportedSpringBootVersionException) {
-                if (!current.getMessage().contains("No easy-redis Boot 4 module has been released")) {
+                String message = current.getMessage();
+                if (!message.contains("Exclude easy-redis-spring-boot3-starter")
+                        || !message.contains("use easy-redis-spring-boot4-starter")) {
                     throw new AssertionError("Version guard did not provide migration guidance", failure);
                 }
                 return;

@@ -42,16 +42,17 @@ class PublishedArtifactContractTests {
 
 	private static final List<String> PUBLISHED_MODULES = java.util.Arrays.asList("easy-redis-bom", "easy-redis-core",
 			"easy-redis-serializer-jackson", "easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo",
-			"easy-redis-autoconfigure-boot2", "easy-redis-autoconfigure-boot3", "easy-redis-spring-boot2-starter",
-			"easy-redis-spring-boot3-starter", "easy-redis-lock", "easy-redis-ratelimit", "easy-redis-idempotency",
-			"easy-redis-bloom", "easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor");
+			"easy-redis-autoconfigure-boot2", "easy-redis-autoconfigure-boot3", "easy-redis-autoconfigure-boot4",
+			"easy-redis-spring-boot2-starter", "easy-redis-spring-boot3-starter", "easy-redis-spring-boot4-starter",
+			"easy-redis-lock", "easy-redis-ratelimit", "easy-redis-idempotency", "easy-redis-bloom",
+			"easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor");
 
 	@Test
 	void bomManagesOnlyEasyRedisModules() throws Exception {
 		DocumentBuilderFactory factory = newDocumentBuilderFactory();
 		Document document = factory.newDocumentBuilder().parse(ROOT.resolve("easy-redis-bom/pom.xml").toFile());
 		NodeList nodes = document.getElementsByTagName("dependency");
-		assertThat(nodes.getLength()).isEqualTo(15);
+		assertThat(nodes.getLength()).isEqualTo(17);
 		for (int index = 0; index < nodes.getLength(); index++) {
 			Element dependency = (Element) nodes.item(index);
 			assertThat(childText(dependency, "groupId")).isEqualTo(EXPECTED_GROUP_ID);
@@ -81,7 +82,7 @@ class PublishedArtifactContractTests {
 	@Test
 	void starterProductionSourcesContainOnlyPackageDocumentation() throws Exception {
 		for (String module : java.util.Arrays.asList("easy-redis-spring-boot2-starter",
-				"easy-redis-spring-boot3-starter")) {
+				"easy-redis-spring-boot3-starter", "easy-redis-spring-boot4-starter")) {
 			Path sources = ROOT.resolve(module).resolve("src/main/java");
 			try (Stream<Path> paths = Files.walk(sources)) {
 				List<Path> javaFiles = paths.filter((path) -> path.toString().endsWith(".java"))
@@ -95,10 +96,10 @@ class PublishedArtifactContractTests {
 	@Test
 	void startersDoNotExposeTheMonitorTransitively() throws Exception {
 		for (String module : java.util.Arrays.asList("easy-redis-spring-boot2-starter",
-				"easy-redis-spring-boot3-starter")) {
+				"easy-redis-spring-boot3-starter", "easy-redis-spring-boot4-starter")) {
 			Document document = newDocumentBuilderFactory().newDocumentBuilder()
 				.parse(ROOT.resolve(module).resolve("pom.xml").toFile());
-			NodeList dependencies = document.getElementsByTagName("dependency");
+			NodeList dependencies = directProjectDependencies(document);
 			for (int index = 0; index < dependencies.getLength(); index++) {
 				assertThat(childText((Element) dependencies.item(index), "artifactId")).as(module)
 					.isNotEqualTo("easy-redis-monitor");
@@ -217,6 +218,18 @@ class PublishedArtifactContractTests {
 		factory.setXIncludeAware(false);
 		factory.setExpandEntityReferences(false);
 		return factory;
+	}
+
+	private static NodeList directProjectDependencies(Document document) {
+		Element project = document.getDocumentElement();
+		NodeList containers = project.getElementsByTagName("dependencies");
+		for (int index = 0; index < containers.getLength(); index++) {
+			Element container = (Element) containers.item(index);
+			if (container.getParentNode() == project) {
+				return container.getElementsByTagName("dependency");
+			}
+		}
+		throw new AssertionError("Missing direct project dependencies");
 	}
 
 	private static String requiredProperty(String name) {

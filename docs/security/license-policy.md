@@ -39,3 +39,5 @@ GPL/LGPL 本身、AGPL、SSPL、BUSL、未知商业许可证和 `NOASSERTION` �
 默认报告为 `target/licenses/license-compliance.json`。PR、Nightly 和 Release 都在 Trivy 前执行同一入口，并上传报告。`scripts/verify-release-scripts.sh` 检查三套工作流接线，并执行表达式和 fail-closed fixtures。
 
 2026-12-22 对既有 `target/er510/easy-redis-sbom.json` 实测：113/113 项通过（根组件 + 112 个依赖），原始报告为 `target/er510/licenses/license-compliance.json`。该结果针对报告内记录的 SBOM SHA-256，不自动扩展到后续依赖变更。
+
+2026-12-23 ER-526 最终聚合 SBOM 实测：**168/168 项通过**，包含两个新 Boot 4 模块及其运行时闭包；原始报告归档为 `target/er526-final/licenses/license-compliance.json`，日志为 `target/er526-final/licenses.log`。官方 CycloneDX 1.6 schema 与发布不变量复验通过，日志为 `target/er526-final/sbom-verify.log`。首次 schema 下载连接重置且重试未在窗口内完成，随后原命令重试成功；失败日志被后续成功日志覆盖，不能据此声称首次通过。

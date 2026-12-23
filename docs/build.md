@@ -7,11 +7,12 @@
 | Maven | Wrapper 3.9.12；不把本机 Maven 版本作为唯一可复现入口 |
 | 主构建 | JDK 17 |
 | Core / Boot 2.7 | `maven.compiler.release=8`，制品 class major 52 |
-| Boot 3 | JDK 17 profile，`release=17`，制品 class major 61 |
-| 额外 JDK | CI JDK 21、25 |
+| Boot 3 / Boot 4 | JDK 17 profile，`release=17`，制品 class major 61 |
+| 额外 JDK | CI JDK 21、25；Boot 4 本轮只认证 JDK 17 |
 | Boot 2 | 2.7.18，依赖收敛遵循其 BOM |
 | Boot 3 | 3.5.16，运行兼容线遵循其 BOM |
-| Lettuce 编译基线 | 6.1.10.RELEASE，仅使用公共 API |
+| Boot 4 | 4.2.0 / Framework 7.1.0，独立 starter；不外推其他 4.x |
+| Lettuce 编译基线 | Boot 2/3 为 6.1.10.RELEASE；Boot 4 模块显式覆盖为 7.8.0.RELEASE |
 
 `JAVA_HOME` 必须显式指向实际 JDK；PATH 中存在其他 JDK 不代表构建使用了它。缺少 JDK、Docker、发布凭据或 CI 配置时，对应任务保持未完成，不能用 `skip` 冒充通过。
 
@@ -23,9 +24,9 @@
 2. Spring Java Format validate 与 Checkstyle。
 3. Maven Dependency analyze：未使用/未声明依赖。
 4. Mycila License check：源文件 Apache-2.0 头。
-5. 架构测试：core、组件、Redis 实现、序列化、Boot 2/3 的依赖方向。
+5. 架构测试：core、组件、Redis 实现、序列化、Boot 2/3/4 的依赖方向。
 6. 制品测试：BOM 不管理第三方；发布模块有 Javadoc/JAR；Java 8/17 字节码。
-7. Invoker 隔离消费：真实安装到临时本地仓库，再验证 BOM 正例、第三方缺版本负例和 Boot 2/3 外部消费端；Boot 3 同时执行 AOT 生成、编译、生成上下文启动和普通启动。
+7. Invoker 隔离消费：真实安装到临时本地仓库，再验证 BOM 正例、第三方缺版本负例和 Boot 2/3/4 外部消费端；Boot 3/4 同时执行 AOT 生成、编译、生成上下文启动和普通启动。
 
 ```bash
 JAVA_HOME=/path/to/jdk-17 ./mvnw clean verify
@@ -33,24 +34,25 @@ JAVA_HOME=/path/to/jdk-17 ./mvnw -Pquality spring-javaformat:apply
 JAVA_HOME=/path/to/jdk-17 ./mvnw -Pquality license:format
 ```
 
-`src/it` 是 Invoker 消费端测试，不进入发布反应堆。隔离构建使用独立本地仓库，避免“同反应堆能看到，所以消费者也一定能看到”的假阳性。Boot 3 consumer 的 AOT 测试在单一 application classloader 的独立 JVM 中刷新生成上下文，避免测试类加载器改变 runtime package；生成源码、资源、类文件和运行日志保留在 consumer 的 `target/aot-verification/<run-id>`，可直接审阅实际执行内容。
+`src/it` 是 Invoker 消费端测试，不进入发布反应堆。隔离构建使用独立本地仓库，避免“同反应堆能看到，所以消费者也一定能看到”的假阳性。Boot 3/4 consumer 的 AOT 测试在单一 application classloader 的独立 JVM 中刷新生成上下文，避免测试类加载器改变 runtime package；生成源码、资源、类文件和运行日志保留在 consumer 的 `target/aot-verification/<run-id>`，可直接审阅实际执行内容。
 
-`src/it/boot4-version-guard-consumer` 在 Boot 4.2.0 下加载现有 Boot 3 starter，并要求自动发现、五个公开入口直接导入和 AOT 处理都因明确的版本守卫失败；`easy.redis.enabled=false` 也不能绕过。这是负向兼容门禁，不是 Boot 4 支持认证，不会生成或发布 Boot 4 模块。
+`src/it/boot4-version-guard-consumer` 在 Boot 4.2.0 下加载 Boot 3 starter，并要求自动发现、五个公开入口直接导入和 AOT 处理都因明确的版本守卫失败；`easy.redis.enabled=false` 也不能绕过。错误信息要求排除 Boot 3 starter 并改用 `easy-redis-spring-boot4-starter`。Boot 4 装配在 Boot 3 环境同样拒绝运行；这是互斥保护，不是跳过兼容认证。
 
 安装当前反应堆制品后，可独立复现同一 consumer 门禁；直接运行与 Invoker 均执行测试，不用 `skip` 代替 AOT 验证：
 
 ```bash
 JAVA_HOME=/path/to/jdk-17 ./mvnw -f src/it/boot3-consumer/pom.xml clean verify
+JAVA_HOME=/path/to/jdk-17 ./mvnw -f src/it/boot4-consumer/pom.xml clean verify
 ```
 
-该门禁不是 GraalVM native-image 验收。
+Boot 4 consumer 必须同时证明 Jackson2 envelope 字节兼容、Jackson3 共存、Lettuce 7.8 / Netty 4.2.20 / Micrometer 1.18 闭包和 refresh 启动，不得混入 Boot 2/3 自动配置。该门禁不是 GraalVM native-image 验收。
 
 ## 3. Profile 边界
 
 | Profile | 用途 | 默认 |
 |---|---|---|
 | `quality` | 格式、风格、许可、依赖分析 | 是 |
-| `java17-modules` | Boot 3、Boot 3 示例 | JDK 17+ 自动 |
+| `java17-modules` | Boot 3、Boot 4 和对应示例 | JDK 17+ 自动 |
 | `release-artifacts` | sources、javadoc、CycloneDX SBOM | 否 |
 | `release-signed` | 真实 Owner/JDK 校验与 GPG 签名 | 否 |
 | `docker-verify` | Docker/Testcontainers 集成测试 | 否 |
@@ -79,15 +81,15 @@ export JAVA_HOME='/path/to/jdk-17'
 # 每版本的 INFO、认证和 Lua 快速契约
 bash scripts/verify-redis-compatibility.sh compat
 
-# 每版本再运行 core 四模式与 test-support 四模式/Toxiproxy
+# 每版本再运行 core 四模式、test-support 四模式/Toxiproxy及 Boot 4 starter 四拓扑
 bash scripts/verify-redis-compatibility.sh topologies
 ```
 
-报告和汇总写入 `target/redis-compatibility/redis-<major>/` 与 `target/redis-compatibility/summary.tsv`。该矩阵与 Nightly 的 JDK 8/17/21/25 全模块、Boot2/Boot3 验收是两组互补门禁：它不是所有 JDK × Redis × Boot 的完整笛卡尔积，未运行的 CI 组合不能在本地报告中标成通过。
+报告和汇总写入 `target/redis-compatibility/redis-<major>/` 与 `target/redis-compatibility/summary.tsv`。每个 Redis major 额外执行 `Boot4StarterTopologyIT`：Standalone/MasterReplica/Sentinel/Cluster 各一份非零且无跳过的报告，使用公开 starter 自动发现、真实 set/get、外部 ClientResources 地址解析和 shutdown 断言；缺少 starter 报告即失败，core 报告不能替代。该矩阵与 Nightly 的 JDK 8/17/21/25 全模块、Boot2/Boot3/Boot4 验收是两组互补门禁：它不是所有 JDK × Redis × Boot 的完整笛卡尔积，未运行的 CI 组合不能在本地报告中标成通过。
 
 ### 3.2 真实故障注入矩阵
 
-`bash scripts/verify-failure-matrix.sh all` 使用 JDK 17 运行 Maven，在默认 Redis 7.4.2 上串联 core、组件与 Boot2/Boot3 的真实故障验收，也可用 `core`、`components`、`boot` 分组执行。脚本要求每组 Maven 退出成功、指定 Surefire XML 全部存在，且 tests 大于零、failure/error/skipped 均为零；报告与日志写入 `target/failure-matrix/`。
+`bash scripts/verify-failure-matrix.sh all` 使用 JDK 17 运行 Maven，在默认 Redis 7.4.2 上串联 core、组件与 Boot2/Boot3/Boot4 的真实故障验收，也可用 `core`、`components`、`boot` 分组执行。脚本要求每组 Maven 退出成功、指定 Surefire XML 全部存在，且 tests 大于零、failure/error/skipped 均为零；报告与日志写入 `target/failure-matrix/`。
 
 | 分组 | 真实场景与必须断言的恢复边界 |
 | --- | --- |
@@ -95,7 +97,7 @@ bash scripts/verify-redis-compatibility.sh topologies
 | core Sentinel | 同一个 client 经历旧 master 断连、kill/quorum/promotion 后恢复读写，并记录 failure/unknown 指标 |
 | core Cluster | 非空 slot 经 raw MIGRATE 进入 ASK，原 client 读取成功；完成 SETSLOT NODE 后观测 MOVED，原 client 再次读取成功，最终 owner 与成功指标正确 |
 | components | cache、idempotency、Bloom Filter、lock、rate-limit 的既有真实 Redis 故障语义，不用 mock 替代服务端故障 |
-| boot | Boot2/Boot3 配置重建、readiness 失败保留旧代、重连恢复、lease/retiring 指标与线程资源回收 |
+| boot | Boot2/Boot3/Boot4 配置重建、readiness 失败保留旧代、重连恢复、lease/retiring 指标与线程资源回收 |
 
 该矩阵证明单机 Docker/Testcontainers 可构造的协议和生命周期边界，不等价于跨可用区物理网络分区、宿主机掉电或内核级丢包演练。超时未收到响应时不盲重放非幂等写；最终值与错误码必须同时断言。
 
@@ -113,6 +115,18 @@ bash scripts/verify-soak.sh PT24H
 ```
 
 soak 启动 lock/idempotency/cache/core 四个独立 JVM，执行真实 SCAN/session 关闭、ClientMetricsMonitor 采集、watchdog、订阅和 Toxiproxy 周期重连。监控线程每 5 分钟（smoke 每 20 秒）对代理执行真实 disconnect→reconnect：先断言代理确实拒绝新连接，恢复后再断言探活成功，不允许把 enable 空操作计入故障次数；worker 连接全部经过代理，监控采样走直连端口，避免监控连接被故障打断造成误报。≥1h 的运行要求 worker 报告的 faultErrors 总和大于零，证明故障真实到达客户端且恢复后持续有进展。脚本为 Maven、Surefire fork 和 worker JVM 统一加 `-Xrs`，避免 Windows 注销事件（退出码 0x40010004）在 24h 运行中途杀死 JVM，并要求 JDK 17+（校验 `JAVA_HOME`）。`target/soak-<profile>/summary.properties` 记录每进程进度、faultErrors、heap、线程与最终 Lettuce/连接基线。
+
+### Boot 4.2.0 独立装配认证（ER-526，2026-12-23）
+
+最终主构建使用 JDK 17 执行 `./mvnw --batch-mode --no-transfer-progress -Pquality clean verify`，33 个模块 BUILD SUCCESS；反应堆共 1127 tests、0 failure/error、3 个环境条件跳过。随后执行 `-Pquality,release-artifacts clean verify` 也通过，日志分别为 `target/er526-final/full-quality.log` 和 `release-quality.log`。再以 `-Pquality -Deasyredis.monitor.browser=true verify` 执行真实 Chrome 全量复验，33 个模块 BUILD SUCCESS，1127 tests、0 failure/error、仅 1 个“Docker 可用时不执行 Docker 不可用负例”的条件跳过；Boot 3/4 浏览器认证均实际执行通过，日志为 `browser-quality.log`。拓扑和故障矩阵没有跳过。
+
+`bash scripts/verify-redis-compatibility.sh compat` 与 `topologies` 均通过，四个 Redis major 共 372 tests、0 failure/error/skipped；`bash scripts/verify-failure-matrix.sh boot` 通过 Boot 2/3/4 三份非零、零跳过报告。证据分别归档到 `target/er526-final/redis-compatibility/` 和 `target/er526-final/failure-matrix/`。测试期间修复 Boot 4 的 Testcontainers 2.0.5 / docker-java 3.4.2 混线问题，Boot 4 测试显式固定 Testcontainers 1.21.4；不得把首次 `ExportContainerCmd` 缺类失败写成通过。
+
+发布许可证为 168/168 通过，官方 CycloneDX 1.6 schema 复验通过；Trivy 仍为 FS 0 / SBOM 15 条既有 Boot 2/3 漏洞，没有新增 Boot 4 结果，ER-510/ER-520 继续阻断。报告见 `target/er526-final/licenses*`、`sbom-verify.log` 和 `trivy*`。
+
+可复现验证产生 **129 个逐字节一致的发布制品**。原 `scripts/verify-reproducible.sh` 的冷 Maven 仓库构建超过工具 10 分钟窗口，未得到脚本 PASS；随后按同一算法复制两份无 VCS/target 的隔离源码，预置一次共享 Maven 依赖缓存，分别执行完整 `-Pquality,release-artifacts clean verify`。两个前台包装命令也触及 10 分钟窗口，但 Maven 子进程继续完成，日志分别记录 10:26 / 11:56 的 BUILD SUCCESS；最后比较相同相对路径的 SHA-256，差异为空。该结果证明同一工作树快照的制品可复现，不伪称原脚本在窗口内通过。日志、manifest、空 diff 和执行差异记录见 `target/er526-final/reproducibility/`。
+
+本轮只认证 Windows 11 + JDK 17 + Boot 4.2.0。GitHub Actions 仅完成本地 YAML 解析，Linux runner、其他 JDK、Boot 4.0/4.1、native-image、真实 PGP/TSA、Maven Central staging 和预生产签收均未执行。
 
 ### 3.3 双 Git 修订升级与回滚（ER-512）
 
@@ -139,7 +153,7 @@ bash scripts/verify-lettuce-compatibility.sh all
 
 脚本用隔离的 `*-lettuce-compat-SNAPSHOT` 坐标安装同工作树 core、test-jar 和 test-support，不覆盖正常发布坐标；7.8 路径会 clean install 同坐标的 core/monitor/test-support 与 test-jar，确保 consumer 实际加载该版本制品，同时保留 6.1 证据。consumer 固定直接依赖和 Netty BOM，脚本核验实际解析树，不只看传入参数。日志、七份 Surefire XML、依赖树和汇总保存在 `target/lettuce-compatibility/`；PR、Nightly 和 release 均执行完整双版本门禁。
 
-该认证只覆盖 core/monitor 与所列 Redis 场景，不等于 Boot2/Boot3 starter 在 Lettuce 7.8 下完成端到端认证，也不构成 Spring Boot 4、其他 Lettuce/Netty 版本或 native-image 支持声明。
+该认证只覆盖 core/monitor 与所列 Redis 场景，不等于 Boot2/Boot3 starter 在 Lettuce 7.8 下完成端到端认证；Boot 4 的 starter 级认证由 ER-526 单独记录。它也不外推其他 Lettuce/Netty 版本或 native-image 支持声明。
 
 性能矩阵与 JMH 使用同一 JDK 17 和串行 Docker 环境，固定 256 MiB G1 heap、Lettuce/Netty/Redis 版本及预热/测量时长：
 

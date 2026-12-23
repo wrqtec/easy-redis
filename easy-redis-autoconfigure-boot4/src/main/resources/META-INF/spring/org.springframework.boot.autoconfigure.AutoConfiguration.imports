@@ -1,0 +1,5 @@
+io.github.easyredis.autoconfigure.boot4.EasyRedisAutoConfiguration
+io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorAutoConfiguration
+io.github.easyredis.autoconfigure.boot4.EasyRedisJacksonConfiguration
+io.github.easyredis.autoconfigure.boot4.EasyRedisObservationAutoConfiguration
+io.github.easyredis.autoconfigure.boot4.EasyRedisRefreshAutoConfiguration

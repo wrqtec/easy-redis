@@ -1,10 +1,10 @@
 # 快速开始（v0.1）
 
-目标：十分钟左右在 Spring Boot 3 应用里完成第一次读写，并了解多实例与 Pub/Sub 接线。Boot 2.7 差异见文末。
+目标：十分钟左右在 Spring Boot 3 应用里完成第一次读写，并了解多实例与 Pub/Sub 接线。Boot 2.7 / 4.2.0 差异见文末。
 
 > **占位坐标提醒**：v0.1 之前发布坐标仍是开发占位 `io.github.easyredis`，版本 `1.0.0-SNAPSHOT`；本文示例中的坐标在真实发布时替换为真实 Owner 坐标（见 [release.md](release.md)）。
 >
-> **前置**：JDK 17+（Boot 3）或 JDK 8+（Boot 2.7）；一个可连的 Redis（本地 `127.0.0.1:6379` 即可，standalone 模式）。
+> **前置**：JDK 17+（Boot 3/4）或 JDK 8+（Boot 2.7）；一个可连的 Redis（本地 `127.0.0.1:6379` 即可，standalone 模式）。
 
 ## 1. 引入依赖（Spring Boot 3，主线）
 
@@ -29,7 +29,7 @@
 </dependencies>
 ```
 
-Starter 已传递 `easy-redis-core` 与默认序列化器 `easy-redis-serializer-jackson`（替换序列化器见第 5 节）。
+Starter 已传递 `easy-redis-core` 与默认序列化器 `easy-redis-serializer-jackson`（替换序列化器见第 5 节）。Boot 4.2.0 应用将上述 starter 坐标替换为 `easy-redis-spring-boot4-starter`，并继续使用 Boot 4.2.0 BOM 管理 Spring Framework 与传输依赖；不要同时引入其他 Boot starter。
 
 ## 2. 最小配置
 
@@ -87,7 +87,7 @@ easy:
 - Bean 命名约定：default 实例 → `easyRedisClient`；命名实例 `session` → `sessionRedisClient`。
 - 注入命名实例：`@Qualifier("sessionRedisClient") EasyRedisClient redis`。
 - `easy.redis.primary-instance=session` 把 `session` 的 bean 标记为 `@Primary`，并在名称未占用时追加别名 `easyRedisClient`——未加限定符的注入即路由到 `session`。
-- **不要同时配置顶层 `nodes` 和 `primary-instance: session`**：前者已经占用 `easyRedisClient`，Boot 2/3 都会因别名冲突 fail-fast。需要 default Primary 时省略 `primary-instance`，并用限定符注入 `sessionRedisClient`。
+- **不要同时配置顶层 `nodes` 和 `primary-instance: session`**：前者已经占用 `easyRedisClient`，Boot 2/3/4 都会因别名冲突 fail-fast。需要 default Primary 时省略 `primary-instance`，并用限定符注入 `sessionRedisClient`。
 - 未显式配置 primary 时，default 自动成为 primary；纯命名实例且未指定 primary 时没有 `easyRedisClient`，注入必须带限定符。
 
 出处：`easy-redis-autoconfigure-boot3` 的 `EasyRedisClientRegistrar`（bean 命名与 primary/别名注册）与 `EasyRedisAutoConfigurationTests`（限定符注入、别名断言）；程序化访问可用 `io.github.easyredis.core.instance.InstanceRegistry`（`get(String)` / `getPrimary()` / `hasPrimary()`）。
@@ -138,17 +138,17 @@ management:
 
 关键实例（`critical=true`，默认）探活 `DOWN`/`UNKNOWN` 时 readiness 返回 503；`DEGRADED` 或非关键实例失败保持 200。easy-redis 不会自动加入任何 health group。排查路径见 [observability/runbook.md](observability/runbook.md)。
 
-## 8. Spring Boot 2.7 差异
+## 8. Spring Boot 版本差异
 
-| 维度 | Boot 3（主线） | Boot 2.7 |
-|---|---|---|
-| Starter | `easy-redis-spring-boot3-starter` | `easy-redis-spring-boot2-starter` |
-| JDK 基线 | 17 | 8 |
-| 注解包 | `io.github.easyredis.autoconfigure.boot3.RedisListener` | `io.github.easyredis.autoconfigure.boot2.RedisListener`（属性相同） |
-| 装配注册 | `@AutoConfiguration` + `AutoConfiguration.imports` | `@Configuration` + `META-INF/spring.factories` |
-| 配置键 | 完全相同（同一 `easy.redis` 树、`EasyRedisSpec` 绑定） | 相同 |
+| 维度 | Boot 4.2.0 | Boot 3（主线） | Boot 2.7 |
+|---|---|---|---|
+| Starter | `easy-redis-spring-boot4-starter` | `easy-redis-spring-boot3-starter` | `easy-redis-spring-boot2-starter` |
+| JDK 基线 | 17 | 17 | 8 |
+| 注解包 | `io.github.easyredis.autoconfigure.boot4.RedisListener` | `io.github.easyredis.autoconfigure.boot3.RedisListener` | `io.github.easyredis.autoconfigure.boot2.RedisListener`（属性相同） |
+| 装配注册 | `@AutoConfiguration` + `AutoConfiguration.imports` | 同左 | `@Configuration` + `META-INF/spring.factories` |
+| 配置键 | 完全相同（同一 `easy.redis` 树、`EasyRedisSpec` 绑定） | 相同 | 相同 |
 
-用法（配置、注入、`@RedisListener`、多实例）两条线一致。Spring Boot 4 首版明确不支持（见 [limitations.md](limitations.md)）。
+用法（配置、注入、`@RedisListener`、多实例）三条线一致。Boot 4 只认证 **4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE** 的独立 starter 组合；Boot 2/3/4 starter 互斥，不能通过混用 starter 或只覆盖一个版本属性升级（见 [limitations.md](limitations.md)）。
 
 ## 9. 可运行示例
 

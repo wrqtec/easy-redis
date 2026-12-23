@@ -1,7 +1,19 @@
 # Spring Boot 4 独立评估（ER-523）
 
-> 评估日期：2026-12-16
-> 结论：**直接依赖升级不通过；当前 1.x 仍不支持 Spring Boot 4。** 本轮只形成后续实施依据，没有更改发布模块、支持矩阵或兼容承诺。
+> 历史评估日期：2026-12-16
+> 历史结论：**当时直接依赖升级不通过，因此未支持 Spring Boot 4。** 该 NO-GO 只针对直接升级；后续独立装配的 ER-526 验收结果见下节，不回写或美化历史探针。
+
+## ER-526 独立实现验收（2026-12-23）
+
+**本节结论：ER-526 的本地独立实现与认证已完成。** 所有者已解除独立实现暂停；认证范围仅为 Windows 11 + JDK 17 + Boot 4.2.0 / Framework 7.1.0，Lettuce 7.8.0.RELEASE / Netty 4.2.20.Final。新增独立 autoconfigure/starter/smoke 和正/负向 consumer，Boot 2/3 默认版本不变。
+
+- 33 模块 `-Pquality clean verify` 与 `-Pquality,release-artifacts clean verify` 均通过；真实 Chrome 全量复验为 1127 tests、0 failure/error、仅 1 个 Docker 负例环境条件跳过。配置绑定、metadata、自动发现、Jackson2 envelope 与 Jackson3 共存、refresh、AOT、普通启动及 Boot 3/4 互斥均通过。
+- Redis 5.0.14 / 6.2.14 / 7.4.2 / 8.0.3 的 Boot 4 starter 四拓扑矩阵共 372 tests、0 failure/error/skipped；Boot 2/3/4 refresh 故障组也通过。证据在 `target/er526-final/`。
+- 许可证 168/168、官方 CycloneDX 1.6 schema 和 129 个制品双隔离字节比较通过。Trivy 仍是既有 FS 0 / SBOM 15，ER-510/ER-520 没有被关闭；可复现验证使用预置共享 Maven 缓存，未把冷缓存脚本超时写成 PASS。
+
+本轮同时修复共享 core 的 lambda gauge 弱引用问题、Boot 4 测试的 Lettuce 6 setter 残留和 Testcontainers/docker-java 混线；失败日志与修正后结果分开记录。Boot 4.0/4.1、其他 JDK、native-image、GitHub Linux runner、真实签名/staging 和预生产签收仍未执行，完整命令与限制见 `docs/build.md`。
+
+以下 ER-523 内容是历史直接升级 NO-GO 证据，不代表 ER-526 独立实现的最终结论。
 
 ## 1. 评估边界
 

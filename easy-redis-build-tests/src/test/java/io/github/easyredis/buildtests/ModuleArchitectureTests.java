@@ -43,6 +43,9 @@ class ModuleArchitectureTests {
 			"easy-redis-idempotency", "easy-redis-bloom", "easy-redis-resilience4j", "easy-redis-cache",
 			"easy-redis-monitor", "easy-redis-autoconfigure-boot2", "easy-redis-spring-boot2-starter");
 
+	private static final List<String> JAVA17_MODULES = Arrays.asList("easy-redis-autoconfigure-boot3",
+			"easy-redis-spring-boot3-starter", "easy-redis-autoconfigure-boot4", "easy-redis-spring-boot4-starter");
+
 	@Test
 	void publishedLibrariesDoNotDependOnWiringStartersOrExamples() {
 		JavaClasses classes = importPublishedModules();
@@ -83,8 +86,8 @@ class ModuleArchitectureTests {
 	}
 
 	@Test
-	void boot3ModulesHaveClassFileVersion61WhenBuilt() throws IOException {
-		for (String module : Arrays.asList("easy-redis-autoconfigure-boot3", "easy-redis-spring-boot3-starter")) {
+	void boot3AndBoot4ModulesHaveClassFileVersion61WhenBuilt() throws IOException {
+		for (String module : JAVA17_MODULES) {
 			Path classes = ROOT.resolve(module).resolve("target/classes");
 			if (Files.exists(classes)) {
 				assertThat(classFileMajorVersion(findPackageInfo(module))).as(module).isEqualTo(61);
@@ -97,7 +100,7 @@ class ModuleArchitectureTests {
 		for (String module : JAVA8_MODULES) {
 			paths.add(ROOT.resolve(module).resolve("target/classes"));
 		}
-		for (String module : Arrays.asList("easy-redis-autoconfigure-boot3", "easy-redis-spring-boot3-starter")) {
+		for (String module : JAVA17_MODULES) {
 			Path path = ROOT.resolve(module).resolve("target/classes");
 			if (Files.exists(path)) {
 				paths.add(path);

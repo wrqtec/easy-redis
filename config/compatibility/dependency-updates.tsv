@@ -1,0 +1,3 @@
+base_tree_sha256	head_tree_sha256	reason	compatibility_impact	verification
+9a296d7331faedf68314a8128543b3dd8aa60faae9ef168aab7b901078b69682	79fe58cf07eb5b268cec646355c089ca301914b71c62a16324855cf335ecd43c	ER-526 新增 Boot 4.2.0 独立 autoconfigure/starter/smoke 和 Framework 7.1 测试闭包	Boot 2/3 默认依赖不变；Boot 4 使用 Lettuce 7.8.0.RELEASE、Netty 4.2.20.Final、Micrometer 1.18.0，首发模块不构成跨版本 API 证明	JDK 17 完整 reactor dependency:tree 双基线；Boot 4 consumer/AOT、33 模块质量、Redis 5-8 四拓扑和 Boot2/3/4 故障矩阵
+f17e28279f87946adb333b9d166908487a319af274938170e0c4ed5e5e186809	79fe58cf07eb5b268cec646355c089ca301914b71c62a16324855cf335ecd43c	ER-526 同一依赖图的 Maven verbose scope 注释热身后变体	与上一行坐标和版本图相同；仅保留实际出现的 scope not updated to compile 注释差异，不改变兼容结论	同一 base/head 隔离目录第二次完整 dependency:tree；原始树和 diff 均保留，未清洗文本

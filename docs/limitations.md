@@ -6,10 +6,10 @@
 
 | 项 | 限制 | 出处 |
 |---|---|---|
-| Spring Boot | 只支持 Boot 2.7.18 / 3.5.16，**不支持 Boot 4**。Boot 3 artifact 的自动发现、五个公开入口直接导入及 AOT 处理遇到 Boot 4、未知或非法版本均明确失败并给出迁移指引；该守卫不表示 Boot 4 已获支持 | design.md 2 节 / ADR-28 |
-| JDK | Core、Boot 2.7 装配：Java 8+；Boot 3 装配与示例：Java 17+；CI 附加 JDK 21 / 25 | design.md 2 节 |
-| Redis 服务端 | 兼容矩阵按 Redis 5 / 6 / 7 / 8 分线实测；`username` + `password`（ACL）需 Redis 6+，Redis 5 仅支持 password；Boot 2.7 + Redis 5/6 标 legacy，主线 Boot 3 + Redis 7/8 | design.md 8.1 / 19.6 |
-| Lettuce | 发布默认锁定 6.1.10.RELEASE / Netty 4.1.137.Final；core/monitor 另有 7.8.0.RELEASE / Netty 4.2.20.Final 精确组合的独立门禁，其他版本及 starter 7.8 端到端组合未认证 | build.md 的 Lettuce 双版本核心兼容 |
+| Spring Boot | 只认证 Boot 2.7.18 / 3.5.16 / 4.2.0 的独立 starter；Boot 4 不外推到其他 4.x minor。Boot 2/3/4 starter 互斥，错误组合在自动发现、公开入口和 AOT 路径明确失败并给出迁移指引 | design.md 2 节 / ADR-28 |
+| JDK | Core、Boot 2.7 装配：Java 8+；Boot 3/4 装配与示例：Java 17+；Boot 4.2.0 本轮以 JDK 17 为认证基线，CI 附加 JDK 21 / 25 | design.md 2 节 |
+| Redis 服务端 | 兼容矩阵按 Redis 5 / 6 / 7 / 8 分线实测；`username` + `password`（ACL）需 Redis 6+，Redis 5 仅支持 password；Boot 2.7 + Redis 5/6 标 legacy，主线 Boot 3/4 + Redis 7/8 | design.md 8.1 / 19.6 |
+| Lettuce | Boot 2/3 默认继续使用 6.1.10.RELEASE / Netty 4.1.137.Final；Boot 4.2.0 consumer 使用 7.8.0.RELEASE / Netty 4.2.20.Final。其他版本、Boot 2/3 starter 的 7.8 端到端组合及任意 Lettuce 7.x 均未认证 | build.md 的 Lettuce 双版本核心兼容 / ER-526 |
 
 ## 事务（MULTI/EXEC）
 
@@ -69,7 +69,7 @@
 
 - Redis 状态保证的是**条件 at-most-once + UNKNOWN 对账**，不保证幂等记录与外部数据库原子提交。业务提交后只有 afterCommit 才写 SUCCESS；回滚保留 PROCESSING，处理租约到期后原子转 EXPIRED_UNKNOWN。提交成功但 Redis 完成回调失败会抛 `IdempotencyUnknownException`，调用方必须对账，不能自动重放业务。
 - `processingTimeout`、`recordRetention` 和 `resultTtl` 是三个不同约束：前者决定未确认处理租约，record retention 决定状态记录寿命，result TTL 只决定可重放载荷寿命。结果先过期只降级为 SUCCESS_WITHOUT_RESULT，不能重新执行；record 删除后的新占位会清理孤儿结果。
-- `IdempotencyTransactions.direct()` 不提供外部数据库事务，只保证业务正常返回后执行完成回调；需要真实提交/回滚边界时使用 Boot2/Boot3 的 `SpringIdempotencyTransactionOperations`。`@Idempotent` 已在 Boot2/Boot3 提供结果重放，`cacheResult` 默认关闭；结果过期、serializer 不匹配或 SUCCESS_WITHOUT_RESULT 都只失败，不重新执行业务。
+- `IdempotencyTransactions.direct()` 不提供外部数据库事务，只保证业务正常返回后执行完成回调；需要真实提交/回滚边界时使用 Boot2/Boot3/Boot4 的 `SpringIdempotencyTransactionOperations`。`@Idempotent` 已在 Boot2/Boot3/Boot4 提供结果重放，`cacheResult` 默认关闭；结果过期、serializer 不匹配或 SUCCESS_WITHOUT_RESULT 都只失败，不重新执行业务。
 - 状态 record/result 所在实例与相关 Cluster master 必须 `noeviction`，Cluster key 必须同 slot。异步主从切换可能回滚幂等记录；这与锁一样属于 Redis 异步复制的已知边界，不能宣称故障期绝对不重复。
 
 ## 布隆过滤器（已交付）

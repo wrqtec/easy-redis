@@ -58,7 +58,7 @@
 
 - 补丁线默认只允许第三方**兼容补丁升级**。minor/major 依赖升级需要单独设计和完整兼容证据；安全修复若无兼容补丁，按第 2 节的例外路径处理，不能在 `1.y.z` 中静默升级。
 - 第三方版本号不证明兼容。必须审查变更日志、公开 API 签名、运行时行为、许可证和传递依赖闭包；涉及 Boot 2 时还要核对显式覆盖依赖、Java 8 字节码、`javax.*` 与 Boot 2 外部消费者。
-- 依赖变化不能绕过现有 JDK 8/17/21/25、Boot 2/3、Redis 5/6/7/8、Revapi、静态格式、真实消费者、SBOM/Trivy 和必要的 Docker 验收。首版 API BOOTSTRAP 不得写成跨版本 Revapi 通过。
+- 依赖变化不能绕过现有 JDK 8/17/21/25、Boot 2/3/4、Redis 5/6/7/8、Revapi、静态格式、真实消费者、SBOM/Trivy 和必要的 Docker 验收。首版 API BOOTSTRAP 不得写成跨版本 Revapi 通过。
 - 新漏洞扫描不重置既有问题。修复、充分误报证据或正式风险接受必须逐项记录，scanner ignore 不是维护政策或风险接受。
 
 ### 4.2 未登记依赖图变化必须失败
@@ -73,9 +73,9 @@ PR 的 `dependency-review` 使用独立 base/head checkout、同一 JDK 17、hea
 
 ### 4.3 Lettuce 运行时依赖边界
 
-发布 POM 默认继续使用 Lettuce `6.1.10.RELEASE` / Netty `4.1.137.Final`，不因兼容验证而静默升级所有用户。ER-525 为 core/monitor 增加 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final` 的独立双版本门禁；只有同一份生产制品通过七份四模式/故障契约、实际依赖树核验和既有 Boot2/Boot3 全量回归后，才可把该精确组合登记为已验证。
+Boot 2/3 发布默认继续使用 Lettuce `6.1.10.RELEASE` / Netty `4.1.137.Final`，不因兼容验证而静默升级所有用户。ER-525 为 core/monitor 增加 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final` 的独立双版本门禁；只有同一份生产制品通过七份四模式/故障契约、实际依赖树核验和既有 Boot2/Boot3 全量回归后，才可把该精确组合登记为已验证。Boot 4.2.0 starter 由 ER-526 单独使用并认证 Lettuce `7.8.0.RELEASE` / Netty `4.2.20.Final`，不改变 Boot 2/3 默认版本。
 
-该登记不外推为任意 Lettuce 7.x、任意 Netty 组合、Boot2/Boot3 starter 的 7.8 端到端认证或 Boot 4 支持。后续修改 Lettuce/Netty 默认版本、认证组合或传递依赖时，必须重新执行依赖差异登记和[双版本门禁](build.md#lettuce-双版本核心兼容er-525)，不能用一次历史通过替代新图验证。
+这些登记不外推为任意 Lettuce 7.x、任意 Netty 组合、Boot2/Boot3 starter 的 7.8 端到端认证或其他 Boot 4 minor。后续修改 Lettuce/Netty 默认版本、认证组合或传递依赖时，必须重新执行依赖差异登记和[双版本门禁](build.md#lettuce-双版本核心兼容er-525)，不能用一次历史通过替代新图验证。
 
 ## 5. Boot 2 legacy 边界
 
@@ -86,11 +86,11 @@ Boot 2.7、Java 8 和 `javax.*` 是 legacy 支持线，不等于停止适用修�
 - Boot 2.7、Framework 5.3 和 Security 5.7 的上游 OSS 支持已结束，不能承诺上游一定提供新修复。无可兼容上游修复时，只能选择可验证的本地缓解/回移、充分误报证据、正式风险接受或升级受支持基线；限制和残余风险必须公开。
 - Redis 5/6 的 legacy 标识是独立服务端矩阵，不与 Boot 2 生命周期混为一谈，仍按已声明的适用测试和严重问题范围维护。
 
-## 6. Boot 4 独立评估入口
+## 6. Boot 4 独立支持边界
 
-首版继续**不支持 Spring Boot 4**，不给出日期或版本承诺。**ER-523** 已完成独立评估并更新 ADR-28，结论为直接依赖升级不通过；后续实施由 ER-524、ER-525、ER-526 跟踪。不得通过修改一个 Boot 属性或发布补丁把 Boot 4 悄悄加入 1.x。
+**ER-526** 在所有者解除暂停后按独立模块实施，认证范围仅为 **Spring Boot 4.2.0 / Spring Framework 7.1.0 / Java 17**。不得通过修改一个 Boot 属性、混用 Boot 2/3/4 starter 或发布补丁把其他 Boot 4 minor 悄悄加入支持范围；Boot 4.0/4.1、其他 JDK 组合和 native-image 不因本轮实现自动获得支持。
 
-[评估记录](boot4-evaluation.md)包括目标 Boot 4/Framework 7/Jakarta/JDK 精确版本，独立自动装配与条件边界，公共契约，Lettuce/Netty/Micrometer/Jackson 依赖闭包，AOT 和真实 Redis 四模式结果；未执行的配置 metadata、native-image 与完整兼容认证明确留给后续任务。只有独立实现和真实矩阵验收完成后才能调整支持声明。
+[评估记录](boot4-evaluation.md)保留最初 ER-523 的 NO-GO 结论及后续 ER-524、ER-525、ER-526 的实施证据。每次依赖或运行方式变化仍须重新验证配置 metadata、公共契约、Jackson 2/3 共存、AOT、真实 Redis 四模式、依赖闭包和既有 Boot 2/3 回归；未执行项必须在发布台账中明确保留。
 
 ## 7. 维护记录责任
 

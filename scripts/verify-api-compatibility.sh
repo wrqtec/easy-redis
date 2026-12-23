@@ -86,7 +86,7 @@ fi
 
 # Test support, build tests and examples are not published API artifacts. Compile
 # only the explicit publication surface; Revapi still resolves every old artifact.
-published_modules='easy-redis-bom,easy-redis-core,easy-redis-serializer-jackson,easy-redis-serializer-fastjson2,easy-redis-serializer-kryo,easy-redis-autoconfigure-boot2,easy-redis-spring-boot2-starter,easy-redis-autoconfigure-boot3,easy-redis-spring-boot3-starter,easy-redis-lock,easy-redis-ratelimit,easy-redis-idempotency,easy-redis-bloom,easy-redis-resilience4j,easy-redis-cache,easy-redis-monitor'
+published_modules='easy-redis-bom,easy-redis-core,easy-redis-serializer-jackson,easy-redis-serializer-fastjson2,easy-redis-serializer-kryo,easy-redis-autoconfigure-boot2,easy-redis-spring-boot2-starter,easy-redis-autoconfigure-boot3,easy-redis-spring-boot3-starter,easy-redis-autoconfigure-boot4,easy-redis-spring-boot4-starter,easy-redis-lock,easy-redis-ratelimit,easy-redis-idempotency,easy-redis-bloom,easy-redis-resilience4j,easy-redis-cache,easy-redis-monitor'
 printf 'API compatibility: current=%s, previous=%s:%s; Revapi is required.\n' \
   "$current_version" "$previous_group_id" "$previous_version"
 ./mvnw --batch-mode --no-transfer-progress \

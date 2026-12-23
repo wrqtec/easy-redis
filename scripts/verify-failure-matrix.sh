@@ -75,10 +75,11 @@ run_components() {
 }
 
 run_boot() {
-  run_group boot easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3 \
+  run_group boot easy-redis-autoconfigure-boot2,easy-redis-autoconfigure-boot3,easy-redis-autoconfigure-boot4 \
     EasyRedisGenerationRefreshIT \
     easy-redis-autoconfigure-boot2/target/surefire-reports/TEST-io.github.easyredis.autoconfigure.boot2.EasyRedisGenerationRefreshIT.xml \
-    easy-redis-autoconfigure-boot3/target/surefire-reports/TEST-io.github.easyredis.autoconfigure.boot3.EasyRedisGenerationRefreshIT.xml
+    easy-redis-autoconfigure-boot3/target/surefire-reports/TEST-io.github.easyredis.autoconfigure.boot3.EasyRedisGenerationRefreshIT.xml \
+    easy-redis-autoconfigure-boot4/target/surefire-reports/TEST-io.github.easyredis.autoconfigure.boot4.EasyRedisGenerationRefreshIT.xml
 }
 
 MODE=${1:-all}

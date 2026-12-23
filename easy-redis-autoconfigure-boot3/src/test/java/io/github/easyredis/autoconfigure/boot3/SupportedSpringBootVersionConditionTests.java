@@ -17,10 +17,32 @@ package io.github.easyredis.autoconfigure.boot3;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.util.ClassUtils;
+
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SupportedSpringBootVersionConditionTests {
+
+	@Test
+	void rejectsConflictingBootStartersAndAcceptsAnOrdinaryBoot3Classpath() {
+		assertThatCode(
+				() -> SupportedSpringBootVersionCondition.requireNoConflictingAutoConfiguration(className -> ClassUtils
+					.isPresent(className, SupportedSpringBootVersionCondition.class.getClassLoader())))
+			.doesNotThrowAnyException();
+		assertConflict("io.github.easyredis.autoconfigure.boot2.EasyRedisAutoConfiguration",
+				"easy-redis-spring-boot2-starter");
+		assertConflict("io.github.easyredis.autoconfigure.boot4.EasyRedisAutoConfiguration",
+				"easy-redis-spring-boot4-starter");
+	}
+
+	private static void assertConflict(String className, String starter) {
+		assertThatThrownBy(
+				() -> SupportedSpringBootVersionCondition.requireNoConflictingAutoConfiguration(className::equals))
+			.isInstanceOf(UnsupportedSpringBootVersionException.class)
+			.hasMessageContaining("Exclude " + starter)
+			.hasMessageContaining("retain easy-redis-spring-boot3-starter");
+	}
 
 	@Test
 	void acceptsBoot3AndRejectsBoot4UnknownAndMalformedVersions() {
@@ -31,7 +53,8 @@ class SupportedSpringBootVersionConditionTests {
 		for (String version : new String[] { "4.2.0", "5.0.0", "3..1", "not-a-version", "", " " }) {
 			assertThatThrownBy(() -> SupportedSpringBootVersionCondition.requireSupportedVersion(version))
 				.isInstanceOf(UnsupportedSpringBootVersionException.class)
-				.hasMessageContaining("No easy-redis Boot 4 module has been released");
+				.hasMessageContaining("Exclude easy-redis-spring-boot3-starter")
+				.hasMessageContaining("use easy-redis-spring-boot4-starter");
 		}
 		assertThatThrownBy(() -> SupportedSpringBootVersionCondition.requireSupportedVersion(null))
 			.isInstanceOf(UnsupportedSpringBootVersionException.class)

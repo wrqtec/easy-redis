@@ -56,6 +56,13 @@
 
         <spring-boot2.version>2.7.18</spring-boot2.version>
         <spring-boot3.version>3.5.16</spring-boot3.version>
+        <spring-boot4.version>4.2.0</spring-boot4.version>
+        <spring-framework4.version>7.1.0</spring-framework4.version>
+        <spring-data-redis4.version>4.2.0</spring-data-redis4.version>
+        <lettuce4.version>7.8.0.RELEASE</lettuce4.version>
+        <netty4.version>4.2.20.Final</netty4.version>
+        <jackson4.version>2.21.8</jackson4.version>
+        <micrometer4.version>1.18.0</micrometer4.version>
         <lettuce.version>6.1.10.RELEASE</lettuce.version>
         <!-- aligned with the netty version lettuce-core 6.1.10.RELEASE resolves against -->
         <netty.version>4.1.137.Final</netty.version>
@@ -311,7 +318,10 @@
             <modules>
                 <module>easy-redis-autoconfigure-boot3</module>
                 <module>easy-redis-spring-boot3-starter</module>
+                <module>easy-redis-autoconfigure-boot4</module>
+                <module>easy-redis-spring-boot4-starter</module>
                 <module>examples/boot3-smoke</module>
+                <module>examples/boot4-smoke</module>
                 <module>examples/simplest</module>
                 <module>examples/named-multi-instance</module>
                 <module>examples/cluster</module>

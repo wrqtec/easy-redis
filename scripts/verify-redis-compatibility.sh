@@ -27,11 +27,13 @@ case "$MODE" in
     TESTS=RedisVersionCompatibilityIT
     EXPECTED_CORE_REPORTS=1
     EXPECTED_SUPPORT_REPORTS=0
+    EXPECTED_BOOT4_REPORTS=1
     ;;
   topologies)
     TESTS='RedisVersionCompatibilityIT,*CoreClientContractIT,*RedisContractIT'
     EXPECTED_CORE_REPORTS=5
     EXPECTED_SUPPORT_REPORTS=5
+    EXPECTED_BOOT4_REPORTS=1
     ;;
   *)
     printf 'Usage: %s [compat|topologies]\n' "$0" >&2
@@ -60,7 +62,8 @@ for SPEC in \
 
   # The root Maven clean phase would delete REPORT_ROOT and earlier versions.
   # Remove only generated Surefire reports so stale XML cannot make this run look complete.
-  rm -rf easy-redis-core/target/surefire-reports easy-redis-test-support/target/surefire-reports
+  rm -rf easy-redis-core/target/surefire-reports easy-redis-test-support/target/surefire-reports \
+    easy-redis-spring-boot4-starter/target/surefire-reports
   STATUS=PASS
   if ! ./mvnw --batch-mode --no-transfer-progress -Pdocker-verify \
     -pl easy-redis-core,easy-redis-test-support -am \
@@ -70,18 +73,32 @@ for SPEC in \
     STATUS=FAIL
   fi
 
+  if [[ "$STATUS" == PASS ]]; then
+    # Bind the public Boot 4 starter itself to every real topology. Core TCK results
+    # are necessary but cannot prove Boot auto-discovery, property binding or shutdown.
+    if ! ./mvnw --batch-mode --no-transfer-progress -Pdocker-verify \
+      -pl easy-redis-spring-boot4-starter -am \
+      -Dtest=Boot4StarterTopologyIT \
+      "-Deasy.redis.tests.redis-major=$MAJOR" \
+      "-Deasy.redis.tests.redis-image=$IMAGE" test; then
+      STATUS=FAIL
+    fi
+  fi
+
   shopt -s nullglob
   CORE_REPORTS=(easy-redis-core/target/surefire-reports/TEST-*.xml)
   SUPPORT_REPORTS=(easy-redis-test-support/target/surefire-reports/TEST-*.xml)
+  BOOT4_REPORTS=(easy-redis-spring-boot4-starter/target/surefire-reports/TEST-*.xml)
   shopt -u nullglob
   if [[ "$STATUS" == PASS ]] && (( ${#CORE_REPORTS[@]} != EXPECTED_CORE_REPORTS ||
-      ${#SUPPORT_REPORTS[@]} != EXPECTED_SUPPORT_REPORTS )); then
-    printf 'Unexpected report count for Redis %s: core=%s support=%s\n' "$VERSION" \
-      "${#CORE_REPORTS[@]}" "${#SUPPORT_REPORTS[@]}" >&2
+      ${#SUPPORT_REPORTS[@]} != EXPECTED_SUPPORT_REPORTS ||
+      ${#BOOT4_REPORTS[@]} != EXPECTED_BOOT4_REPORTS )); then
+    printf 'Unexpected report count for Redis %s: core=%s support=%s boot4=%s\n' "$VERSION" \
+      "${#CORE_REPORTS[@]}" "${#SUPPORT_REPORTS[@]}" "${#BOOT4_REPORTS[@]}" >&2
     STATUS=FAIL
   fi
 
-  for MODULE in easy-redis-core easy-redis-test-support; do
+  for MODULE in easy-redis-core easy-redis-test-support easy-redis-spring-boot4-starter; do
     mkdir -p "$REPORT_DIR/$MODULE"
     for REPORT in "$MODULE/target/surefire-reports"/TEST-*.xml; do
       if [[ -e "$REPORT" ]]; then

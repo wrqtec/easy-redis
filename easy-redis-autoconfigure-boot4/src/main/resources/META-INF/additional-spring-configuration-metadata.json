@@ -1,0 +1,136 @@
+{
+  "groups": [],
+  "properties": [
+    {
+      "name": "easy.redis.mode",
+      "type": "java.lang.String",
+      "description": "Redis topology mode of the top-level default instance.",
+      "defaultValue": "standalone"
+    },
+    {
+      "name": "easy.redis.read-preference",
+      "type": "java.lang.String",
+      "description": "Read routing preference (standalone instances always use master)."
+    },
+    {
+      "name": "easy.redis.ttl-policy",
+      "type": "java.lang.String",
+      "description": "TTL policy applied when writing without an explicit TTL."
+    },
+    {
+      "name": "easy.redis.big-key-policy",
+      "type": "java.lang.String",
+      "description": "Policy for big-key detection and handling."
+    },
+    {
+      "name": "easy.redis.critical",
+      "type": "java.lang.Boolean",
+      "description": "Whether the top-level default instance gates application readiness. When true (default), a DOWN or UNKNOWN probe of this instance makes the easyRedis readiness indicator report DOWN (readiness group -> 503); DEGRADED only degrades readiness (200). Set false for auxiliary instances whose outage must not fail readiness.",
+      "defaultValue": true
+    },
+    {
+      "name": "easy.redis.instances",
+      "type": "java.util.Map<java.lang.String,io.github.easyredis.core.config.spec.RedisSpec>",
+      "description": "Named redis instances. Example: easy.redis.instances.session.mode=standalone, easy.redis.instances.session.nodes=127.0.0.1:6379. Named instances never inherit top-level values. Each instance accepts the same properties as the top level, including easy.redis.instances.<name>.critical (default true) to exclude the instance from readiness gating."
+    },
+    {
+      "name": "management.endpoint.health.group.readiness.include",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Add \"easyRedis\" to this group (for example \"readinessState,easyRedis\") so a critical Redis outage fails readiness with 503. The easyRedis indicator reports DOWN only when a critical instance is DOWN or UNKNOWN; DEGRADED or non-critical failures keep readiness available (200). easy-redis never registers itself into any health group automatically, and never into the liveness group."
+    },
+    {
+      "name": "easy.redis.lock.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether the @EasyLock aspect is active. The aspect is only assembled when easy-redis-lock and Spring AOP are on the classpath.",
+      "defaultValue": true
+    },
+    {
+      "name": "easy.redis.lock.aspect-order",
+      "type": "java.lang.Integer",
+      "description": "Order of the @EasyLock advisor. Default -300: outside idempotency (-200), cache (-100) and user transactions, inside rate limiting (-400).",
+      "defaultValue": -300
+    },
+    {
+      "name": "easy.redis.ratelimit.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether the @RateLimiter aspect is active. Requires easy-redis-ratelimit and Spring AOP.",
+      "defaultValue": true
+    },
+    {
+      "name": "easy.redis.ratelimit.aspect-order",
+      "type": "java.lang.Integer",
+      "description": "Order of the @RateLimiter advisor. Default -400: outside @EasyLock (-300), idempotency, cache and user transactions.",
+      "defaultValue": -400
+    }
+  ],
+  "hints": [
+    {
+      "name": "easy.redis.mode",
+      "values": [
+        {
+          "value": "standalone",
+          "description": "Single redis node."
+        },
+        {
+          "value": "sentinel",
+          "description": "Sentinel-managed master/replica; requires sentinel.master."
+        },
+        {
+          "value": "cluster",
+          "description": "Redis Cluster; database must be 0."
+        },
+        {
+          "value": "master-replica",
+          "description": "Static master/replica set with read preference routing."
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.read-preference",
+      "values": [
+        {
+          "value": "master"
+        },
+        {
+          "value": "replica"
+        },
+        {
+          "value": "prefer-replica"
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.connect-timeout",
+      "providers": [
+        {
+          "name": "any",
+          "parameters": {
+            "target": "java.time.Duration"
+          }
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.command-timeout",
+      "providers": [
+        {
+          "name": "any",
+          "parameters": {
+            "target": "java.time.Duration"
+          }
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.primary-instance",
+      "providers": [
+        {
+          "name": "any",
+          "parameters": {
+            "target": "java.lang.String"
+          }
+        }
+      ]
+    }
+  ]
+}

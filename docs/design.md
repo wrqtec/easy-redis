@@ -182,21 +182,21 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 
 **关键认知：主要差异集中在装配壳层。** 连接管理、API 封装、序列化、组件算法与 Boot 版本无关；Actuator、AOP、Web、AOT 等适配仍按支持矩阵独立认证，不能用“99%”掩盖兼容工作。
 
-**版本现状（2026-12-16 核实）：** Spring Boot 当前稳定版为 4.2.0，对应 Spring Framework 7.1.0，基线为 Java 17、Jakarta EE 11 / Servlet 6.1；官方同时列出 4.1.3 和 4.0.10，但本项目首个候选只评估 4.2.0，不外推其他 minor。**当前发布线仍只支持 Boot 2.7.18 / 3.5.16，不支持 Boot 4**。ER-523 的编译、上下文、Redis 或 AOT 探针即使通过，也只形成实施依据，不等于支持发布；必须新建独立装配模块并完成真实认证，不能以“Boot 3.x 以上理论兼容”代替实现。Boot 3 的自动发现、全部公开自动配置直接导入和 AOT 处理统一使用基于 `SpringBootVersion` 的 fail-closed 守卫：Boot 4+、未知或非法版本均启动失败并给出独立 Boot 4 模块与当前支持矩阵的迁移指引，不能只守主入口、静默 back off 或继续运行未验证装配。版本守卫不是 Boot 4 支持；完整 ER-526 按项目所有者决定暂缓。
+**版本现状（2026-12-23）：** Spring Boot 4.2.0 对应 Spring Framework 7.1.0，基线为 Java 17、Jakarta EE 11 / Servlet 6.1；本项目只认证该精确 minor，不外推其他版本。当前发布线为 Boot 2.7.18 / 3.5.16，以及 ER-526 独立实现的 Boot 4.2.0 模块。ER-523 的直接升级 NO-GO 是历史评估证据，不能替代新模块的完整认证。Boot 3 artifact 在 Boot 4+、未知或非法版本下仍由自动发现、全部公开入口和 AOT 统一 fail-closed，并指引改用独立 Boot 4 starter；Boot 4 artifact 在 Boot 3 环境同样拒绝运行，不能只守主入口、静默 back off 或混用未验证装配。
 
 ### 4.2 实现方案
 
-- **单代码基线 + 按 Boot 主线隔离的装配模块**：core 以 JDK 8 API/字节码为基线（JDK 9+ 编译使用 `--release 8`，JDK 8 CI 原生编译或配合 API 检查），Boot3 装配模块以 17 编译并依赖同一个 core；仅用 `source/target=8` 不够，因为它不能阻止误用高版本 JDK API。Boot 4 后续只能新增 `easy-redis-autoconfigure-boot4` / `easy-redis-spring-boot4-starter`，不得向 Boot 2/3 artifact 混入 Boot 4 依赖；官方迁移指南同样不建议一个 artifact 同时支持 Boot 3/4；
+- **单代码基线 + 按 Boot 主线隔离的装配模块**：core 以 JDK 8 API/字节码为基线（JDK 9+ 编译使用 `--release 8`，JDK 8 CI 原生编译或配合 API 检查），Boot3/Boot4 装配模块以 17 编译并依赖同一个 core；仅用 `source/target=8` 不够，因为它不能阻止误用高版本 JDK API。Boot 4 通过独立 `easy-redis-autoconfigure-boot4` / `easy-redis-spring-boot4-starter` 实现，不得向 Boot 2/3 artifact 混入 Boot 4 依赖；官方迁移指南同样不建议一个 artifact 同时支持 Boot 3/4；
 - **Boot 4 候选边界**：ER-523 只评估 Boot 4.2.0 / Framework 7.1.0 / Java 17，以及其 BOM 管理的 Spring Data Redis 4.2.0、Lettuce 7.8.0.RELEASE、Netty 4.2.20.Final、Micrometer 1.18.0、Jackson 3.1.8 与 Jackson 2.21.8。Boot 的 Health、Security、Observation、Web MVC 自动配置已迁移到新包/模块，必须逐项适配并测试；Jackson 2 easy-redis envelope 与 Boot Jackson 3 的共存需要真实证明，现有序列化格式不得改变；
-- **公开自动发现与 AOT 注册模型**：Boot 2 的 `spring.factories` 与 Boot 3 的 `AutoConfiguration.imports` 是唯一公开发现入口，必须登记主装配、Monitor、Jackson、Observation 和 Refresh；排序注解不能替代发现元数据，也不再增加重复 `@Import` 装配路径。Boot 3 的 `EasyRedisRegistryConfig` 由静态 `@Bean` 通过既有 `Binder + SpecConverter` 创建并保持 `easyRedisRegistryConfig` 名称与 infrastructure 角色；客户端 registrar 改为 `@Import` 加载的 `ImportBeanDefinitionRegistrar + BeanFactoryAware`，从容器取得同一个配置单例后只注册声明式客户端定义、qualifier、primary 和 alias。禁止 instance supplier、项目专属 AOT 排除补丁、开放 core 私有构造器或依赖 bean 覆盖规避冲突。内部实现 bean `easyRedisClientRegistrar` 不再是公共装配状态，公开功能 bean 名、lazy、刷新和 fail-fast 语义不变。AOT 构建期固定实例集合和 primary 拓扑，运行时必须使用一致拓扑；AOT 生成代码完成编译并在全新上下文真实 `refresh()` 才算通过，不能仅检查源码非空，也不等于 native-image 已认证。Boot 2 保留 Framework 5.3 registrar 生命周期，两条线用相同公开行为契约验证；现有 Boot 3 仍没有 Boot 4 版本守卫，后续单独补齐不支持诊断；
-- **配置模型分离**：core 只接受不可变、完整校验后的 `EasyRedisConfig`/`InstanceConfig`；Boot2/Boot3 各自维护自己的绑定 DTO 与 `Binder`，映射器显式生成 core 配置。可变绑定 DTO 不进入 core，也不在不同 Boot 线之间伪装成同一个 `@ConfigurationProperties` 类；
-- 发布物用 artifactId 区分：`easy-redis-spring-boot-starter`（Boot 3 主线）与 `easy-redis-spring-boot2-starter`。两条 starter **互斥**，同classpath出现时启动失败并给出依赖排除建议，而不是让两套自动配置竞争；
+- **公开自动发现与 AOT 注册模型**：Boot 2 的 `spring.factories` 与 Boot 3/4 的 `AutoConfiguration.imports` 是唯一公开发现入口，必须登记主装配、Monitor、Jackson、Observation 和 Refresh；排序注解不能替代发现元数据，也不再增加重复 `@Import` 装配路径。Boot 3 的 `EasyRedisRegistryConfig` 由静态 `@Bean` 通过既有 `Binder + SpecConverter` 创建并保持 `easyRedisRegistryConfig` 名称与 infrastructure 角色；客户端 registrar 改为 `@Import` 加载的 `ImportBeanDefinitionRegistrar + BeanFactoryAware`，从容器取得同一个配置单例后只注册声明式客户端定义、qualifier、primary 和 alias。禁止 instance supplier、项目专属 AOT 排除补丁、开放 core 私有构造器或依赖 bean 覆盖规避冲突。内部实现 bean `easyRedisClientRegistrar` 不再是公共装配状态，公开功能 bean 名、lazy、刷新和 fail-fast 语义不变。AOT 构建期固定实例集合和 primary 拓扑，运行时必须使用一致拓扑；AOT 生成代码完成编译并在全新上下文真实 `refresh()` 才算通过，不能仅检查源码非空，也不等于 native-image 已认证。Boot 2 保留 Framework 5.3 registrar 生命周期，Boot 3/4 分别使用其 Framework API，三条线用相同公开行为契约验证；Boot 3/4 的版本互斥与 AOT 拒绝均有独立 consumer 或模块测试证据；
+- **配置模型分离**：core 只接受不可变、完整校验后的 `EasyRedisConfig`/`InstanceConfig`；Boot2/Boot3/Boot4 各自维护自己的绑定 DTO 与 `Binder`，映射器显式生成 core 配置。可变绑定 DTO 不进入 core，也不在不同 Boot 线之间伪装成同一个 `@ConfigurationProperties` 类；
+- 发布物用 artifactId 区分：`easy-redis-spring-boot2-starter`、`easy-redis-spring-boot3-starter` 与 `easy-redis-spring-boot4-starter`。三条 starter **互斥**，同 classpath 或跨 Boot 版本使用时启动失败并给出依赖排除/迁移建议，而不是让多套自动配置竞争；
 - **组件也隔离 Spring 版本**：锁、限流、幂等、BF 的算法和缓存引擎保持 JDK 8、零 Spring 依赖，自定义注解独立存在；AOP、SpEL、BeanPostProcessor、Actuator、事务同步放入对应装配壳。monitor 分别提供 `javax.servlet`/`jakarta.servlet` Web 适配；
 - **Lettuce 兼容基线**：core 只使用 Lettuce 6.1.10.RELEASE 与 7.8.0.RELEASE 共有的公共 API 子集编译，starter 默认继续遵循各自 Boot BOM，不把候选版本升级为默认依赖。URI 凭据在 builder 中设置；命令超时通过 `TimeoutOptions` 进入 standalone/sentinel/master-replica 的 `ClientOptions` 和 Cluster 的 `ClusterClientOptions`，热更新通过各自 `mutate()` 替换，禁止引用 7.8 删除的 client default-timeout 或 URI 凭据 setter。CI 对两条支持线锁定**精确 Lettuce patch 与 Netty 版本**，分别做生产编译、四模式连接、故障注入和行为契约测试；用户升级/降级到矩阵外版本后即为未认证组合，不得以版本范围推算兼容；
-- **Cluster 初始连接 ready 契约**：Cluster connection 在首次暴露给调用者前，必须根据当前拓扑和 ReadFrom 使用两版共有的 `getConnectionAsync(host, port)` 并发建立所需 master/有效 replica 的共享物理连接；该重载不写入 Lettuce 的 slot writer/read 缓存，slot 缓存及其同步仍由 Lettuce 独占，禁止改用 nodeId/slot 重载干预缓存；MASTER/UPSTREAM 只需 WRITE，其他读偏好还必须通过两版共有的 `readonly(predicate).commands().ping()` 建立并等待覆盖全部目标的 READ 通道，不能只预热 WRITE 后宣称 replica 首条读取可用；该 PING 与既有启动健康检查使用同一 ACL 要求；slot owner 从完整可用 master 集合验证，SLAVE/REPLICA 两种角色标记均需兼容，FAIL/HANDSHAKE/NOADDR 等不可用节点不得作为 ready 目标。全部 future 共享一个拓扑/命令超时 deadline，成功才返回；失败时取消未完成 future、关闭当前连接并保留 fail-closed 异常，禁止无限等待、逐节点重置超时或只等默认节点。既有 `REJECT_COMMANDS`、有界背压、事务 master pinning、MOVED/ASK 和 UNKNOWN 语义不变，不允许改用 `ACCEPT_COMMANDS`、调用方 sleep 或额外业务重试制造通过。独立 consumer 复用 core TCK 验证 6.1.10 与 7.8.0，但这不表示 Boot 2/3 starter 已完成 7.8 全栈认证，也不解除 Boot 4 NO-GO；
+- **Cluster 初始连接 ready 契约**：Cluster connection 在首次暴露给调用者前，必须根据当前拓扑和 ReadFrom 使用两版共有的 `getConnectionAsync(host, port)` 并发建立所需 master/有效 replica 的共享物理连接；该重载不写入 Lettuce 的 slot writer/read 缓存，slot 缓存及其同步仍由 Lettuce 独占，禁止改用 nodeId/slot 重载干预缓存；MASTER/UPSTREAM 只需 WRITE，其他读偏好还必须通过两版共有的 `readonly(predicate).commands().ping()` 建立并等待覆盖全部目标的 READ 通道，不能只预热 WRITE 后宣称 replica 首条读取可用；该 PING 与既有启动健康检查使用同一 ACL 要求；slot owner 从完整可用 master 集合验证，SLAVE/REPLICA 两种角色标记均需兼容，FAIL/HANDSHAKE/NOADDR 等不可用节点不得作为 ready 目标。全部 future 共享一个拓扑/命令超时 deadline，成功才返回；失败时取消未完成 future、关闭当前连接并保留 fail-closed 异常，禁止无限等待、逐节点重置超时或只等默认节点。既有 `REJECT_COMMANDS`、有界背压、事务 master pinning、MOVED/ASK 和 UNKNOWN 语义不变，不允许改用 `ACCEPT_COMMANDS`、调用方 sleep 或额外业务重试制造通过。独立 consumer 复用 core TCK 验证 6.1.10 与 7.8.0，但这不表示 Boot 2/3 starter 已完成 7.8 全栈认证；Boot 4 starter 的 7.8 全栈证据由 ER-526 单独维护；
 - **Boot minor 不等于天然兼容**：每个发布版本维护实际测试过的 Boot minor × JDK × Lettuce × Redis 矩阵。未测组合给出明确状态，不宣称“全 3.x”永远向后兼容；
 - **构建与发布**：采用 CI Friendly Versions（`revision` 等）与 flatten 插件；CI 只做测试和暂存，签名只发生在 release 流程。固定构建 JDK、插件与依赖，产出去时间戳并做可复现构建比较；首个公开版本即提供 SBOM、签名和漏洞扫描报告。
-- **Redis 5–8 真实矩阵**：Nightly 在 JDK 17 / Lettuce `6.1.10.RELEASE` 下，以 digest 固定的 Redis `5.0.14`、`6.2.14`、`7.4.2`、`8.0.3` 镜像复用 core 四模式 TCK 和 test-support 四模式/Toxiproxy 契约，另跑 INFO、认证和 Lua。精确镜像、本地复现与报告路径见 `docs/build.md`；这组矩阵不冒充所有 JDK × Boot × Redis 的完整笛卡尔积。
+- **Redis 5–8 真实矩阵**：Nightly 在 JDK 17 下，以 digest 固定的 Redis `5.0.14`、`6.2.14`、`7.4.2`、`8.0.3` 镜像复用 core 四模式 TCK（Lettuce 6.1.10.RELEASE）和 test-support 四模式/Toxiproxy 契约，另跑 INFO、认证和 Lua；Boot 4 starter 在每个 Redis major 使用其 Lettuce 7.8 闭包独立验证四种拓扑。精确镜像、本地复现与报告路径见 `docs/build.md`；这组矩阵不冒充所有 JDK × Boot × Redis 的完整笛卡尔积。
 - **拓扑发现与版本差异**：测试基础设施只在 Redis 7+ Cluster 使用 `cluster-announce-hostname`/`cluster-preferred-endpoint-type`；Redis 5/6 使用容器 IP。Sentinel 全版本测试拓扑使用稳定容器 IP，因为被杀 master 的 Docker DNS 名称会消失，hostname 重试会让 Sentinel 反复进入 tilt 并延迟 failover。`RedisAddressResolver` 必须把实际公告地址映射到宿主机直连或 Toxiproxy 地址。Redis 5 明确验证 ACL 命令不可用，Redis 6+ 才验证 ACL 用户允许与越权拒绝；不得用新配置启动旧服务器，也不得把 skip 当兼容。
 - **Cluster 重定向身份**：Redis 的 `CLUSTER NODES` 拓扑可返回节点 IP，而同一节点在 ASK/MOVED 中公告配置的 hostname；Lettuce 默认按重定向地址是否已出现在拓扑中做 membership 校验，会把这种合法重定向拒绝为 `UnknownPartitionException`。core 因此设置 `validateClusterNodeMembership(false)`，保留有界 `maxRedirects` 和 adaptive refresh，并以非空 slot 的真实 ASK→MOVED 测试认证。Redis 集群必须位于受信网络；不可信 Redis 可返回任意重定向地址，部署侧仍需限制客户端网络出口。
 - **背压计数闭合**：等待者计数一旦增加，无论正常取得 permit、超时还是因等待者上限被拒绝，都必须在同一 `finally` 中归还；拒绝路径不得留下永久等待 gauge 或 queued bytes。真实 Toxiproxy 背压测试必须断言拒绝后恢复和最终指标归零，而不只检查 `QueueFullException`。
@@ -205,7 +205,7 @@ Spring Boot 2.x 与 3.x 对一个 starter 的实际影响点：
 
 | 方案 | 优点 | 缺点 |
 |---|---|---|
-| **共享 core + 双装配壳（采用）** | 核心逻辑一份，bug 只修一次；发版同步 | 少量壳层重复代码；core 被 JDK 8 语法约束（不能用 record、var 等） |
+| **共享 core + 三装配壳（采用）** | 核心逻辑一份，bug 只修一次；Boot 2/3/4 发版同步 | 少量壳层重复代码；core 被 JDK 8 语法约束（不能用 record、var 等） |
 | 双分支独立维护 | 各版本可用最新语言特性 | 双倍维护成本，修复容易漏同步，长期必然腐化 |
 | 运行时反射适配 | 单一 artifact | 复杂度高、调试困难、启动性能差，不推荐 |
 
@@ -292,7 +292,7 @@ manager.getClient("cache");                                        // 门面按�
 ```
 EasyRedisAutoConfiguration
  ├─ @ConditionalOnClass(EasyRedisClient.class, RedisClient.class)
- ├─ 检查 easy.redis.enabled 与 Boot2/Boot3 starter 互斥
+ ├─ 检查 easy.redis.enabled 与 Boot2/Boot3/Boot4 starter 互斥
  ├─ Binder 整树绑定 → 跨字段校验 → 不可变 RegistryConfig
  ├─ Registrar 声明各实例 FactoryBean / Primary / 别名
  ├─ 单例 SPI：实例限定 Bean → 全局用户 Bean → 内置默认
@@ -855,9 +855,15 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 | ADR-25 | 所有队列、Pipeline、游标、阻塞池和 drain 都有条数/字节/时间硬上限，不提供 unlimited | 企业级故障期必须可预测地快速失败，不能靠堆内存吸收无限请求 | 已确认（企业级新增） |
 | ADR-26 | 组件正确性 keyspace 默认强制 noeviction 预检；严格状态不可与可驱逐业务缓存混用 | 锁、幂等、限流和 BF bitmap 被驱逐会静默破坏语义 | 已确认（企业级新增） |
 | ADR-27 | 指标、慢日志、核心告警/runbook、SBOM/签名从首个公开版本交付，关键故障测试是 RC 硬门禁 | 可观测性、安全与可恢复性不是事后增强项 | 已确认（企业级新增） |
-| ADR-28 | 首版仅支持 Spring Boot 2.7/3.x，明确不支持 Boot 4；发布坐标暂保留 `io.github.<owner>` 参数位 | Boot 4 需要独立 Spring Framework 7 装配与认证，不纳入首版范围；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | 已确认；ER-523 评估不改变支持状态 |
+| ADR-28 | Boot 2/3 保持独立；Boot 4 仅通过独立 Spring Framework 7 装配实施，发布坐标暂保留 `io.github.<owner>` 参数位 | 复用 core/算法/序列化器，Boot 2/3/4 starter 互斥；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | ER-526 已完成 Boot 4.2.0 / JDK 17 本地认证；外部发布边界独立保留 |
 
 **ADR-28 / ER-523 评估基线（2026-12-16）**：候选为 Spring Boot **4.2.0**、Spring Framework **7.1.0**、Java **17**，Servlet **6.1**；官方系统要求为 Java 17–27、GraalVM 25+，但本项目只先实测 Java 17，native-image 不在本轮承诺内。候选依赖以 Boot 4.2.0 BOM 为准，不允许为了通过探针而任意挑选其他依赖版本。独立实现必须复用 core/算法/序列化器，而非建立第二套业务逻辑；Boot 2/3/4 starter 互斥，绑定 DTO、条件装配、配置 metadata、AOT 和 consumer 分别验证。
+
+**ER-526 实施授权（2026-12-23）**：项目所有者已明确解除独立实现的暂停决定。固定依赖闭包为 Spring Boot **4.2.0**、Framework **7.1.0**、Spring Data Redis **4.2.0**、Lettuce **7.8.0.RELEASE**、Netty **4.2.20.Final**、Micrometer **1.18.0**、Jackson 3 **3.1.8**，Jackson 2 显式使用 **2.21.8**。本轮只认证 Boot 4.2.0 / Java 17，并验证现有 Jackson 2 envelope 与 Boot Jackson 3 共存；不新增 Jackson 3 序列化器，不外推 Boot 4.0/4.1、其他 JDK 或 native。全部装配、consumer、真实四拓扑和本地质量/发布制品证据已完成，见 `docs/boot4-evaluation.md` 与 `target/er526-final/`；支持声明仍严格限于已认证组合。
+
+**ER-526 互斥装配**：Boot 4 仅提供 `easy-redis-spring-boot4-starter`；Boot 3 starter 与 Boot 4 starter/autoconfigure 的冲突必须在普通启动和 AOT 路径给出可操作失败诊断。正向 consumer 证明只引入目标 starter 时的自动发现、配置、Jackson2/3 共存、AOT 和普通/refresh 运行；既有负向 consumer 继续覆盖 Boot 3-on-Boot 4、直接导入 Boot 3 装配和 AOT 拒绝。首版新增模块保持 API bootstrap，不声称跨版本 Revapi 通过。
+
+**ER-526 实现边界补充**：Boot 4 支持声明必须绑定最终认证证据，不外推到其他 4.x minor、其他 JDK 或 native-image。最终 1127 项反应堆测试只有 Docker 可用时不执行“Docker 不可用”负例这一项环境条件跳过；Boot 3/4 真实 Chrome 冒烟和 Boot 4 四拓扑均实际执行，不能用环境 skip 替代认证。共享 core 的 Micrometer lambda supplier 必须由 binding 强引用保留；Micrometer 对 gauge state 只持弱引用，否则 GC 后 Pub/Sub 或 generation gauge 会返回 NaN。仅按固定 meter 名缓存三个 lambda supplier，不缓存无界请求标签。Boot 4 测试使用 Lettuce 7 的不可变 `RedisURI.builder` 和 URI command timeout，不沿用 Lettuce 6 已移除的 credential/default-timeout setter。
 
 官方依据：[Boot 4.2.0 System Requirements](https://docs.spring.io/spring-boot/system-requirements.html)、[Boot 4.0 Migration Guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)、[Boot 4.2.0 API](https://docs.spring.io/spring-boot/api/java/allclasses-index.html) 与 [Boot 4.2.0 BOM](https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom)。Boot 4.0.10 / Framework 7.0.11 和 4.1.3 仅为官方其他稳定线信息，不在首轮候选范围；Boot 4.2.0 探针结果不得外推到这些版本。
 

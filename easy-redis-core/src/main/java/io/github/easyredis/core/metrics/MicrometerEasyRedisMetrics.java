@@ -65,6 +65,12 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 
 	private final ConcurrentMap<String, Timer> resubscribeTimers = new ConcurrentHashMap<>();
 
+	/*
+	 * Micrometer gauges hold their state weakly; retain the fixed set of lambda
+	 * suppliers.
+	 */
+	private final ConcurrentMap<String, Object> gaugeStates = new ConcurrentHashMap<>();
+
 	/**
 	 * Create the binding for one instance.
 	 * @param registry the meter registry, never {@code null}
@@ -158,7 +164,8 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 		if (!this.settings.isEnabled()) {
 			return;
 		}
-		Gauge.builder(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS, activeSubscriptionCount, IntSupplier::getAsInt)
+		Gauge.builder(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS,
+				retainGaugeState(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS, activeSubscriptionCount), IntSupplier::getAsInt)
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Currently active pub/sub subscriptions")
 			.register(this.registry);
@@ -219,11 +226,15 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 		if (!this.settings.isEnabled()) {
 			return;
 		}
-		Gauge.builder(EasyRedisMeters.GENERATION_RETIRING, retiringGenerations, IntSupplier::getAsInt)
+		Gauge
+			.builder(EasyRedisMeters.GENERATION_RETIRING,
+					retainGaugeState(EasyRedisMeters.GENERATION_RETIRING, retiringGenerations), IntSupplier::getAsInt)
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Currently retiring client generations")
 			.register(this.registry);
-		Gauge.builder(EasyRedisMeters.GENERATION_LEASES, activeLeases, LongSupplier::getAsLong)
+		Gauge
+			.builder(EasyRedisMeters.GENERATION_LEASES,
+					retainGaugeState(EasyRedisMeters.GENERATION_LEASES, activeLeases), LongSupplier::getAsLong)
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Currently held client generation leases")
 			.register(this.registry);
@@ -248,6 +259,11 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Current hot-key Top-N result size")
 			.register(this.registry);
+	}
+
+	private <T> T retainGaugeState(String name, T state) {
+		this.gaugeStates.putIfAbsent(name, state);
+		return state;
 	}
 
 	private void functionCounter(String name, HotKeyView hotKeys,
