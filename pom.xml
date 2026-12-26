@@ -116,7 +116,6 @@
         <module>easy-redis-resilience4j</module>
         <module>easy-redis-cache</module>
         <module>easy-redis-monitor</module>
-        <module>easy-redis-build-tests</module>
         <module>easy-redis-test-support</module>
         <module>examples/boot2-smoke</module>
     </modules>
@@ -313,6 +312,25 @@
 
     <profiles>
         <profile>
+            <id>jdk23-annotation-processing</id>
+            <activation><jdk>[23,)</jdk></activation>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-compiler-plugin</artifactId>
+                            <configuration>
+                                <!-- JDK 23+ disables implicit annotation processing; configuration
+                                     metadata and JMH sources remain required build outputs. -->
+                                <proc>full</proc>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
             <id>java17-modules</id>
             <activation><jdk>[17,)</jdk></activation>
             <modules>
@@ -320,6 +338,7 @@
                 <module>easy-redis-spring-boot3-starter</module>
                 <module>easy-redis-autoconfigure-boot4</module>
                 <module>easy-redis-spring-boot4-starter</module>
+                <module>easy-redis-build-tests</module>
                 <module>examples/boot3-smoke</module>
                 <module>examples/boot4-smoke</module>
                 <module>examples/simplest</module>

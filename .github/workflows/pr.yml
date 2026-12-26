@@ -199,7 +199,9 @@ jobs:
     timeout-minutes: 30
     env:
       BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.dependency_base_sha }}
-      HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || inputs.dependency_head_sha || github.sha }}
+      # For pull_request, github.sha is the merge commit created for this exact run.
+      # The event's merge_commit_sha can trail a synchronize event and replay stale scripts.
+      HEAD_SHA: ${{ github.event_name == 'pull_request' && github.sha || inputs.dependency_head_sha || github.sha }}
     steps:
       - name: Validate explicit comparison refs
         shell: bash

@@ -255,6 +255,7 @@ if RELEASE_OWNER=easyredis RELEASE_GROUP_ID=io.github.easyredis RELEASE_VERSION=
   fail "placeholder release coordinates were accepted"
 fi
 RELEASE_OWNER=real-owner RELEASE_GROUP_ID=io.github.realowner RELEASE_VERSION=1.0.0 \
+  GITHUB_REPOSITORY_OWNER=real-owner \
   "$ROOT_DIR/scripts/check-release-environment.sh" --artifacts >"$WORK/environment.log" || \
   fail "valid artifact coordinates were rejected"
 if RELEASE_OWNER=other-owner RELEASE_GROUP_ID=io.github.realowner RELEASE_VERSION=1.0.0 \
@@ -396,7 +397,7 @@ fi
 "$ROOT_DIR/scripts/verify-dependency-diff.sh" --self-test >"$WORK/dependency-review.log" || \
   fail "dependency graph review self-tests failed"
 for required in 'dependency-review:' 'github.event.pull_request.base.sha' \
-  'github.event.pull_request.merge_commit_sha' 'verify-dependency-diff.sh --self-test' \
+  "github.event_name == 'pull_request' && github.sha" 'verify-dependency-diff.sh --self-test' \
   '--base-dir "$GITHUB_WORKSPACE/dependency-base"' \
   '--head-dir "$GITHUB_WORKSPACE/dependency-head"' 'Upload dependency graph evidence' 'if: always()'; do
   grep -qF -- "$required" "$ROOT_DIR/.github/workflows/pr.yml" || \
