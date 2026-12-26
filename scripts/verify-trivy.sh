@@ -85,9 +85,10 @@ SBOM_STATUS=0
 FS_VEX_STATUS=0
 SBOM_VEX_STATUS=0
 SECRET_STATUS=0
+MISCONFIG_STATUS=0
 ASSESSMENT_STATUS=0
 run_trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 \
-    --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
+    --skip-dirs .git --skip-dirs .release-evidence --skip-dirs target --skip-files '**/target/**' \
     "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/fs.sarif" . || FS_STATUS=$?
 require_report "$REPORT_DIR/fs.sarif" "$FS_STATUS" || FS_STATUS=$?
 run_trivy sbom --severity HIGH,CRITICAL --exit-code 0 "${DB_ARGS[@]}" \
@@ -96,7 +97,7 @@ require_report "$REPORT_DIR/sbom.sarif" "$SBOM_STATUS" || SBOM_STATUS=$?
 # Only exact source-reviewed not_affected statements may filter findings. The
 # validator below rejects both unassessed raw findings and stale VEX entries.
 run_trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
-    --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
+    --skip-dirs .git --skip-dirs .release-evidence --skip-dirs target --skip-files '**/target/**' \
     --vex "/src/$VEX_REL" "${DB_ARGS[@]}" \
     --format sarif --output "/src/$REPORT_REL/fs.vex.sarif" . || FS_VEX_STATUS=$?
 require_report "$REPORT_DIR/fs.vex.sarif" "$FS_VEX_STATUS" || FS_VEX_STATUS=$?
@@ -107,9 +108,14 @@ require_report "$REPORT_DIR/sbom.vex.sarif" "$SBOM_VEX_STATUS" || SBOM_VEX_STATU
 # Secret leakage has no acceptable severity threshold: every finding must be
 # investigated. Keep this independent from vulnerability scans and VEX.
 run_trivy fs --scanners secret --exit-code 1 \
-    --skip-dirs .git --skip-dirs target --skip-files '**/target/**' \
+    --skip-dirs .git --skip-dirs .release-evidence --skip-dirs target --skip-files '**/target/**' \
     "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/secret.sarif" . || SECRET_STATUS=$?
 require_report "$REPORT_DIR/secret.sarif" "$SECRET_STATUS" || SECRET_STATUS=$?
+# Configuration findings use their own report and are not filtered by OpenVEX.
+run_trivy fs --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \
+    --skip-dirs .git --skip-dirs .release-evidence --skip-dirs target --skip-files '**/target/**' \
+    "${DB_ARGS[@]}" --format sarif --output "/src/$REPORT_REL/misconfig.sarif" . || MISCONFIG_STATUS=$?
+require_report "$REPORT_DIR/misconfig.sarif" "$MISCONFIG_STATUS" || MISCONFIG_STATUS=$?
 if [[ -s "$REPORT_DIR/fs.sarif" && -s "$REPORT_DIR/sbom.sarif" \
     && -s "$REPORT_DIR/fs.vex.sarif" && -s "$REPORT_DIR/sbom.vex.sarif" ]]; then
     python "$ROOT_DIR/scripts/verify-vex.py" "$VEX" \
@@ -120,10 +126,10 @@ else
     ASSESSMENT_STATUS=1
 fi
 if (( FS_STATUS != 0 || SBOM_STATUS != 0 || FS_VEX_STATUS != 0 \
-    || SBOM_VEX_STATUS != 0 || SECRET_STATUS != 0 || ASSESSMENT_STATUS != 0 )); then
-    printf 'FAIL Trivy scans: filesystem exit=%d, SBOM exit=%d, VEX filesystem exit=%d, VEX SBOM exit=%d, secret exit=%d, assessment exit=%d\n' \
+    || SBOM_VEX_STATUS != 0 || SECRET_STATUS != 0 || MISCONFIG_STATUS != 0 || ASSESSMENT_STATUS != 0 )); then
+    printf 'FAIL Trivy scans: filesystem exit=%d, SBOM exit=%d, VEX filesystem exit=%d, VEX SBOM exit=%d, secret exit=%d, misconfig exit=%d, assessment exit=%d\n' \
         "$FS_STATUS" "$SBOM_STATUS" "$FS_VEX_STATUS" "$SBOM_VEX_STATUS" \
-        "$SECRET_STATUS" "$ASSESSMENT_STATUS" >&2
+        "$SECRET_STATUS" "$MISCONFIG_STATUS" "$ASSESSMENT_STATUS" >&2
     exit 1
 fi
-printf 'PASS Trivy raw findings exactly match OpenVEX; filtered FS/SBOM vulnerability scans and secret scan contain no findings\n'
+printf 'PASS Trivy raw findings exactly match OpenVEX; filtered FS/SBOM vulnerability scans and secret/misconfig scans contain no findings\n'

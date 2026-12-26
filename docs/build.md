@@ -235,7 +235,7 @@ bash scripts/verify-dependency-diff.sh \
   --output-dir /absolute/path/to/new-output
 ```
 
-脚本使用 head 的 Maven Wrapper、JDK 17、固定 `maven-dependency-plugin:3.8.1` 和当前 `revision`，先对两侧完整 reactor 做保留日志的预解析，再分别采集正式 verbose `dependency:tree`。预解析避免首次冷解析对相同 scope 产生不同 verbose 标注；不会删除这些标注。树内容不排序，只把 CRLF 规范化为 LF，避免丢失 scope、路径和冲突信息。两侧 Maven 失败、缺失/空树、比较失败或输出目录不安全均直接失败。
+脚本使用 head 的 Maven Wrapper、JDK 17、固定 `maven-dependency-plugin:3.8.1` 和当前 `revision`，先对两侧完整 reactor 做保留日志的预解析，再分别采集正式 verbose `dependency:tree`。预解析减少首次冷解析差异；规范化只额外移除 Maven 随解析热度随机附加的 `; scope not updated to compile` 标注，原始树仍完整保留。该标注不改变实际坐标、scope、模块路径或冲突选择；其余 `version managed`、`omitted for duplicate/conflict` 等信息不得删除。树内容不排序，只把 CRLF 规范化为 LF。两侧 Maven 失败、缺失/空树、比较失败或输出目录不安全均直接失败。
 
 独立 `--self-test` 使用 fake JDK/Maven 覆盖相同树、直接/传递/scope/路径/冲突变化、精确登记与失效、CRLF、冷解析、JDK 版本、非法 TSV、Maven/空树/diff 失败和目录安全，不需要网络或本机 JDK：
 
@@ -267,7 +267,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 
 `verify-licenses.sh` 对根组件和全部发布依赖执行显式 SPDX 允许列表及 `AND`/`OR`/`WITH` 表达式求值，缺失、未知名称或不合规许可证均失败，并生成带 SBOM/政策 SHA-256 的逐项报告。政策、当前范围及法律审查边界见 [第三方依赖许可证政策](security/license-policy.md)。
 
-`verify-trivy.sh` 使用固定 digest 的 Trivy 分别执行工作区与聚合 SBOM 原始扫描，保留 raw SARIF，再以 `docs/security/easy-redis.openvex.json` 执行 VEX 过滤门禁；secret 使用独立全严重级别扫描。`verify-vex.py` 要求 raw 的每个组件/CVE 都有精确 PURL 的 `not_affected` 声明，拒绝未处置、过期或不匹配声明，并要求过滤后 SARIF 无 finding。原始结果不会因 VEX 被删除；新增漏洞、扫描失败、报告缺失或 secret finding 均失败关闭。
+`verify-trivy.sh` 使用固定 digest 的 Trivy Docker 镜像分别执行工作区与聚合 SBOM 原始扫描，保留 raw SARIF，再以 `docs/security/easy-redis.openvex.json` 执行 VEX 过滤门禁；secret 使用独立全严重级别扫描，misconfig 使用独立 HIGH/CRITICAL 门禁。共保留 fs/sbom 原始与 VEX 过滤、secret、misconfig 六份 SARIF，CI 不依赖 GitHub Release 的 Trivy 二进制下载。`verify-vex.py` 要求 raw 的每个组件/CVE 都有精确 PURL 的 `not_affected` 声明，拒绝未处置、过期或不匹配声明，并要求过滤后 SARIF 无 finding。原始结果不会因 VEX 被删除；新增漏洞、扫描失败、报告缺失、secret 或 misconfig finding 均失败关闭。
 
 历史记录（2026-12-23）：当时完成 14 CVE / 15 个组件命中的逐项处置，raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0，secret 0。该结果只属于当时基线，不代表 ADR-30 三线工作区；当前复验见第 5.1 节。OpenVEX 只覆盖经审计的源码路径，不表示 Boot 2/3 依赖已修复或消费者应用不受影响。逐项证据见 [已知漏洞与处置](security/known-vulnerabilities.md)。
 

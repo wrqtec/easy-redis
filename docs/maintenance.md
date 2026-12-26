@@ -97,7 +97,7 @@
 
 ### 4.2 未登记依赖图变化必须失败
 
-PR 的 `dependency-review` 使用独立 base/head checkout、同一 JDK 17、head Maven Wrapper 和固定 `maven-dependency-plugin:3.8.1`，对完整 reactor 生成 verbose 依赖树并比较。树包含直接/传递依赖、scope、模块路径和冲突省略信息；省略节点不能描述为实际选中的运行时版本。Maven 解析失败、空树、比较工具错误或非法登记均失败。
+PR 的 `dependency-review` 使用独立 base/head checkout、同一 JDK 17、head Maven Wrapper 和固定 `maven-dependency-plugin:3.8.1`，对完整 reactor 生成 verbose 依赖树并比较。树包含直接/传递依赖、scope、模块路径和冲突省略信息；省略节点不能描述为实际选中的运行时版本。规范化仅移除 Maven 随解析热度随机附加且不改有效图的 `; scope not updated to compile` 标注，原始树必须保留；其他 scope、路径和冲突信息不得清洗。Maven 解析失败、空树、比较工具错误或非法登记均失败。
 
 有差异时，必须在 head 的 `config/compatibility/dependency-updates.tsv` 登记规范化 base/head 树的精确 SHA-256 对、升级理由、兼容影响和验证入口。新增后续依赖变化或 base 图变化会使旧登记自动失效；普通代码提交且依赖图不变时不产生无意义登记。
 

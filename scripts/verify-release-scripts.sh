@@ -180,11 +180,13 @@ PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-trivy.sh" \
 grep -q ' sbom ' "$WORK/docker.log" || fail "release SBOM scan was not invoked"
 grep -q '/src/target/trivy/sbom.sarif /src/target/easy-redis-sbom.json' "$WORK/docker.log" || \
   fail "Trivy SBOM input/output paths are incorrect"
-[[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 3 ]] || \
-  fail "both VEX-filtered vulnerability scans and the secret scan must return nonzero on findings"
+[[ "$(grep -c -- '--exit-code 1' "$WORK/docker.log")" -eq 4 ]] || \
+  fail "both VEX-filtered vulnerability scans and the secret/misconfig scans must return nonzero on findings"
 [[ "$(grep -c -- '--vex /src/docs/security/easy-redis.openvex.json' "$WORK/docker.log")" -eq 2 ]] || \
   fail "both vulnerability scans must use the repository OpenVEX assessment"
 grep -q -- '--scanners secret' "$WORK/docker.log" || fail "secret scan was not invoked"
+grep -q -- '--scanners misconfig --severity HIGH,CRITICAL --exit-code 1' "$WORK/docker.log" || \
+  fail "misconfig scan was not invoked with the vulnerability severity gate"
 if grep -q -- '--scanners secret.*--severity' "$WORK/docker.log"; then
   fail "secret scan must not suppress lower-severity findings"
 fi
@@ -195,8 +197,15 @@ if DOCKER_SCAN_FAILURE=1 PATH="$WORK/bin:$PATH" \
 fi
 grep -q ' fs ' "$WORK/docker.log" || fail "filesystem scan was not invoked after a scanner failure"
 grep -q ' sbom ' "$WORK/docker.log" || fail "filesystem failure prevented the release SBOM scan"
-grep -q 'filesystem exit=0, SBOM exit=0, VEX filesystem exit=1, VEX SBOM exit=1, secret exit=0, assessment exit=0' "$WORK/trivy-failure.log" || \
+grep -q 'filesystem exit=0, SBOM exit=0, VEX filesystem exit=1, VEX SBOM exit=1, secret exit=0, misconfig exit=1, assessment exit=0' "$WORK/trivy-failure.log" || \
   fail "Trivy wrapper did not preserve all scanner exit statuses"
+: >"$WORK/docker.log"
+if DOCKER_SECRET_FAILURE=1 PATH="$WORK/bin:$PATH" \
+  "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >"$WORK/trivy-secret.log" 2>&1; then
+  fail "Trivy wrapper accepted a secret finding"
+fi
+grep -q 'secret exit=1, misconfig exit=0, assessment exit=0' "$WORK/trivy-secret.log" || \
+  fail "Trivy wrapper did not isolate the secret scanner exit status"
 : >"$WORK/docker.log"
 if DOCKER_RAW_FAILURE=1 PATH="$WORK/bin:$PATH" \
   "$WORK/scripts/verify-trivy.sh" target/easy-redis-sbom.json target/trivy >/dev/null 2>&1; then
@@ -264,14 +273,13 @@ for workflow in pr nightly release; do
     fail "$workflow workflow does not wire the license policy"
   grep -q 'target/licenses/license-compliance.json' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
     fail "$workflow workflow does not upload the license report"
-  for report in fs.sarif fs.vex.sarif sbom.sarif sbom.vex.sarif secret.sarif; do
+  for report in fs.sarif fs.vex.sarif sbom.sarif sbom.vex.sarif secret.sarif misconfig.sarif; do
     grep -q "target/trivy/$report" "$ROOT_DIR/.github/workflows/$workflow.yml" || \
       fail "$workflow workflow does not retain the $report report"
   done
-  grep -q 'trivy-fs-vex.sarif' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
-    fail "$workflow workflow does not retain the direct VEX-filtered report"
-  grep -q 'TRIVY_VEX: docs/security/easy-redis.openvex.json' "$ROOT_DIR/.github/workflows/$workflow.yml" || \
-    fail "$workflow direct Trivy gate does not use OpenVEX"
+  if grep -q 'aquasecurity/trivy-action@' "$ROOT_DIR/.github/workflows/$workflow.yml"; then
+    fail "$workflow workflow duplicates the digest-pinned Docker scanner with a second installer"
+  fi
   python - "$ROOT_DIR/.github/workflows/$workflow.yml" <<'PY' || fail "Trivy wrapper must run after earlier scan failures"
 from pathlib import Path
 import sys

@@ -97,7 +97,10 @@ normalize_tree() {
   local input="$1" output="$2" line
   : >"$output"
   while IFS= read -r line || [[ -n "$line" ]]; do
-    printf '%s\n' "${line%$'\r'}" >>"$output"
+    line="${line%$'\r'}"
+    # Maven may add this annotation depending on resolver warmth. It does not
+    # change the selected coordinate, scope, path or conflict resolution.
+    printf '%s\n' "${line//; scope not updated to compile/}" >>"$output"
   done <"$input"
   [[ -s "$output" ]] || fail "Maven produced an empty dependency tree: $input"
   grep -Eq '^[[:space:]]*[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:' "$output" || \
@@ -295,9 +298,9 @@ fi
 while IFS= read -r line || [[ -n "$line" ]]; do
   printf '%s\n' "$line" >>"$output"
 done <"$source"
-if [[ "${FAKE_COLD_VERBOSE:-0}" == 1 && "$role" == base && ! -e "$FAKE_COLD_MARKER" ]]; then
+if [[ "${FAKE_COLD_VERBOSE:-0}" == 1 && "$role" == base ]]; then
   : >"$FAKE_COLD_MARKER"
-  printf '%s\n' '(cold resolution only: scope not updated to compile)' >>"$output"
+  sed -i '$s/$/; scope not updated to compile/' "$output"
 fi
 SH
   chmod +x "$fake_bin/java" "$head/mvnw"
@@ -366,6 +369,13 @@ SH
   cp "$work/java17" "$fake_bin/java"
   FAKE_COLD_VERBOSE=1 FAKE_COLD_MARKER="$work/cold-marker" run_review_test cold-resolution pass
   [[ ! -s "$work/output-cold-resolution/dependency.diff" ]] || fail 'self-test cold resolution caused a false diff'
+  grep -qF '; scope not updated to compile' "$work/output-cold-resolution/base-tree.raw.txt" \
+    "$work/output-cold-resolution/head-tree.raw.txt" || \
+    fail 'self-test did not preserve the raw Maven annotation'
+  if grep -qF '; scope not updated to compile' "$work/output-cold-resolution/base-tree.txt" \
+      "$work/output-cold-resolution/head-tree.txt"; then
+    fail 'self-test retained the non-semantic Maven annotation in the normalized tree'
+  fi
   mkdir "$work/output-precreated-empty"
   run_review_test precreated-empty pass
 

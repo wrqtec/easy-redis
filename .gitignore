@@ -1,5 +1,6 @@
 target/
 .reproducible-build/
+.release-evidence/
 .flattened-pom.xml
 dependency-reduced-pom.xml
 release.properties

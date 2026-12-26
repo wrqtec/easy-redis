@@ -87,7 +87,7 @@ gh workflow run release.yml \
 ./scripts/verify-sbom.sh target/easy-redis-sbom.json
 ./scripts/verify-licenses.sh
 ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
-# 同一入口分别输出 fs.sarif、sbom.sarif、secret.sarif；任一项非零或缺失都失败。
+# 同一入口输出 fs/sbom、VEX 过滤后 fs/sbom、secret、misconfig 六份 SARIF；任一项非零或缺失都失败。
 ./scripts/verify-reproducible.sh
 ```
 
