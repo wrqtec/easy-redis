@@ -1,6 +1,6 @@
 # v2.0.0 RC 硬门禁评审
 
-> **结论：NO-GO，未发布。** 本文是 2026-12-24 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `2.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
+> **结论：NO-GO，未发布。** 本文是 2026-12-26 的 RC 评审准备稿，不是风险接受、RC 通过或发布授权。当前仍为 `2.0.0-SNAPSHOT`，最终候选 commit、真实 groupId/Owner、tag、签名和 staging 均未确定。
 
 ## 1. 当前门禁状态
 
@@ -9,7 +9,9 @@
 | 门禁 | 当前状态 | 证据与阻断 |
 | --- | --- | --- |
 | 完整质量/API/装配 | 构建/装配 PASS；API 首版 BOOTSTRAP 已执行 | ER-528 当前工作区：33 项目全 reactor JDK 17 `clean install`（未加 quality）全部 SUCCESS；20 项目 `-Pquality,release-artifacts clean verify` 全部 SUCCESS；Boot 2/3 consumer 及 effective 检查保持 PASS。`verify-api-compatibility.sh` exit 0，输出 `BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=2.0.0-SNAPSHOT).`；不是跨版本 Revapi PASS |
-| Redis 版本/拓扑/故障 | Boot 故障矩阵 PASS；完整 Docker 本轮未执行 | `verify-failure-matrix.sh boot` exit 0：`PASS: boot (3 real test reports)`；Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test、0 failure/error/skipped。完整 Docker 四拓扑本轮未运行，Redis 5/6/7/8 四拓扑仅有更早 commit 证据，性能/soak 专项未启用 |
+| Redis 版本/拓扑/故障 | 完整 Docker PASS；Boot 故障矩阵 PASS | 2026-12-25，候选 `b787c9f…` 的 JDK 17 / Docker 29.2.1 完整 `-Pquality,release-artifacts,docker-verify clean verify` 为 33 模块 BUILD SUCCESS，耗时 20:35；242 份 XML 共 1417 tests、0 failure/error、6 个已说明跳过。`verify-failure-matrix.sh boot` exit 0：`PASS: boot (3 real test reports)`；Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test、0 failure/error/skipped。Redis 5/6/7/8 四拓扑精确版本矩阵未在本轮全部重跑，仅有更早 commit 证据 |
+| 性能 / JMH | **FAIL，阻断** | 2026-12-25～26 正式 `verify-performance.sh PT10S PT2S` 三次均未通过 `sync-1/64` 的 5% 开销门禁：第一次吞吐 0.259% / p50 5.598%，第二次吞吐 48.872% / p50 44.599%，第三次吞吐 5.387% / p50 2.293%；任一指标达到 5% 即失败。六个 JMH 结果条目已产生，但整体性能门禁失败；保留三次原始报告，须在干净 CI runner 重跑，不调整阈值，也不以反复重跑挑选通过样本 |
+| 24 小时 soak | PASS（当前候选） | 2026-12-26 `verify-soak.sh PT24H` exit 0：requested=86,400,000ms、actual=86,403,024ms，四个独立 JVM 共 358,289,059 次成功操作、287 次经验证的断连重连、11,380 次采样；故障注入的 1,410 次 `faultErrors` 不属于测试失败。JUnit 1 test、0 failure/error/skip，最终 Lettuce 线程合计为 0，连接数 1→1；证据 `target/soak-24h/` |
 | 升级、回滚、混合版本 | 不可变双 commit PASS；正式发布待验 | `9180b2a… → 5b34bdc…`：Boot 2 Standalone 三阶段与 Boot 3 三拓扑五阶段全 PASS，证据 `target/upgrade-compatibility/20261223T104127Z-5854/`；正式 release、Linux/预生产仍未完成 |
 | 漏洞处置 | PASS（当前源码 OpenVEX 处置；依赖未修复） | 固定 Trivy 0.58.1 当前复验：raw FS 0、SBOM 18 条（16 CVE / 18 组件），新增 CVE-2026-47889、CVE-2026-59414（Boot 2/3 各一条）；OpenVEX v2 共16 statements精确覆盖18组件，filtered FS/SBOM 0。新CVE已核查官方公告和源码，Boot2/3 trailing-slash授权负例各2项通过；无公开同线升级，未伪造依赖修复。历史14/15、FS5/SBOM15保留 |
 | 密钥泄露 | PASS（ER-528 当前复验） | 固定 Trivy 0.58.1 当前门禁的独立全严重级别 secret 扫描为 0 finding；不替代外部密钥管理审查 |
@@ -21,7 +23,7 @@
 | 发布治理 | 未执行 | 外部 required checks、私密漏洞渠道和真实 owner/namespace 未确认 |
 | Release Notes / 升级指南 | 草案已准备 | [v2.0.0 Release Notes 草案](release-notes-v2.0.md)（含 Boot 2/3 → Boot 4 迁移指南），不是正式公告 |
 | 历史基线切换（ADR-29 / ER-527，已取代） | 历史记录，不是当前门禁 | 当时发布清单为 14 模块含 BOM，JDK 17 全量 33 项目与发布物收缩 16 项目构建通过，SBOM 无 legacy 模块与旧漏洞版本；15 条原始发现与 OpenVEX 证据保留。该结果只证明当时收缩基线，不代表 ADR-30 三线工作区通过 |
-| 三线发布恢复（ADR-30 / ER-528） | PASS（本地实施与验收完成；非发布 GO） | 发布清单 18 项（BOM + 17 模块）、BOM 17 项，根与 18 个发布项 effective `maven.deploy.skip` 全部 false；三条 consumer 已进入 workflow，Boot 2/3 consumer 与依赖树检查 PASS。33 项目 install、20 项目质量/发布构建、完整 SBOM/许可证、Trivy/OpenVEX/secret、78 制品可复现、API 首版 BOOTSTRAP 和 Boot 故障矩阵均已复验通过。完整 Docker 四拓扑本轮未执行，真实签名/Central staging、外部治理和预生产未完成，整体发布继续 NO-GO |
+| 三线发布恢复（ADR-30 / ER-528） | PASS（本地实施与验收完成；非发布 GO） | 发布清单 18 项（BOM + 17 模块）、BOM 17 项，根与 18 个发布项 effective `maven.deploy.skip` 全部 false；三条 consumer 已进入 workflow，Boot 2/3 consumer 与依赖树检查 PASS。33 项目 install、20 项目质量/发布构建、完整 SBOM/许可证、Trivy/OpenVEX/secret、78 制品可复现、API 首版 BOOTSTRAP 和 Boot 故障矩阵均已复验通过。当前候选完整 Docker 与 24 小时 soak 已通过，但正式性能门禁三次失败，真实签名/Central staging、外部治理和预生产未完成，整体发布继续 NO-GO |
 
 ## 2. 发布 workflow 的强制边界
 
@@ -35,7 +37,7 @@
 2. 真实版本、groupId、GitHub Owner、Central namespace、GPG 和 Central 凭据已配置并通过 fail-closed 预检。
 3. 签名、验签、SBOM、许可证、可复现、升级/回滚、故障、性能、soak 和 staging 证据与 RC 摘要一致。
 4. 目标预生产演练由执行人 A、独立复核人 B 和业务负责人签收；外部 required checks 与私密漏洞渠道实际可用。
-5. Boot 2/3/4 三线发布与维护范围已由所有者决策（2026-12-23，ADR-30）；ER-528 本地实施与验收已完成，包括当前发布集合的逐项漏洞处置、构建与复扫、API 首版 BOOTSTRAP 和 Boot 故障矩阵。完整 Docker 四拓扑及其他发布硬门禁仍须独立满足。OpenVEX 只陈述经核验的源码可达性，不能替代补丁、长期依赖维护、剩余风险披露或消费者应用审查。
+5. Boot 2/3/4 三线发布与维护范围已由所有者决策（2026-12-23，ADR-30）；ER-528 本地实施与验收已完成，包括当前发布集合的逐项漏洞处置、构建与复扫、API 首版 BOOTSTRAP 和 Boot 故障矩阵。当前候选完整 Docker 与 24 小时 soak 已通过；正式性能门禁三次失败，其他发布硬门禁仍须独立满足。OpenVEX 只陈述经核验的源码可达性，不能替代补丁、长期依赖维护、剩余风险披露或消费者应用审查。
 6. 项目所有者明确授权发布；未获得授权前不得运行真实签名、上传、staging 或公开发布。
 
 ## 4. 仍需要外部提供的输入

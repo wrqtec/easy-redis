@@ -279,3 +279,7 @@ Boot 2 独立矩阵使用 old=`9180b2a8f13a3e2c679f07e2257507786c27cac5`、new=`
 最终候选复扫于19:50完成：SBOM schema/发布不变量和169/169许可证通过；Trivy仍按预期为FS 5、SBOM 15、secret 0，三路退出 `1/1/0`。SBOM SARIF SHA-256仍为 `647dfe108634c9b5ee907cf685232cdf374db958c8bf2fd865dc90f40e2c0188`，secret SARIF仍为 `edeccea8faa6d6dcf45686f8e9ca61d14b0bf8edb337d215903f71dd62a41d45`，证明与此前结果逐字节一致；FS报告为 `25c9793c71077eec0bd0f644d408ee5c33fb4d5872de098365db5e2fc1789e9a`。当时RC继续NO-GO。
 
 随后在同一 SBOM 上完成14 CVE / 15组件命中的官方条件与源码调用链审计，并以 `docs/security/easy-redis.openvex.json` 登记精确 PURL 的 `not_affected`。Trivy raw FS/SBOM报告继续保留5/15条，VEX过滤后均为0，secret为0；`verify-vex.py` 对未处置、过期、不匹配声明和过滤后残留失败关闭，PR/Nightly/Release的直接FS门禁同步接线。该结果只关闭“未处置漏洞”阻断，不表示依赖修复或消费者应用安全；Boot2/3 EOL/Enterprise策略、真实签名/staging、外部治理和预生产仍是RC边界。
+
+2026-12-25～26 对不可变候选 `b787c9ff8293abee8f69773b8849e23e91774c98` 补充长时验收：JDK 17 / Docker 29.2.1 完整 `-Pquality,release-artifacts,docker-verify clean verify` 为33模块 BUILD SUCCESS，耗时20:35；242份 XML 共1417 tests、0 failure/error、6个已说明跳过。24小时 soak 真实完成并 PASS：actual=86,403,024ms，四个独立 JVM 共358,289,059次成功操作、287次经验证的断连重连、11,380次采样；故障注入的1,410次 `faultErrors` 不属于测试失败，JUnit 1 test、0 failure/error/skip，最终 Lettuce 线程合计为0，连接数1→1，证据 `target/soak-24h/`。Redis 5/6/7/8 四拓扑精确版本矩阵未在本轮全部重跑。
+
+正式性能矩阵三次均未通过 `sync-1/64` 的5%开销门禁：第一次吞吐0.259% / p50 5.598%，第二次吞吐48.872% / p50 44.599%，第三次吞吐5.387% / p50 2.293%；任一指标达到5%即失败。六个 JMH 结果条目已产生，但整体性能门禁为 FAIL。三次原始报告均保留，须在干净 CI runner 重跑，不调整阈值、不以 soak 结果替代，也不以反复重跑挑选通过样本。真实签名、Central staging、外部治理和预生产仍未完成，RC 继续 NO-GO。

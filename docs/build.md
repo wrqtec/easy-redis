@@ -281,7 +281,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 
 完整发布验收还需 sources/javadoc/SBOM、SBOM/Trivy 扫描、可复现构建、消费端安装验证和逐步 staging；全部由 CI 明确报告，不把本地无凭据环境标记为已发布。
 
-### 5.1 当前三线复验（ADR-30 / ER-528，2026-12-24）
+### 5.1 当前三线复验（ADR-30 / ER-528，2026-12-24～26）
 
 - 33 项目全 reactor 在 JDK 17 执行 `clean install`（未加 `quality`）全部 SUCCESS；20 项目执行 `-Pquality,release-artifacts clean verify` 全部 SUCCESS。Boot 2/3 consumer `clean verify` 与依赖树/effective 检查保持 PASS，根与 18 个发布项的 effective `maven.deploy.skip` 均为 false。
 - 完整聚合 SBOM 含 168 components；官方 CycloneDX 1.6 schema 与发布 invariants PASS，许可证 169/169 PASS。
@@ -290,4 +290,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 - 两个新 CVE 均已核查官方公告和源码；没有公开同线升级，未伪造依赖修复。Boot 2/3 trailing-slash 授权负例各 2 项测试通过。
 - `bash scripts/verify-api-compatibility.sh` 已执行 exit 0，输出 `BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=2.0.0-SNAPSHOT).`。这是首版 BOOTSTRAP，不是跨版本 Revapi PASS。
 - `bash scripts/verify-failure-matrix.sh boot` 已执行 exit 0：`PASS: boot (3 real test reports)`；Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test，failure/error/skipped 均为 0。
-- 完整 Docker 四拓扑本轮未执行，不得写成已完成。ER-528 本地实施与验收已完成，但不等同发布 GO；ER-510 仍因真实签名、Central staging 等未执行而不能销账，ER-520/RC 继续 NO-GO，外部治理与预生产未执行。历史 14 CVE / 15 组件、FS 5 / SBOM 15、129 制品及 ADR-29 结果只作为对应基线证据保留。
+- 2026-12-25，不可变提交 `b787c9f…` 在 JDK 17 / Docker 29.2.1 下执行完整 `-Pquality,release-artifacts,docker-verify clean verify`，33 模块 BUILD SUCCESS，耗时 20:35；242 份 XML 共 1417 tests、0 failure/error、6 skipped。跳过项为两个真实浏览器用例、Performance/Serializer/Soak 三个专项 profile 及一个 Docker 可用时不执行的不可用负例，均未计为通过。Redis 5/6/7/8 四拓扑精确版本矩阵未在本轮全部重跑。日志与汇总在 `$TEMP/er528-docker-b787c9f.log`、`$TEMP/er528-docker-b787c9f-tests.json`。
+- 2026-12-26，`scripts/verify-soak.sh PT24H` 在同一候选真实完成并 exit 0：requested=86,400,000ms、actual=86,403,024ms，四个独立 JVM 共 358,289,059 次成功操作、287 次经验证的断连重连、11,380 次采样；故障注入记录 1,410 次 `faultErrors`，不属于测试失败。JUnit 1 test、0 failure/error/skip，最终 Lettuce 线程合计为 0，客户端连接数由 1 回到 1；证据在 `target/soak-24h/`。
+- 2026-12-25～26，正式 `verify-performance.sh PT10S PT2S` 三次均未通过 `sync-1/64` 的 5% 开销门禁：第一次吞吐 0.259% / p50 5.598%，第二次吞吐 48.872% / p50 44.599%，第三次吞吐 5.387% / p50 2.293%；任一指标达到 5% 即失败。六个 JMH 结果条目已产生，但整体性能门禁为 FAIL。保留三次原始报告，须在干净 CI runner 重跑，不调整阈值、不以 soak 替代，也不以反复重跑挑选通过样本。
+- ER-528 本地实施与验收已完成，但不等同发布 GO；性能、真实签名、Central staging、外部治理和预生产仍未完成，ER-510/ER-520/RC 继续 NO-GO。历史 14 CVE / 15 组件、FS 5 / SBOM 15、129 制品及 ADR-29 结果只作为对应基线证据保留。
