@@ -2,6 +2,84 @@
 
 当前开发坐标为 `io.github.easyredis:2.0.0-SNAPSHOT`，真实 GitHub Owner、Maven Central namespace、SCM 和版本只在发布临时副本中替换。当前没有执行签名、上传或公开发布。
 
+## 2.0 企业级版本、分支与发布操作（ADR-31）
+
+本规则参考 Druid 的同版本多模块发布方式，具体 RC、保护分支和 Central staging 规则以本项目 ADR-31 为准。GitHub 远端在下列命令中显式使用 `github`，避免误推到默认 Gitee `origin`。
+
+| 阶段 | Maven 版本 | Git 分支 / Tag | 允许结果 |
+|---|---|---|---|
+| 功能开发 | `2.0.0-SNAPSHOT` | `feat/*` → PR → `master` | 开发，不是发布 |
+| 候选 1 | `2.0.0-RC1` | `release/2.0.x` + `v2.0.0-RC1` | 验收和 validated staging，不公开 |
+| 候选修复 | `2.0.0-RC2` | 新 commit + `v2.0.0-RC2` | 重跑全部门禁 |
+| 正式 GA | `2.0.0` | 已认证 RC commit + `v2.0.0` | Central 手工发布 |
+| 后续补丁 | `2.0.1-SNAPSHOT` → `2.0.1` | `release/2.0.x` / `hotfix/2.0.1` | 同一 RC 流程 |
+| GA 后开发 | `2.1.0-SNAPSHOT` | `master` | 下一 minor |
+
+### 1. 合入主线并冻结发布分支
+
+功能分支必须先通过 GitHub PR 合入 `master`，不要在本地直接强推或绕过评审。PR 合入后：
+
+```bash
+git fetch github --prune
+git switch master
+git pull --ff-only github master
+# 确认 PR 合并后的 commit 就是本次候选基线。
+git rev-parse HEAD
+git switch -c release/2.0.x
+git push -u github release/2.0.x
+```
+
+若 `release/2.0.x` 已存在，不得重复创建；修复通过 PR 合入该分支，并使用下一个 RC 号。`master`、`release/*` 应通过 GitHub Rulesets 禁止直推、force push 和删除；`v*` Tag 也应设置不可变保护。外部保护配置必须截图或导出留证，文档不能代替真实设置。
+
+### 2. 运行无签名 RC 门禁
+
+在 GitHub Actions 选择 **Release candidate gates**，ref 选择 `release/2.0.x`，`candidate_version` 输入 `2.0.0-RC1`。也可在已安装并登录 `gh` 的维护机执行：
+
+```bash
+gh workflow run release-candidate.yml \
+  --repo wrqtec/easy-redis \
+  --ref release/2.0.x \
+  -f candidate_version=2.0.0-RC1
+gh run watch --repo wrqtec/easy-redis --exit-status
+```
+
+该工作流把候选版本绑定到唯一 commit，运行完整 Nightly 兼容/供应链矩阵和正式性能门禁。只有全部通过才进入下一步；结果中的 `PASS_UNSIGNED_CANDIDATE_GATES` 明确不是签名、生产 GO 或 GA 发布。失败后修复并递增 RC，不能移动旧 Tag 或挑选一次偶然绿色结果。
+
+### 3. 创建不可变 RC Tag 并验证真实 staging
+
+从候选结果 `candidateCommit` 复制完整 40 位 commit，不能凭当前本地 HEAD 猜测：
+
+```bash
+CANDIDATE_COMMIT=<候选结果中的完整40位commit>
+git fetch github --tags
+git cat-file -e "${CANDIDATE_COMMIT}^{commit}"
+git tag -a v2.0.0-RC1 "$CANDIDATE_COMMIT" -m 'easy-redis 2.0.0 RC1'
+git push github v2.0.0-RC1
+```
+
+对 RC 调用 `release.yml`，输入 `version=2.0.0-RC1`、`owner=wrqtec`、`group_id=io.github.wrqtec`，以及经评审的 `upgrade_old_commit` 和等于上述候选 commit 的 `upgrade_new_commit`。owner/namespace 必须先在 Central 验证；GPG/Central 凭据只放 GitHub `release` 环境 secrets。`autoPublish=false`，RC staging 不得作为 GA 公开。
+
+### 4. RC 全绿后创建 GA Tag
+
+必须确认同一 `CANDIDATE_COMMIT` 的 Nightly、性能、升级回滚、安全、真实签名/staging、生产 GO-01～GO-16 和 A/B 双人复核均已完成。任一源码变化都返回新 RC。没有变化时：
+
+```bash
+git tag -a v2.0.0 "$CANDIDATE_COMMIT" -m 'easy-redis 2.0.0'
+git push github v2.0.0
+gh workflow run release.yml \
+  --repo wrqtec/easy-redis \
+  --ref release/2.0.x \
+  -f version=2.0.0 \
+  -f owner=wrqtec \
+  -f group_id=io.github.wrqtec \
+  -f upgrade_old_commit=<已评审的完整40位旧commit> \
+  -f upgrade_new_commit="$CANDIDATE_COMMIT"
+```
+
+最终 `release.yml` 会再次执行性能门禁；它现在是签名 staging 的硬前置。所有 job 通过后，由发布负责人在 Central Portal 对明确的 `2.0.0` validated staging 执行手工发布。不得发布 RC，不得以“staging 已验证”代替公开仓库查询。GA 后分别通过 PR 将 `master` 改为 `2.1.0-SNAPSHOT`、`release/2.0.x` 改为 `2.0.1-SNAPSHOT`，并归档 commit、workflow run、制品/签名 SHA-256、Central 查询和手工发布记录。
+
+---
+
 本地普通发布制品与供应链检查：
 
 ```bash

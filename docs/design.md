@@ -806,7 +806,7 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 ## 16. 开源工程规范
 
 - License：**Apache 2.0**（明确版权、专利授权与再分发义务，与 Spring 生态一致；不宣称替代企业法律审查）；
-- 版本号：语义化版本，`0.x` 阶段允许 API 调整，`1.0.0` 承诺向后兼容；
+- 版本号：语义化版本。开发版本使用 `<next>-SNAPSHOT`；候选版本使用 `2.0.0-RC<n>`，Tag 为 `v2.0.0-RC<n>`；正式发布使用 `2.0.0`，Tag 为 `v2.0.0`。`v` 只属于 Git Tag，不进入 Maven 坐标；破坏性变更提升 major，向后兼容功能提升 minor，兼容修复提升 patch，具体分支与晋级规则见 ADR-31；
 - groupId：暂定 `io.github.<owner>`（发布 Maven Central 的前置条件，正式申请 Sonatype Central Portal 命名空间后替换）；
 - 文档：README（快速开始 + 模块导航）、`docs/design.md`（本文档）、`docs/tasks.md`（实施任务、依赖与验收门禁）、`docs/config.md`（全量配置参考）、`docs/components.md`（组件手册）、examples 模块可运行示例；
 - CI：GitHub Actions（多 JDK 8/17/21/25 与 Boot/Redis 支持矩阵组合；精确依赖锁、可复现构建、签名和 SBOM）；
@@ -863,6 +863,7 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 | ADR-28 | Boot 2/3 保持独立；Boot 4 仅通过独立 Spring Framework 7 装配实施，发布坐标暂保留 `io.github.<owner>` 参数位 | 复用 core/算法/序列化器，Boot 2/3/4 starter 互斥；Owner/namespace 后续由项目所有者提供，不阻塞设计和编码 | ER-526 已完成 Boot 4.2.0 / JDK 17 本地认证；外部发布边界独立保留 |
 | ADR-29 | 2.0 起受支持基线仅为 Boot 4；Boot 2/3 转 legacy 冻结，不进入受支持发布物、不再承诺修复 | 曾判断继续支持将永久阻断发布门禁，选择如实冻结；该判断后来被所有者以多 Starter 全支持目标取代 | **已由 ADR-30 取代（2026-12-23）**；保留历史记录，不再指导构建或发布 |
 | ADR-30 | 2.0 起 Boot 2/3/4 三条线均受支持并发布；共享 core + 独立装配/starter；Boot 4 推荐但不强制迁移；漏洞按发布线逐项处置 | 对齐 Druid 等多 Starter 企业组件的主流分包方式，满足老项目继续使用需求；功能兼容与上游安全维护分别陈述，公开升级、依赖隔离或源码修复优先于 VEX/范围规避 | 已确认（2026-12-23 所有者批准）；ER-528 本地实施与验收已于 2026-12-24 完成，ER-510/ER-520 的外部发布边界独立保留 |
+| ADR-31 | 采用受保护 `master` + `release/<major>.<minor>.x` + 不可变 RC/GA Tag 的企业级发布模型；候选与正式版本严格区分 | 同一 train 内修复可审计，GA 必须绑定通过全部门禁的候选；避免长期在功能分支发布、随意覆盖 Tag 或把 RC 当成 Central 正式版 | 已确认（2026-12-26 所有者选择）；分支/CI 实施中，真实外部治理和 RC 结果另行记录 |
 
 **ADR-28 / ER-523 评估基线（2026-12-16）**：候选为 Spring Boot **4.2.0**、Spring Framework **7.1.0**、Java **17**，Servlet **6.1**；官方系统要求为 Java 17–27、GraalVM 25+，但本项目只先实测 Java 17，native-image 不在本轮承诺内。候选依赖以 Boot 4.2.0 BOM 为准，不允许为了通过探针而任意挑选其他依赖版本。独立实现必须复用 core/算法/序列化器，而非建立第二套业务逻辑；Boot 2/3/4 starter 互斥，绑定 DTO、条件装配、配置 metadata、AOT 和 consumer 分别验证。
 
@@ -885,6 +886,16 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 **ER-510 Boot 2 监控响应头缓解（2026-12-23）**：`CVE-2026-22732` 在启用 monitor 且存在 `HttpSecurity` 时有本库配置链。按 Spring 官方 workaround，仅对 `easyRedisMonitorSecurityFilterChain` 的 `HeaderWriterFilter` 启用 `shouldWriteHeadersEagerly`，不修改消费者其他安全链。公开安全链直接引用 `Filter` 子类，因此 `javax.servlet-api` 必须作为 optional compile 依赖供编译和条件装配使用，不能只在 test classpath 存在；optional 不向默认 starter 传递。定向装配与 MockMvc 回归共 8 项通过，同时断言过滤器 eager、CSP 与既有 BASIC/角色授权不变。依赖版本和 Trivy finding 保持不变；真实 Servlet 容器、应用自定义响应头覆盖/删除语义及预生产回归未执行前，只能记为“已实施官方缓解”，不能记为漏洞修复、风险接受或安全通过。
 
 **ER-520 / ER-521 评审与发布草案纪律（2026-12-23）**：RC 评审和 Release Notes 可以先于外部发布参数准备，但文档草案不构成 RC 通过或发布授权。评审必须以唯一候选 Git commit 聚合安全、兼容、故障、性能、soak、文档和生产演练证据；任一硬门禁失败、未执行或只有本地替代证据时，候选状态保持 NO-GO。发布 workflow 要求两个完整 40 位 upgrade commit，new commit 必须等于不可变 release tag 指向的 commit；Boot 2 Standalone 三阶段和 Boot 3 三拓扑五阶段通过后才允许进入签名 staging，任一阶段失败均阻断，证据随 workflow 上传。发布说明必须醒目标注草案、当前 `SNAPSHOT` 坐标、未解决的漏洞与外部阻断，不生成虚假签名、校验值、下载链接或风险接受人。只有项目所有者明确执行发布指令、真实 owner/namespace 与签名凭据就位且 ER-520 通过后，才能运行签名、staging 或公开发布；发布后的仓库查询结果另行记录，不能由本地构建反推。
+
+**ADR-31 版本、分支与候选发布模型（2026-12-26）**：参考 Druid 的“同版本、多 Boot 模块、Git Tag 与 Maven 版本对应”公开实践，但不把 Druid 未公开的内部流程臆造为 GitFlow。本项目采用以下企业级规则：
+
+1. **分支职责**：功能分支（如 `feat/m2-v02`）通过 PR 合入受保护的 `master`，禁止把功能分支直接当发布分支。首个 2.0 候选冻结后，从目标 commit 创建 `release/2.0.x`；该 minor 的 RC、GA 与后续补丁均从这条 release 线产生。`master` 与 `release/*` 禁止直接推送、force push 和删除，外部 required checks 必须真实配置并留证。
+2. **版本与 Tag**：当前开发版本为 `2.0.0-SNAPSHOT`。候选依次使用 `2.0.0-RC1`、`2.0.0-RC2`，对应 `v2.0.0-RC1`、`v2.0.0-RC2`；正式版本为 `2.0.0`，对应 `v2.0.0`。`v` 只用于 Git Tag，Maven 坐标不带 `v`。候选内容变化必须递增 RC，禁止移动或复用失败候选的 Tag。GA 后 `master` 进入 `2.1.0-SNAPSHOT`，`release/2.0.x` 进入 `2.0.1-SNAPSHOT`；如尚未规划新功能，master 的下一 minor 也可经新 ADR 调整，不得悄悄停留在已发布版本。
+3. **候选晋级**：`release-candidate.yml` 在 `release/2.0.x` 的明确 ref 上运行同一 commit 的完整 Nightly 可复用门禁与正式 5% 性能矩阵，只生成无签名候选证据，不自动创建 Tag、不上传 Central。该工作流通过后才可创建对应 RC Tag；随后使用既有 `release.yml` 对 RC 版本执行真实 GPG/validated staging（`autoPublish=false`）、升级回滚及 RC 评审，但不得把 RC staging 当成 GA 已公开。
+4. **正式发布**：只有同一 RC commit 的性能、兼容、故障、soak、安全、签名/staging、生产 GO 和双人复核全部通过，才能在该 commit 创建 `v2.0.0`。最终 GA 必须重新运行 `release.yml`，其中性能是与签名 staging 并行的硬前置门禁，不能只引用本地或历史通过记录。任何源码变化都回到新 RC；不能为了省去复验而把正式 Tag 打到未认证 commit。
+5. **补丁与 hotfix**：严重修复从对应 GA Tag 创建 `hotfix/<version>`，通过同一 RC 流程后发布 `2.0.1` 等 patch，并回合 `release/2.0.x` 与 `master`。普通补丁不更改 Boot 支持线、公共 API 或数据格式；确需破坏性变化必须进入新 major。
+6. **坐标与发布边界**：候选 owner 为 `wrqtec`、groupId 为 `io.github.wrqtec`，但在 Central namespace 所有权真实验证前仍是候选值，不得写成已验证。RC 与 GA 的 staging 都保持 `autoPublish=false`；Central Portal 手工发布只允许明确版本 `2.0.0`，不得发布 RC。发布分支、RC Tag 或一次绿色 CI 均不等于上线完成，最终以 Central 可查询制品、签名、校验值和归档证据为准。
+7. **性能门禁复验纪律**：干净 Linux CI runner 使用 JDK 17、真实 Docker Redis，通过 `./scripts/verify-performance.sh PT10S PT2S` 执行正式矩阵；对四组 raw/wrapped 场景任一吞吐或 p50 开销 `>=5%` 均失败；三次本地失败记录保留。失败修复后生成新候选并全量重跑，不通过反复重跑挑选一次绿色样本，也不调整阈值或忽略非 PASS 报告。
 
 ### 外部待定参数（不阻塞设计与编码）
 
