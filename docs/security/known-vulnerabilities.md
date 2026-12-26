@@ -2,6 +2,13 @@
 
 本记录针对 **Easy Redis 已记录源码基线及当时发布 SBOM**，不是对所有消费者应用的通用安全声明。原始漏洞不会因为 VEX 而消失；消费者增加本文所述危险配置或调用后，必须重新评估，不能直接复用本项目的 `not_affected` 结论。ADR-30 恢复 Boot 2/3/4 三条发布线后，ER-528 已按实际发布闭包重新处置和扫描；历史结果与本轮结果分开保留，不能相互冒充。
 
+## 2026-12-26 第四轮 PR CI 新增发现（待第五轮复验）
+
+- GitHub Actions run `51963736559` 的真实 Trivy SBOM 新增 **2 个 CVE / 4 个精确组件命中**：`CVE-2026-59282` 命中 `spring-beans:5.3.39`、`6.2.19`，`CVE-2026-59313` 命中 `spring-webmvc:5.3.39`、`6.2.19`。当时 OpenVEX version 2 报 `4 unassessed, 0 stale`，门禁正确失败关闭；FS/VEX FS/secret/misconfig 均为 exit 0，但不能据此宣布整个供应链通过。
+- 直接读取 CVE 官方记录 `https://cveawg.mitre.org/api/cve/CVE-2026-59282` 与 `https://cveawg.mitre.org/api/cve/CVE-2026-59313`：前者要求将用户控制 property paths 应用于 Spring data binding，后者要求 Spring MVC functional web framework 的 SSE。全仓 Java/JS/HTML/XML 未使用 `DataBinder`、`WebDataBinder`、`ServletRequestDataBinder`、`@InitBinder`、`PropertyEditor` 注册、`RouterFunction(s)`、`SseEmitter`、`ServerSentEvent` 或 `text/event-stream`。
+- OpenVEX 已升为 **version 3**，新增两条 `not_affected / vulnerable_code_not_in_execute_path`，精确覆盖四个组件；消费者增加请求绑定或 functional SSE 后必须重评。CVE 公告入口分别为 `https://spring.io/security/cve-2026-59282`、`https://spring.io/security/cve-2026-59313`。
+- 2026-12-26 通过 Maven Central 实测 `spring-beans` 5.3.50、6.1.29、6.2.20 均返回 404，只有 7.0.9 返回 200；不得伪造公开同线补丁或只为消除扫描而跨 major。原始 CI 报告及第五轮复验继续作为门禁，以下旧数字保留为历史，不能冒充本轮结果。
+
 ## 当前处置状态（ER-528，2026-12-24 复验）
 
 - 当前原始 Trivy 为 **FS 0、SBOM 18 条 HIGH/CRITICAL 结果**，对应 **16 个 CVE / 18 个精确组件命中**。相比历史新增 `CVE-2026-47889` 和 `CVE-2026-59414`；后者同时命中 Boot 2/3 autoconfigure。

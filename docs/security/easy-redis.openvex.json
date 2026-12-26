@@ -1,10 +1,10 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "urn:easy-redis:vex:2026-12-23",
+  "@id": "urn:easy-redis:vex:2026-12-26",
   "author": "Easy Redis contributors",
   "role": "Source-level vulnerability assessment",
-  "timestamp": "2026-12-23T16:02:00Z",
-  "version": 2,
+  "timestamp": "2026-12-26T15:45:00Z",
+  "version": 3,
   "tooling": "Manual source review against Spring advisories; Trivy 0.58.1 PURL matching",
   "statements": [
     {
@@ -168,6 +168,28 @@
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "Easy Redis never calls EndpointRequest or PathRequest. Its Boot 2/3 monitor chains use explicit servlet matchers, with unauthenticated trailing-slash regression tests. Consumer endpoint and security matcher configuration requires reassessment.",
       "status_notes": "https://spring.io/security/cve-2026-59414; easy-redis-autoconfigure-boot2/src/main/java/io/github/easyredis/autoconfigure/boot2/EasyRedisMonitorAutoConfiguration.java:101-125; easy-redis-autoconfigure-boot3/src/main/java/io/github/easyredis/autoconfigure/boot3/EasyRedisMonitorAutoConfiguration.java:99-112; corresponding EasyRedisMonitorWebTests"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-59282" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-beans@5.3.39" },
+        { "@id": "pkg:maven/org.springframework/spring-beans@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis does not use Spring data binding to apply user-supplied property paths to target objects: no DataBinder, WebDataBinder, ServletRequestDataBinder, InitBinder or PropertyEditor registration exists. Consumer controllers that bind request property paths must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-59282; https://cveawg.mitre.org/api/cve/CVE-2026-59282; full Java/JS/HTML/XML binding-call audit"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-59313" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" },
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis does not implement the Spring MVC functional web framework or Server-Sent Events: no RouterFunction, RouterFunctions, SseEmitter, ServerSentEvent or text/event-stream flow exists. Consumer-added functional SSE endpoints must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-59313; https://cveawg.mitre.org/api/cve/CVE-2026-59313; full Java/JS/HTML/XML functional-SSE audit"
     }
   ]
 }
