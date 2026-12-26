@@ -20,7 +20,7 @@
 | Spring Boot 2（ADR-30 发布线） | 既有 Boot 2.7.18 自动发现、配置和 consumer 回归保留；Core/Boot 2 为 Java 8 字节码。新工作区 consumer `clean verify` 已通过：JDK 17 编译 release 8、context 启动、1 test，依赖树互斥与 Web/Security optional 排除断言通过；trailing-slash 授权负例 2 项通过 | 33 项目 install 与 20 项目质量/发布构建通过；当前候选完整 Docker 已通过；API 首版 BOOTSTRAP 已执行（非跨版本 Revapi PASS），boot 故障矩阵通过；不替代真实签名/staging 或预生产验收 |
 | Spring Boot 3（ADR-30 发布线） | 既有 Boot 3.5.16 / Java 17 装配、AOT、consumer 与真实 Redis 回归保留。新工作区 consumer `clean verify` 已通过：JDK 17、AOT test、context 启动，依赖树互斥与 Web/Security optional 排除断言通过；trailing-slash 授权负例 2 项通过 | 33 项目 install 与 20 项目质量/发布构建通过；当前候选完整 Docker 已通过；API 首版 BOOTSTRAP 已执行（非跨版本 Revapi PASS），boot 故障矩阵通过；不自动认证所有 3.x minor、其他 JDK 或 native-image |
 | Spring Boot 4（推荐线） | 仅 4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE 独立 starter；当前候选完整 Docker 与历史基线的四拓扑、AOT 均已执行 | 不支持其他 Boot starter 混入，不外推其他 4.x、JDK 或 native-image；不替代真实签名/staging 或预生产验收 |
-| Redis | Redis 5.0.14、6.2.14、7.4.2、8.0.3 的四拓扑契约与故障矩阵有历史精确版本证据；当前候选默认 Redis 的完整 Docker 已通过，四 major 未在本轮全部重跑 | 不等于所有 Redis 发行版、托管服务或云网络环境已认证 |
+| Redis | 2026-12-26 在 `b334209…` 补跑 Redis 5.0.14、6.2.14、7.4.2、8.0.3 的固定 digest 四拓扑矩阵：每版本 93 tests（core 74、test-support 15、Boot 4 starter 4），合计 372 tests、0 failure/error/skipped，全部 PASS；当前候选默认 Redis 的完整 Docker 也已通过 | 不等于所有 Redis 发行版、托管服务或云网络环境已认证 |
 | 升级与回滚 | `9180b2a… → 5b34bdc…` 的统一不可变验收已通过：Boot 2 Standalone 三阶段、Boot 3 Standalone/Sentinel/Cluster 五阶段，覆盖双向读写、缓存/Bloom、配置 expand-contract 和全新旧 JVM 回滚 | 不替代正式 v1/v2 release、Linux 或预生产滚动升级 |
 | 可复现构建 | 当前 ER-528 工作区：`verify-reproducible.sh` 最终 `PASS: 78 artifacts are byte-for-byte reproducible.`；历史 `5b34bdc…` 另有 129 制品双构建证据 | 不替代跨平台、真实签名或 staging 验证 |
 
@@ -62,7 +62,7 @@
 
 当前 ER-528 工作区已完成：33 项目全 reactor JDK 17 `clean install`（未加 quality）与 20 项目 `-Pquality,release-artifacts clean verify` 全部 SUCCESS；完整 SBOM 168 components、官方 CycloneDX 1.6 schema/invariants PASS、许可证 169/169 PASS；78 个制品双构建逐字节一致；固定 Trivy 0.58.1 raw FS 0 / SBOM 18（16 CVE / 18 组件），OpenVEX v2 过滤后 FS/SBOM 0，secret 0。API compatibility 已执行 exit 0，为首版 `BOOTSTRAP: Revapi NOT RUN`，不是跨版本 Revapi PASS；`verify-failure-matrix.sh boot` PASS（3 real test reports）。
 
-2026-12-25，候选 `b787c9f…` 的完整 `-Pquality,release-artifacts,docker-verify clean verify` 为 33 模块 BUILD SUCCESS，耗时 20:35；242 份 XML 共 1417 tests、0 failure/error、6 个已说明跳过，Redis 5/6/7/8 精确版本矩阵未在本轮全部重跑。2026-12-26，24 小时 soak 真实完成并 PASS：actual=86,403,024ms，四进程 358,289,059 次成功操作、287 次经验证的断连重连、11,380 次采样，JUnit 1 test、0 failure/error/skip，最终 Lettuce 线程合计为 0。正式性能矩阵三次失败：第一次 `sync-1/64` 吞吐 0.259% / p50 5.598%，第二次吞吐 48.872% / p50 44.599%，第三次吞吐 5.387% / p50 2.293%；任一指标达到 5% 即失败。六个 JMH 结果条目已产生，但整体性能门禁仍为 FAIL，须在干净 CI runner 重跑，不以反复重跑挑选通过样本。
+2026-12-25，候选 `b787c9f…` 的完整 `-Pquality,release-artifacts,docker-verify clean verify` 为 33 模块 BUILD SUCCESS，耗时 20:35；242 份 XML 共 1417 tests、0 failure/error、6 个已说明跳过，2026-12-26 又在 `b334209…` 补跑四个 Redis major 的固定 digest 四拓扑矩阵，每版本 93 tests，合计 372 tests、0 failure/error/skipped，全部 PASS。2026-12-26，24 小时 soak 真实完成并 PASS：actual=86,403,024ms，四进程 358,289,059 次成功操作、287 次经验证的断连重连、11,380 次采样，JUnit 1 test、0 failure/error/skip，最终 Lettuce 线程合计为 0。正式性能矩阵三次失败：第一次 `sync-1/64` 吞吐 0.259% / p50 5.598%，第二次吞吐 48.872% / p50 44.599%，第三次吞吐 5.387% / p50 2.293%；任一指标达到 5% 即失败。六个 JMH 结果条目已产生，但整体性能门禁仍为 FAIL，须在干净 CI runner 重跑，不以反复重跑挑选通过样本。
 
 历史基线 `5b34bdc…` 已完成不可变 ER-512 验收；2026-12-23 的33模块完整质量/Docker构建为1420 tests、0 failure/error、6个已说明跳过，另有历史1127项测试、四版本Redis四拓扑372项和129制品双构建证据。历史 14 CVE / 15 组件、FS 5 / SBOM 15 与上述数字只属于自己的commit和证据目录，不回改、不外推；最终发布前仍须完成不可变候选复验。
 
