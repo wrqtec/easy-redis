@@ -229,7 +229,8 @@ class StandaloneFaultInjectionContractIT {
 		ExecutorService executor = Executors.newFixedThreadPool(2);
 		try {
 			environment.faults().addLatency(masterId, Duration.ofSeconds(5));
-			// A single common-pool worker can run the blocking command and starve its waiter.
+			// A single common-pool worker can run the blocking command and starve its
+			// waiter.
 			CompletableFuture<String> first = CompletableFuture
 				.supplyAsync(() -> client.string().get("bp-key", String.class), executor);
 			CompletableFuture<String> second = CompletableFuture
