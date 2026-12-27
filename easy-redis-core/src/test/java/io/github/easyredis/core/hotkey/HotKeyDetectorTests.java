@@ -154,6 +154,16 @@ class HotKeyDetectorTests {
 	}
 
 	@Test
+	void observationAtBucketBoundaryIsNotDropped() {
+		AtomicLong clock = new AtomicLong(999);
+		try (HotKeyDetector detector = new HotKeyDetector(settings(10, 1), clock::getAndIncrement)) {
+			KeyCodec codec = KeyCodec.of(KeyPrefixStrategy.fixed("boundary:"), "channels:");
+			detector.record(codec, "shared");
+			assertThat(detector.snapshot().getTopKeys().get(0).getSampledCount()).isEqualTo(1);
+		}
+	}
+
+	@Test
 	void validatesSamplingAndSecretBounds() {
 		assertThatIllegalArgumentException().isThrownBy(() -> HotKeySettings.builder().sampleRate(Double.NaN).build());
 		assertThatIllegalArgumentException()
