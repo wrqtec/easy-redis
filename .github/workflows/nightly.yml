@@ -285,7 +285,8 @@ jobs:
       - name: Check out scheduled commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          fetch-depth: 1
+          # verify-release-scripts.sh exercises the parent commit's upgrade fixtures.
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
@@ -377,5 +378,6 @@ jobs:
         with:
           name: nightly-reproducibility
           path: .reproducible-build
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
