@@ -33,6 +33,7 @@ import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.config.ShutdownSettings;
+import io.github.easyredis.core.exception.BackpressureTimeoutException;
 import io.github.easyredis.core.exception.ScopeInvalidatedException;
 import io.github.easyredis.core.lifecycle.ShutdownReport;
 import io.github.easyredis.core.policy.BigKeyWarningListener;
@@ -200,6 +201,11 @@ class DefaultEasyRedisClientShutdownDrainTests {
 	private static boolean isAdmissionRejected(DefaultEasyRedisClient client) {
 		try {
 			client.string().get("probe", String.class);
+			return false;
+		}
+		catch (BackpressureTimeoutException ex) {
+			// The closer may not have run yet; the probe can still be queued behind the
+			// held permit.
 			return false;
 		}
 		catch (ScopeInvalidatedException ex) {
