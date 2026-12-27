@@ -684,6 +684,8 @@ public User getUser(Long id) { ... }
 
 **热路径实现注记：** `WorkScopeManager` 只有在至少一个 drain 等待者存在时才进入 monitor 并汇总引用数；释放先于等待者注册时，drain 自己先检查零引用，不能丢唤醒。Micrometer 命令 Timer 以有界 command 和 `CommandOutcome` 建立二级缓存，热路径不得重复拼接 tag key 或创建 mapping lambda，首次注册仍保留全部 instance/command/outcome 与 histogram。默认 `maxAttempts=1` 不初始化不会使用的重试 deadline/backoff；启用多次 attempt 时仍从第一次 attempt 前计算同一总 deadline，失败分类、RESULT_UNKNOWN 和 interrupt 语义不变。默认 direct resilience 和 no-op observation 使用其单例身份走透明快路径，不创建不会被扩展读取的 `RedisCommandContext` 或空观测生命周期；一旦配置自定义 resilience/observation，仍逐命令创建上下文并执行原有 decorate/start/openScope/error/stop 全部语义。direct resilience 与 no-op observation 同时成立时，同步执行直接进入 scope 的 Callable，不再构造外层 Supplier 和 admitted Supplier；其他组合保留原装饰顺序。这些优化不减少命令测量、不绕过 admission/drain，也不改变 5% 发布门禁。Backpressure 先用公平的零等待 `tryAcquire(0, MILLISECONDS)` 尝试获取 permit，只有确实需要等待时才注册/注销 waiting caller；in-flight、queued bytes、等待上限和超时语义不变。同步隐式 scope 通过 `EasyRedisWorkScope.execute(Callable)` 在一次引用登记中执行并释放，不再分配只使用一次的 `WorkToken`；异步任务仍显式持有 token，显式 root、失效检查、CommandContext 激活和恰好一次 release 均保持原契约。
 
+**RC7 性能修复设计（2026-12-27）：** RC7 正式配对中 sync/64B 已通过，但 sync/4KiB 吞吐/P50 为 7.173%/8.928%，async/64B 为 21.277%/30.297%，async/4KiB 为 16.174%/19.503%，必须递增候选而不能重跑挑选结果。direct async 在执行器分支前不得创建无用 Supplier；String 等简单值转换并入执行器唯一的异步完成回调，不再额外串接只为 `Void` 或反序列化服务的 `thenApply`。返回给业务的 future 仍与被派遣的 Lettuce command 独立，调用方取消或强制完成不得提前释放 permit/token。指标与慢日志增加纳秒热路径，Micrometer 直接记录纳秒，只有自定义 metrics 或达到慢日志阈值的路径需要旧 Duration API 时才转换；观测上下文、成功/失败/UNKNOWN 分类、mapper 异常、恰好一次释放及自定义 resilience 装饰顺序保持不变。该设计不代表 RC8 已通过，仍须完整正式矩阵验证。
+
 ### 14.2 安全
 
 | 能力 | 实现思路 | 权衡 |

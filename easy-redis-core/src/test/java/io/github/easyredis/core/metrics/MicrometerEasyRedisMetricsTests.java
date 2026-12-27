@@ -47,7 +47,7 @@ class MicrometerEasyRedisMetricsTests {
 		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
 				MetricsSettings.defaults());
 		metrics.recordCommand("string.get", CommandOutcome.SUCCESS, Duration.ofMillis(3));
-		metrics.recordCommand("string.get", CommandOutcome.SUCCESS, Duration.ofMillis(5));
+		metrics.recordCommandNanos("string.get", CommandOutcome.SUCCESS, 5_000_000L);
 		metrics.recordCommand("string.get", CommandOutcome.FAILURE, Duration.ofMillis(1));
 		io.micrometer.core.instrument.Timer timer = this.registry.find(EasyRedisMeters.COMMAND_DURATION)
 			.tags(EasyRedisMeters.TAG_INSTANCE, "orders", EasyRedisMeters.TAG_COMMAND, "string.get",

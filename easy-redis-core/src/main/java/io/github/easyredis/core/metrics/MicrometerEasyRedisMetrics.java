@@ -18,6 +18,7 @@ package io.github.easyredis.core.metrics;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
@@ -102,15 +103,29 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 		}
 		timer(command, outcome).record(elapsed);
 		if (outcome == CommandOutcome.UNKNOWN) {
-			this.unknownCounters
-				.computeIfAbsent(command,
-						(key) -> Counter.builder(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
-							.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
-							.description(
-									"Commands that failed after dispatch with an unknown result and were not replayed")
-							.register(this.registry))
-				.increment();
+			recordUnknown(command);
 		}
+	}
+
+	@Override
+	public void recordCommandNanos(String command, CommandOutcome outcome, long elapsedNanos) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		timer(command, outcome).record(elapsedNanos, TimeUnit.NANOSECONDS);
+		if (outcome == CommandOutcome.UNKNOWN) {
+			recordUnknown(command);
+		}
+	}
+
+	private void recordUnknown(String command) {
+		this.unknownCounters
+			.computeIfAbsent(command,
+					(key) -> Counter.builder(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
+						.description("Commands that failed after dispatch with an unknown result and were not replayed")
+						.register(this.registry))
+			.increment();
 	}
 
 	@Override

@@ -72,9 +72,9 @@ class SlowCommandLoggerTests {
 			});
 		// Null is a poison value: eager fingerprinting on either fast or rate-limited
 		// paths would fail instead of proving that detail materialization is lazy.
-		assertThat(logger.maybeLogLogicalKey("string.get", Duration.ofMillis(99), null)).isFalse();
-		assertThat(logger.maybeLogLogicalKey("string.get", Duration.ofMillis(100), "user:42")).isTrue();
-		assertThat(logger.maybeLogLogicalKey("string.get", Duration.ofMillis(100), null)).isFalse();
+		assertThat(logger.maybeLogLogicalKey("string.get", 99_000_000L, null)).isFalse();
+		assertThat(logger.maybeLogLogicalKey("string.get", 100_000_000L, "user:42")).isTrue();
+		assertThat(logger.maybeLogLogicalKey("string.get", 100_000_000L, null)).isFalse();
 		assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
 		assertThat(events).hasSize(1);
 		String masked = events.get(0).getMaskedKeyPattern();
