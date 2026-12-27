@@ -89,16 +89,18 @@ public final class PerformanceBenchmark {
 			try (RedisTestEnvironment environmentUnderTest = RedisTestEnvironment.start(mode)) {
 				RedisTopology topology = environmentUnderTest.getTopology();
 				String prefix = "perf:" + UUID.randomUUID().toString() + ":";
-				if (mode == RedisDeploymentMode.STANDALONE) {
-					runRawBaseline(topology.getSeedEndpoint(), prefix, duration, warmup, output, summary);
-				}
 				try (RealStressClient real = RealStressClient.topology(topology, prefix)) {
-					for (int valueBytes : new int[] { 64, 4096 }) {
-						String value = value(valueBytes);
-						runEasyScenario(real, topology, output, summary, "sync-1", valueBytes, 1, duration, warmup,
-								(index) -> real.client().string().set("sync:" + index, value), null);
-						runEasyScenario(real, topology, output, summary, "async-8", valueBytes, 8, duration, warmup,
-								null, (index) -> real.client().async().string().set("async:" + index, value));
+					if (mode == RedisDeploymentMode.STANDALONE) {
+						runStandaloneComparisons(real, topology, prefix, duration, warmup, output, summary);
+					}
+					else {
+						for (int valueBytes : new int[] { 64, 4096 }) {
+							String value = value(valueBytes);
+							runEasyScenario(real, topology, output, summary, "sync-1", valueBytes, 1, duration, warmup,
+									(index) -> real.client().string().set("sync:" + index, value), null);
+							runEasyScenario(real, topology, output, summary, "async-8", valueBytes, 8, duration, warmup,
+									null, (index) -> real.client().async().string().set("async:" + index, value));
+						}
 					}
 					runEasyScenario(real, topology, output, summary, "pipeline-16", 64, 1, duration, warmup,
 							(index) -> real.client().pipeline((commands) -> {
@@ -162,24 +164,76 @@ public final class PerformanceBenchmark {
 		}
 	}
 
-	private static void runRawBaseline(RedisEndpoint endpoint, String prefix, Duration duration, Duration warmup,
-			Path output, List<String> summary) throws IOException {
+	private static void runStandaloneComparisons(RealStressClient real, RedisTopology topology, String prefix,
+			Duration duration, Duration warmup, Path output, List<String> summary) throws IOException {
+		RedisEndpoint endpoint = topology.getSeedEndpoint();
 		RedisClient client = RedisClient.create("redis://" + endpoint.getHost() + ":" + endpoint.getPort());
 		try (StatefulRedisConnection<byte[], byte[]> connection = client.connect(ByteArrayCodec.INSTANCE)) {
 			for (int valueBytes : new int[] { 64, 4096 }) {
-				byte[] value = value(valueBytes).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-				Measurement sync = measure(duration, warmup, 1, (index) -> connection.sync()
-					.set((prefix + "raw:sync:" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8), value),
-						null);
-				write("STANDALONE", "lettuce-raw", "sync-1", valueBytes, 1, sync, output, summary);
-				Measurement async = measure(duration, warmup, 8, null, (index) -> connection.async()
-					.set((prefix + "raw:async:" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8), value));
-				write("STANDALONE", "lettuce-raw", "async-8", valueBytes, 8, async, output, summary);
+				byte[] rawValue = value(valueBytes).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+				String easyValue = value(valueBytes);
+				runPairedScenario(topology, output, summary, "sync-1", valueBytes, 1, duration, warmup,
+						(index) -> connection.sync()
+							.set((prefix + "raw:sync:" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+									rawValue),
+						(index) -> real.client().string().set("sync:" + index, easyValue), null, null);
+				runPairedScenario(topology, output, summary, "async-8", valueBytes, 8, duration, warmup, null, null,
+						(index) -> connection.async()
+							.set((prefix + "raw:async:" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+									rawValue),
+						(index) -> real.client().async().string().set("async:" + index, easyValue));
 			}
 		}
 		finally {
 			client.shutdown();
 		}
+	}
+
+	private static void runPairedScenario(RedisTopology topology, Path output, List<String> summary, String scenario,
+			int valueBytes, int concurrency, Duration duration, Duration warmup, SyncCall rawSync, SyncCall easySync,
+			AsyncCall rawAsync, AsyncCall easyAsync) throws IOException {
+		List<PairedMeasurement> pairs = new ArrayList<>();
+		for (int round = 1; round <= 4; round++) {
+			boolean rawFirst = round == 1 || round == 4;
+			Measurement raw;
+			Measurement easy;
+			if (rawFirst) {
+				raw = measure(duration, warmup, concurrency, rawSync, rawAsync);
+				easy = measure(duration, warmup, concurrency, easySync, easyAsync);
+			}
+			else {
+				easy = measure(duration, warmup, concurrency, easySync, easyAsync);
+				raw = measure(duration, warmup, concurrency, rawSync, rawAsync);
+			}
+			String order = rawFirst ? "raw-easy" : "easy-raw";
+			String roundScenario = scenario + "-round-" + round;
+			write(topology.getMode().name(), "lettuce-raw", roundScenario, valueBytes, concurrency, raw, output,
+					summary);
+			write(topology.getMode().name(), "easy-redis", roundScenario, valueBytes, concurrency, easy, output,
+					summary);
+			pairs.add(new PairedMeasurement(round, order, raw, easy));
+		}
+		pairs.sort((left, right) -> Double.compare(left.throughputOverhead(), right.throughputOverhead()));
+		PairedMeasurement selected = pairs.get(2);
+		write(topology.getMode().name(), "lettuce-raw", scenario, valueBytes, concurrency, selected.raw, output,
+				summary);
+		write(topology.getMode().name(), "easy-redis", scenario, valueBytes, concurrency, selected.easy, output,
+				summary);
+		Properties audit = new Properties();
+		audit.setProperty("selection", "upper-median-throughput-overhead-pair");
+		audit.setProperty("selectedRound", Integer.toString(selected.round));
+		audit.setProperty("selectedOrder", selected.order);
+		for (PairedMeasurement pair : pairs) {
+			String key = "round" + pair.round + ".";
+			audit.setProperty(key + "order", pair.order);
+			audit.setProperty(key + "rawThroughput", Double.toString(pair.raw.throughput()));
+			audit.setProperty(key + "easyThroughput", Double.toString(pair.easy.throughput()));
+			audit.setProperty(key + "throughputOverheadPct", Double.toString(pair.throughputOverhead()));
+			audit.setProperty(key + "rawP50Nanos", Long.toString(pair.raw.latencies.percentile(0.50)));
+			audit.setProperty(key + "easyP50Nanos", Long.toString(pair.easy.latencies.percentile(0.50)));
+			audit.setProperty(key + "p50OverheadPct", Double.toString(pair.p50Overhead()));
+		}
+		store(audit, output.resolve("standalone-" + scenario + "-" + valueBytes + "-pair-selection.properties"));
 	}
 
 	private static void runEasyScenario(RealStressClient real, RedisTopology topology, Path output,
@@ -253,7 +307,6 @@ public final class PerformanceBenchmark {
 			Measurement measurement, Path output, List<String> summary) throws IOException {
 		Latencies latencies = measurement.latencies;
 		latencies.sort();
-		long elapsed = measurement.after.nanoTime - measurement.before.nanoTime;
 		Properties report = new Properties();
 		report.setProperty("mode", mode);
 		report.setProperty("client", client);
@@ -261,8 +314,8 @@ public final class PerformanceBenchmark {
 		report.setProperty("valueBytes", Integer.toString(valueBytes));
 		report.setProperty("concurrency", Integer.toString(concurrency));
 		report.setProperty("operations", Long.toString(latencies.size));
-		report.setProperty("elapsedNanos", Long.toString(elapsed));
-		report.setProperty("throughputOpsPerSecond", Double.toString(latencies.size * 1_000_000_000.0 / elapsed));
+		report.setProperty("elapsedNanos", Long.toString(measurement.after.nanoTime - measurement.before.nanoTime));
+		report.setProperty("throughputOpsPerSecond", Double.toString(measurement.throughput()));
 		report.setProperty("p50Nanos", Long.toString(latencies.percentile(0.50)));
 		report.setProperty("p95Nanos", Long.toString(latencies.percentile(0.95)));
 		report.setProperty("p99Nanos", Long.toString(latencies.percentile(0.99)));
@@ -384,6 +437,34 @@ public final class PerformanceBenchmark {
 
 	}
 
+	private static final class PairedMeasurement {
+
+		private final int round;
+
+		private final String order;
+
+		private final Measurement raw;
+
+		private final Measurement easy;
+
+		private PairedMeasurement(int round, String order, Measurement raw, Measurement easy) {
+			this.round = round;
+			this.order = order;
+			this.raw = raw;
+			this.easy = easy;
+		}
+
+		private double throughputOverhead() {
+			return (this.raw.throughput() - this.easy.throughput()) * 100 / this.raw.throughput();
+		}
+
+		private double p50Overhead() {
+			return (this.easy.latencies.percentile(0.50) - this.raw.latencies.percentile(0.50)) * 100.0
+					/ this.raw.latencies.percentile(0.50);
+		}
+
+	}
+
 	private static final class Measurement {
 
 		private final Latencies latencies;
@@ -396,6 +477,10 @@ public final class PerformanceBenchmark {
 			this.latencies = latencies;
 			this.before = before;
 			this.after = after;
+		}
+
+		private double throughput() {
+			return this.latencies.size * 1_000_000_000.0 / (this.after.nanoTime - this.before.nanoTime);
 		}
 
 	}
