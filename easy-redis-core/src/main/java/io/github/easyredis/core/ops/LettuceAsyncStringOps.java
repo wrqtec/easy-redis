@@ -81,7 +81,8 @@ final class LettuceAsyncStringOps extends OpsSupport implements AsyncStringOps {
 		byte[] encodedValue = encodeValue(value);
 		enforceBigString(key, encodedValue);
 		return this.executor.executeAsync("string.set", false, encodedKey.length + encodedValue.length,
-				connection -> asyncCommands(connection).set(encodedKey, encodedValue, new SetArgs().px(ttl)), ack -> null);
+				connection -> asyncCommands(connection).set(encodedKey, encodedValue, new SetArgs().px(ttl)),
+				ack -> null);
 	}
 
 	@Override

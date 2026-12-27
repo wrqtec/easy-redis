@@ -123,8 +123,7 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 			.computeIfAbsent(command,
 					(key) -> Counter.builder(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
 						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
-						.description(
-								"Commands that failed after dispatch with an unknown result and were not replayed")
+						.description("Commands that failed after dispatch with an unknown result and were not replayed")
 						.register(this.registry))
 			.increment();
 	}

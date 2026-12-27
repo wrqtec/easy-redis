@@ -267,8 +267,8 @@ final class LettuceCommandExecutor {
 	/**
 	 * Run an asynchronous command and apply its value mapping in the same completion
 	 * callback that records observation and releases admission. The returned future stays
-	 * independent of the dispatched Lettuce command, so caller cancellation cannot release
-	 * server-side work early.
+	 * independent of the dispatched Lettuce command, so caller cancellation cannot
+	 * release server-side work early.
 	 * @param operation short constant label (no key material)
 	 * @param readOnly whether the read connection may serve this command
 	 * @param estimatedBytes estimated request size for the queued-bytes budget
@@ -337,7 +337,8 @@ final class LettuceCommandExecutor {
 							result.complete(resultMapper.apply(value));
 						}
 						catch (RuntimeException | Error ex) {
-							// Mapping used to run after command observation had recorded success.
+							// Mapping used to run after command observation had recorded
+							// success.
 							result.completeExceptionally(ex);
 						}
 					}
