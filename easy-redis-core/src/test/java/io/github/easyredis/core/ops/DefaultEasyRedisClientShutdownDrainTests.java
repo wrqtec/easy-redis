@@ -28,6 +28,7 @@ import io.lettuce.core.api.sync.RedisCommands;
 import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.config.CapacitySettings;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
@@ -94,6 +95,50 @@ class DefaultEasyRedisClientShutdownDrainTests {
 		inFlight.close();
 		scope.close();
 		closer.join(TimeUnit.SECONDS.toMillis(10));
+		assertThat(closeFailure.get()).isNull();
+		assertThat(client.shutdownReport().isDrainedCleanly()).isTrue();
+	}
+
+	@Test
+	void drainWaitsForImplicitCommandWork() throws Exception {
+		BackpressureGuard backpressure = new BackpressureGuard(
+				CapacitySettings.builder().maxInFlight(1).maxWaitingCallers(2).maxQueuedBytes(1024).build(),
+				"drain-test");
+		DefaultEasyRedisClient client = newClient(Duration.ofSeconds(30), backpressure);
+		BackpressureGuard.Permit held = backpressure.acquire(Duration.ofSeconds(1));
+		AtomicReference<Throwable> commandFailure = new AtomicReference<>();
+		Thread command = new Thread(() -> {
+			try {
+				assertThat(client.string().get("k", String.class)).isEqualTo("value");
+			}
+			catch (Throwable ex) {
+				commandFailure.set(ex);
+			}
+		});
+		AtomicReference<Throwable> closeFailure = new AtomicReference<>();
+		Thread closer = new Thread(() -> {
+			try {
+				client.close();
+			}
+			catch (Throwable ex) {
+				closeFailure.set(ex);
+			}
+		});
+		try {
+			command.start();
+			awaitTrue(() -> backpressure.getWaitingCallers() == 1, Duration.ofSeconds(5),
+					"the implicit command to hold its scope reference");
+			closer.start();
+			awaitTrue(() -> isAdmissionRejected(client), Duration.ofSeconds(5),
+					"new commands to be rejected during implicit-work drain");
+			assertThat(closer.isAlive()).as("close must drain the implicit command scope").isTrue();
+		}
+		finally {
+			held.close();
+			command.join(TimeUnit.SECONDS.toMillis(10));
+			closer.join(TimeUnit.SECONDS.toMillis(10));
+		}
+		assertThat(commandFailure.get()).isNull();
 		assertThat(closeFailure.get()).isNull();
 		assertThat(client.shutdownReport().isDrainedCleanly()).isTrue();
 	}
@@ -191,15 +236,20 @@ class DefaultEasyRedisClientShutdownDrainTests {
 	 * @return the client
 	 */
 	private static DefaultEasyRedisClient newClient(Duration drainTimeout) {
+		return newClient(drainTimeout, null);
+	}
+
+	private static DefaultEasyRedisClient newClient(Duration drainTimeout, BackpressureGuard backpressure) {
 		EasyRedisInstanceConfig config = EasyRedisInstanceConfig.builder("drain-test", RedisMode.STANDALONE)
 			.nodes(Collections.singletonList(RedisNodeAddress.of("127.0.0.1", 6379)))
 			.commandTimeout(Duration.ofSeconds(1))
 			.shutdown(ShutdownSettings.builder().drainTimeout(drainTimeout).build())
 			.build();
+		BackpressureGuard effectiveBackpressure = (backpressure != null) ? backpressure
+				: new BackpressureGuard(config.getCapacity(), config.getName());
 		return new DefaultEasyRedisClient(new StubFactory(), config, OpsTestSupport.codec(),
-				OpsTestSupport.stubSerializer(), new WorkScopeManager(config.getName()),
-				new BackpressureGuard(config.getCapacity(), config.getName()), RetrySettings.defaults(),
-				new BigKeyWarningListener() {
+				OpsTestSupport.stubSerializer(), new WorkScopeManager(config.getName()), effectiveBackpressure,
+				RetrySettings.defaults(), new BigKeyWarningListener() {
 				});
 	}
 

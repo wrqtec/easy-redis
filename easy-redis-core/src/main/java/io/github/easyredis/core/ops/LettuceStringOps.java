@@ -55,16 +55,16 @@ final class LettuceStringOps extends OpsSupport implements StringOps {
 	@Override
 	public <T> T get(String key, Class<T> type) {
 		byte[] encodedKey = encodeKey(key);
-		byte[] value = this.executor.execute("string.get", RetryMatrix.CommandCategory.PLAIN_READ, true,
-				encodedKey.length, keyDetail(key), connection -> syncCommands(connection).get(encodedKey));
+		byte[] value = this.executor.executeWithLogicalKey("string.get", RetryMatrix.CommandCategory.PLAIN_READ, true,
+				encodedKey.length, key, connection -> syncCommands(connection).get(encodedKey));
 		return decodeValue(value, type);
 	}
 
 	@Override
 	public <T> T get(String key, TypeRef<T> type) {
 		byte[] encodedKey = encodeKey(key);
-		byte[] value = this.executor.execute("string.get", RetryMatrix.CommandCategory.PLAIN_READ, true,
-				encodedKey.length, keyDetail(key), connection -> syncCommands(connection).get(encodedKey));
+		byte[] value = this.executor.executeWithLogicalKey("string.get", RetryMatrix.CommandCategory.PLAIN_READ, true,
+				encodedKey.length, key, connection -> syncCommands(connection).get(encodedKey));
 		return decodeValue(value, type);
 	}
 
@@ -74,8 +74,8 @@ final class LettuceStringOps extends OpsSupport implements StringOps {
 		byte[] encodedKey = encodeKey(key);
 		byte[] encodedValue = encodeValue(value);
 		enforceBigString(key, encodedValue);
-		this.executor.execute("string.set", RetryMatrix.CommandCategory.PLAIN_WRITE, false,
-				encodedKey.length + encodedValue.length, keyDetail(key), connection -> {
+		this.executor.executeWithLogicalKey("string.set", RetryMatrix.CommandCategory.PLAIN_WRITE, false,
+				encodedKey.length + encodedValue.length, key, connection -> {
 					syncCommands(connection).set(encodedKey, encodedValue);
 					return null;
 				});
@@ -87,8 +87,8 @@ final class LettuceStringOps extends OpsSupport implements StringOps {
 		byte[] encodedKey = encodeKey(key);
 		byte[] encodedValue = encodeValue(value);
 		enforceBigString(key, encodedValue);
-		this.executor.execute("string.set", RetryMatrix.CommandCategory.PLAIN_WRITE, false,
-				encodedKey.length + encodedValue.length, keyDetail(key), connection -> {
+		this.executor.executeWithLogicalKey("string.set", RetryMatrix.CommandCategory.PLAIN_WRITE, false,
+				encodedKey.length + encodedValue.length, key, connection -> {
 					syncCommands(connection).set(encodedKey, encodedValue, new SetArgs().px(ttl));
 					return null;
 				});
