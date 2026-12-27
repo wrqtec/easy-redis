@@ -53,19 +53,15 @@ final class LettuceAsyncStringOps extends OpsSupport implements AsyncStringOps {
 	@Override
 	public <T> CompletableFuture<T> get(String key, Class<T> type) {
 		byte[] encodedKey = encodeKey(key);
-		return this.executor
-			.executeAsync("string.get", true, encodedKey.length,
-					connection -> asyncCommands(connection).get(encodedKey))
-			.thenApply(value -> decodeValue(value, type));
+		return this.executor.executeAsync("string.get", true, encodedKey.length,
+				connection -> asyncCommands(connection).get(encodedKey), value -> decodeValue(value, type));
 	}
 
 	@Override
 	public <T> CompletableFuture<T> get(String key, TypeRef<T> type) {
 		byte[] encodedKey = encodeKey(key);
-		return this.executor
-			.executeAsync("string.get", true, encodedKey.length,
-					connection -> asyncCommands(connection).get(encodedKey))
-			.thenApply(value -> decodeValue(value, type));
+		return this.executor.executeAsync("string.get", true, encodedKey.length,
+				connection -> asyncCommands(connection).get(encodedKey), value -> decodeValue(value, type));
 	}
 
 	@Override
@@ -75,7 +71,7 @@ final class LettuceAsyncStringOps extends OpsSupport implements AsyncStringOps {
 		byte[] encodedValue = encodeValue(value);
 		enforceBigString(key, encodedValue);
 		return this.executor.executeAsync("string.set", false, encodedKey.length + encodedValue.length,
-				connection -> asyncCommands(connection).set(encodedKey, encodedValue).thenApply(ack -> null));
+				connection -> asyncCommands(connection).set(encodedKey, encodedValue), ack -> null);
 	}
 
 	@Override
@@ -85,8 +81,7 @@ final class LettuceAsyncStringOps extends OpsSupport implements AsyncStringOps {
 		byte[] encodedValue = encodeValue(value);
 		enforceBigString(key, encodedValue);
 		return this.executor.executeAsync("string.set", false, encodedKey.length + encodedValue.length,
-				connection -> asyncCommands(connection).set(encodedKey, encodedValue, new SetArgs().px(ttl))
-					.thenApply(ack -> null));
+				connection -> asyncCommands(connection).set(encodedKey, encodedValue, new SetArgs().px(ttl)), ack -> null);
 	}
 
 	@Override

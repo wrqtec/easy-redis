@@ -124,17 +124,68 @@ public final class SlowCommandLogger implements AutoCloseable {
 		return maybeLogSlow(command, elapsed, settings, () -> KeyMasker.fingerprint("hash", logicalKey));
 	}
 
+	/**
+	 * Nanosecond variant of {@link #maybeLog(String, Duration, String)} that avoids a
+	 * duration allocation before threshold, sampling and rate-limit checks.
+	 * @param command short constant command label
+	 * @param elapsedNanos client-side latency in nanoseconds
+	 * @param maskedKeyPattern masked key pattern or fingerprint, {@code null} for none
+	 * @return whether the event was handed to the bounded dispatcher
+	 */
+	public boolean maybeLog(String command, long elapsedNanos, String maskedKeyPattern) {
+		SlowLogSettings settings = this.settings;
+		if (!isSlow(settings, elapsedNanos)) {
+			return false;
+		}
+		return maybeLogSlow(command, elapsedNanos, settings, () -> maskedKeyPattern);
+	}
+
+	/**
+	 * Nanosecond variant of {@link #maybeLogLogicalKey(String, Duration, String)}; the
+	 * logical key is still fingerprinted only after all eligibility checks.
+	 * @param command short constant command label
+	 * @param elapsedNanos client-side latency in nanoseconds
+	 * @param logicalKey original logical key, never included in the event
+	 * @return whether the event was handed to the bounded dispatcher
+	 */
+	public boolean maybeLogLogicalKey(String command, long elapsedNanos, String logicalKey) {
+		SlowLogSettings settings = this.settings;
+		if (!isSlow(settings, elapsedNanos)) {
+			return false;
+		}
+		return maybeLogSlow(command, elapsedNanos, settings, () -> KeyMasker.fingerprint("hash", logicalKey));
+	}
+
 	private boolean isSlow(SlowLogSettings settings, Duration elapsed) {
 		return !this.closed && settings.isEnabled() && elapsed.compareTo(settings.getThreshold()) >= 0;
 	}
 
+	private boolean isSlow(SlowLogSettings settings, long elapsedNanos) {
+		return !this.closed && settings.isEnabled() && elapsedNanos >= settings.getThreshold().toNanos();
+	}
+
 	private boolean maybeLogSlow(String command, Duration elapsed, SlowLogSettings settings, Supplier<String> detail) {
+		if (!passSamplingAndRateLimit(command, settings)) {
+			return false;
+		}
+		return offer(command, elapsed, detail);
+	}
+
+	private boolean maybeLogSlow(String command, long elapsedNanos, SlowLogSettings settings, Supplier<String> detail) {
+		if (!passSamplingAndRateLimit(command, settings)) {
+			return false;
+		}
+		return offer(command, Duration.ofNanos(elapsedNanos), detail);
+	}
+
+	private boolean passSamplingAndRateLimit(String command, SlowLogSettings settings) {
 		if (settings.getSampleRate() < 1.0d && ThreadLocalRandomHolder.nextDouble() >= settings.getSampleRate()) {
 			return false;
 		}
-		if (!passRateLimit(command, settings)) {
-			return false;
-		}
+		return passRateLimit(command, settings);
+	}
+
+	private boolean offer(String command, Duration elapsed, Supplier<String> detail) {
 		SlowCommandEvent event = SlowCommandEvent.of(this.instanceName, command, elapsed, detail.get(), Instant.now());
 		if (!this.queue.offer(event)) {
 			this.droppedCount.incrementAndGet();

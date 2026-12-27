@@ -245,7 +245,7 @@ final class LettuceCommandExecutor {
 	 */
 	<T> CompletableFuture<T> executeAsync(String operation, boolean readOnly, long estimatedBytes,
 			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
-		return executeAsync(operation, readOnly, estimatedBytes, null, command);
+		return executeAsync(operation, readOnly, estimatedBytes, (String) null, command);
 	}
 
 	/**
@@ -261,18 +261,45 @@ final class LettuceCommandExecutor {
 	 */
 	<T> CompletableFuture<T> executeAsync(String operation, boolean readOnly, long estimatedBytes, String detail,
 			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
-		Supplier<CompletionStage<T>> action = () -> executeAsyncInternal(operation, readOnly, estimatedBytes, detail,
-				command);
+		return executeAsync(operation, readOnly, estimatedBytes, detail, command, Function.identity());
+	}
+
+	/**
+	 * Run an asynchronous command and apply its value mapping in the same completion
+	 * callback that records observation and releases admission. The returned future stays
+	 * independent of the dispatched Lettuce command, so caller cancellation cannot release
+	 * server-side work early.
+	 * @param operation short constant label (no key material)
+	 * @param readOnly whether the read connection may serve this command
+	 * @param estimatedBytes estimated request size for the queued-bytes budget
+	 * @param command the async command against the connection
+	 * @param resultMapper mapping applied after a successful command completion
+	 * @param <T> command result type
+	 * @param <R> exposed result type
+	 * @return a future completing with the mapped result
+	 */
+	<T, R> CompletableFuture<R> executeAsync(String operation, boolean readOnly, long estimatedBytes,
+			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command,
+			Function<? super T, ? extends R> resultMapper) {
+		return executeAsync(operation, readOnly, estimatedBytes, null, command, resultMapper);
+	}
+
+	private <T, R> CompletableFuture<R> executeAsync(String operation, boolean readOnly, long estimatedBytes,
+			String detail, Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command,
+			Function<? super T, ? extends R> resultMapper) {
 		if (this.directCommandExecutor) {
-			return action.get().toCompletableFuture();
+			return executeAsyncInternal(operation, readOnly, estimatedBytes, detail, command, resultMapper);
 		}
+		Supplier<CompletionStage<R>> action = () -> executeAsyncInternal(operation, readOnly, estimatedBytes, detail,
+				command, resultMapper);
 		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
 		return this.commandExecutor.executeAsync(context, action);
 	}
 
-	private <T> CompletableFuture<T> executeAsyncInternal(String operation, boolean readOnly, long estimatedBytes,
-			String detail, Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
-		CompletableFuture<T> result = new CompletableFuture<>();
+	private <T, R> CompletableFuture<R> executeAsyncInternal(String operation, boolean readOnly, long estimatedBytes,
+			String detail, Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command,
+			Function<? super T, ? extends R> resultMapper) {
+		CompletableFuture<R> result = new CompletableFuture<>();
 		CommandObservation observed = startObservation(operation);
 		Admission admission;
 		BackpressureGuard.Permit permit;
@@ -305,8 +332,18 @@ final class LettuceCommandExecutor {
 						result.completeExceptionally(failure);
 					}
 					else {
+						R mapped;
+						try {
+							mapped = resultMapper.apply(value);
+						}
+						catch (RuntimeException | Error ex) {
+							observed.error(ex);
+							record(operation, CommandOutcome.FAILURE, startNanos, detail);
+							result.completeExceptionally(ex);
+							return;
+						}
 						record(operation, CommandOutcome.SUCCESS, startNanos, detail);
-						result.complete(value);
+						result.complete(mapped);
 					}
 				}
 				finally {
@@ -437,17 +474,17 @@ final class LettuceCommandExecutor {
 
 	private void record(String operation, CommandOutcome outcome, long startNanos, String detail,
 			boolean logicalKeyDetail) {
-		Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
+		long elapsedNanos = Math.max(0L, System.nanoTime() - startNanos);
 		try {
-			this.metrics.recordCommand(operation, outcome, elapsed);
+			this.metrics.recordCommandNanos(operation, outcome, elapsedNanos);
 		}
 		catch (RuntimeException ex) {
 			// A metrics implementation must never break command execution.
 		}
 		boolean slowLogged = false;
 		if (this.slowLog != null) {
-			slowLogged = logicalKeyDetail ? this.slowLog.maybeLogLogicalKey(operation, elapsed, detail)
-					: this.slowLog.maybeLog(operation, elapsed, detail);
+			slowLogged = logicalKeyDetail ? this.slowLog.maybeLogLogicalKey(operation, elapsedNanos, detail)
+					: this.slowLog.maybeLog(operation, elapsedNanos, detail);
 		}
 		if (slowLogged) {
 			this.metrics.recordSlowCommand(operation);
