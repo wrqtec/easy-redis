@@ -55,9 +55,10 @@ public interface EasyRedisWorkScope extends AutoCloseable {
 
 	/**
 	 * Capture one reference and execute synchronous work in this scope. The default
-	 * implementation is equivalent to {@code capture()} followed by {@link WorkToken#call};
-	 * implementations may avoid the short-lived token while preserving the same admission,
-	 * context propagation, invalidation and exactly-once release semantics.
+	 * implementation is equivalent to {@code capture()} followed by
+	 * {@link WorkToken#call}; implementations may avoid the short-lived token while
+	 * preserving the same admission, context propagation, invalidation and exactly-once
+	 * release semantics.
 	 * @param <T> result type
 	 * @param task work to execute
 	 * @return the task result
