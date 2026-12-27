@@ -81,7 +81,11 @@ final class LettuceCommandExecutor {
 
 	private final RedisCommandExecutor commandExecutor;
 
+	private final boolean directCommandExecutor;
+
 	private final EasyRedisObservation observation;
+
+	private final boolean noopObservation;
 
 	private final HotKeyDetector hotKeyDetector;
 
@@ -124,7 +128,9 @@ final class LettuceCommandExecutor {
 		this.metrics = (metrics != null) ? metrics : EasyRedisMetrics.noop();
 		this.slowLog = slowLog;
 		this.commandExecutor = (commandExecutor != null) ? commandExecutor : RedisCommandExecutor.direct();
+		this.directCommandExecutor = this.commandExecutor == RedisCommandExecutor.direct();
 		this.observation = (observation != null) ? observation : EasyRedisObservation.noop();
+		this.noopObservation = this.observation == EasyRedisObservation.noop();
 		this.hotKeyDetector = hotKeyDetector;
 	}
 
@@ -192,9 +198,15 @@ final class LettuceCommandExecutor {
 
 	private <T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
 			String detail, boolean logicalKeyDetail, Function<StatefulConnection<byte[], byte[]>, T> command) {
+		Supplier<T> action = this.noopObservation
+				? () -> executeSync(operation, category, readOnly, estimatedBytes, detail, logicalKeyDetail, command)
+				: () -> observeSync(operation, () -> executeSync(operation, category, readOnly, estimatedBytes, detail,
+						logicalKeyDetail, command));
+		if (this.directCommandExecutor) {
+			return action.get();
+		}
 		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
-		return this.commandExecutor.execute(context, () -> observeSync(operation,
-				() -> executeSync(operation, category, readOnly, estimatedBytes, detail, logicalKeyDetail, command)));
+		return this.commandExecutor.execute(context, action);
 	}
 
 	private <T> T executeSync(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
@@ -250,9 +262,13 @@ final class LettuceCommandExecutor {
 	 */
 	<T> CompletableFuture<T> executeAsync(String operation, boolean readOnly, long estimatedBytes, String detail,
 			Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command) {
+		Supplier<CompletionStage<T>> action = () -> executeAsyncInternal(operation, readOnly, estimatedBytes, detail,
+				command);
+		if (this.directCommandExecutor) {
+			return action.get().toCompletableFuture();
+		}
 		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
-		return this.commandExecutor.executeAsync(context,
-				() -> executeAsyncInternal(operation, readOnly, estimatedBytes, detail, command));
+		return this.commandExecutor.executeAsync(context, action);
 	}
 
 	private <T> CompletableFuture<T> executeAsyncInternal(String operation, boolean readOnly, long estimatedBytes,
@@ -339,9 +355,13 @@ final class LettuceCommandExecutor {
 	 */
 	<T> T executeBlocking(String operation, Duration maxWait, String detail,
 			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		Supplier<T> action = this.noopObservation ? () -> executeBlockingInternal(operation, maxWait, detail, command)
+				: () -> observeSync(operation, () -> executeBlockingInternal(operation, maxWait, detail, command));
+		if (this.directCommandExecutor) {
+			return action.get();
+		}
 		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
-		return this.commandExecutor.execute(context,
-				() -> observeSync(operation, () -> executeBlockingInternal(operation, maxWait, detail, command)));
+		return this.commandExecutor.execute(context, action);
 	}
 
 	private <T> T executeBlockingInternal(String operation, Duration maxWait, String detail,
