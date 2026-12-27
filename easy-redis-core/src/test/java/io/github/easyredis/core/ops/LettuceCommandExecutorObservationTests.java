@@ -123,7 +123,7 @@ class LettuceCommandExecutorObservationTests {
 	}
 
 	@Test
-	void asynchronousMappingFailureReleasesObservation() {
+	void asynchronousMappingFailurePreservesCommandObservation() {
 		RecordingObservation observation = new RecordingObservation();
 		LettuceCommandExecutor executor = newExecutor(observation);
 		IllegalArgumentException failure = new IllegalArgumentException("mapping failed");
@@ -131,8 +131,8 @@ class LettuceCommandExecutorObservationTests {
 				(connection) -> CompletableFuture.completedFuture("value"), (value) -> {
 					throw failure;
 				});
-		assertThat(result).isCompletedExceptionally();
-		assertThat(observation.commands.get(0).errors).containsExactly(failure);
+		assertThatThrownBy(result::join).hasCause(failure);
+		assertThat(observation.commands.get(0).errors).isEmpty();
 		assertThat(observation.commands.get(0).stopCount).isEqualTo(1);
 		assertThat(observation.current()).isNull();
 	}

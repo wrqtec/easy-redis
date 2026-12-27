@@ -332,18 +332,14 @@ final class LettuceCommandExecutor {
 						result.completeExceptionally(failure);
 					}
 					else {
-						R mapped;
+						record(operation, CommandOutcome.SUCCESS, startNanos, detail);
 						try {
-							mapped = resultMapper.apply(value);
+							result.complete(resultMapper.apply(value));
 						}
 						catch (RuntimeException | Error ex) {
-							observed.error(ex);
-							record(operation, CommandOutcome.FAILURE, startNanos, detail);
+							// Mapping used to run after command observation had recorded success.
 							result.completeExceptionally(ex);
-							return;
 						}
-						record(operation, CommandOutcome.SUCCESS, startNanos, detail);
-						result.complete(mapped);
 					}
 				}
 				finally {
