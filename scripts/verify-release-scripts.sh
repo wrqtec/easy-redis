@@ -365,7 +365,9 @@ if FAKE_PROJECT_VERSION=2.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/
 fi
 printf 'previousVersion=2.0.0\npreviousGroupId=io.github.realowner\n' >"$api_baseline"
 : >"$API_MAVEN_LOG"
-FAKE_PROJECT_VERSION=2.0.1 "$api_root/scripts/verify-api-compatibility.sh" \
+# Isolate this fixture from the real groupId exported by release.yml.
+FAKE_PROJECT_VERSION=2.0.1 RELEASE_GROUP_ID=io.github.realowner \
+  "$api_root/scripts/verify-api-compatibility.sh" \
   >"$WORK/api-real.log" || fail "a real API baseline was rejected"
 grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG" || fail "a real baseline did not invoke Revapi"
 grep -q -- '-Drevapi.previousGroupId=io.github.realowner' "$API_MAVEN_LOG" || \
@@ -382,7 +384,7 @@ grep -q -- '-Dmaven.test.skip=true' "$API_MAVEN_LOG" || \
 if grep -q 'easy-redis-build-tests\|easy-redis-test-support\|examples/' "$API_MAVEN_LOG"; then
   fail "the API check includes unpublished modules"
 fi
-if FAKE_PROJECT_VERSION=2.0.1 FAKE_MAVEN_STATUS=1 \
+if FAKE_PROJECT_VERSION=2.0.1 FAKE_MAVEN_STATUS=1 RELEASE_GROUP_ID=io.github.realowner \
   "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "a Revapi/Maven failure was swallowed"
 fi
@@ -390,7 +392,8 @@ if FAKE_PROJECT_VERSION=2.0.1 RELEASE_GROUP_ID=io.github.otherowner \
   "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "a release groupId mismatch was accepted"
 fi
-if FAKE_PROJECT_VERSION=2.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+if FAKE_PROJECT_VERSION=2.0.0 RELEASE_GROUP_ID=io.github.realowner \
+  "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "self-comparison with the current release was accepted"
 fi
 
