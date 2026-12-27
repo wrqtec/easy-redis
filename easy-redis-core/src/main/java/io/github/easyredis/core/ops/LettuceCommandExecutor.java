@@ -16,6 +16,7 @@
 package io.github.easyredis.core.ops;
 
 import java.time.Duration;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -43,7 +44,6 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.CommandContext;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkScopeManager;
-import io.github.easyredis.core.scope.WorkToken;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
 
 /**
@@ -198,20 +198,20 @@ final class LettuceCommandExecutor {
 
 	private <T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
 			String detail, boolean logicalKeyDetail, Function<StatefulConnection<byte[], byte[]>, T> command) {
+		if (this.directCommandExecutor && this.noopObservation) {
+			return executeSync(operation, category, readOnly, estimatedBytes, detail, logicalKeyDetail, command);
+		}
 		Supplier<T> action = this.noopObservation
 				? () -> executeSync(operation, category, readOnly, estimatedBytes, detail, logicalKeyDetail, command)
 				: () -> observeSync(operation, () -> executeSync(operation, category, readOnly, estimatedBytes, detail,
 						logicalKeyDetail, command));
-		if (this.directCommandExecutor) {
-			return action.get();
-		}
 		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
 		return this.commandExecutor.execute(context, action);
 	}
 
 	private <T> T executeSync(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
 			String detail, boolean logicalKeyDetail, Function<StatefulConnection<byte[], byte[]>, T> command) {
-		Supplier<T> admitted = () -> {
+		return executeScoped(() -> {
 			try (BackpressureGuard.Permit permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes)) {
 				long startNanos = System.nanoTime();
 				try {
@@ -229,8 +229,7 @@ final class LettuceCommandExecutor {
 					throw ex;
 				}
 			}
-		};
-		return executeScoped(admitted);
+		});
 	}
 
 	/**
@@ -366,7 +365,7 @@ final class LettuceCommandExecutor {
 
 	private <T> T executeBlockingInternal(String operation, Duration maxWait, String detail,
 			Function<StatefulConnection<byte[], byte[]>, T> command) {
-		Supplier<T> admitted = () -> {
+		return executeScoped(() -> {
 			long startNanos = System.nanoTime();
 			try {
 				T result = this.factory.getBlockingCommandPool().execute(maxWait, command);
@@ -377,8 +376,7 @@ final class LettuceCommandExecutor {
 				record(operation, CommandOutcome.FAILURE, startNanos, detail);
 				throw ex;
 			}
-		};
-		return executeScoped(admitted);
+		});
 	}
 
 	private <T> T observeSync(String operation, Supplier<T> action) {
@@ -474,24 +472,20 @@ final class LettuceCommandExecutor {
 		}
 	}
 
-	private <T> T executeScoped(Supplier<T> action) {
-		if (CommandContext.current() != null) {
-			// Join the caller's existing scope instead of nesting implicit scopes.
-			return action.get();
-		}
-		WorkToken token = this.commandScope.capture();
+	private <T> T executeScoped(Callable<T> action) {
 		try {
-			return token.call(action::get);
+			if (CommandContext.current() != null) {
+				// Join the caller's existing scope instead of nesting implicit scopes.
+				return action.call();
+			}
+			return this.commandScope.execute(action);
 		}
 		catch (RuntimeException | Error ex) {
 			throw ex;
 		}
 		catch (Exception ex) {
-			// Callable forces a checked branch; Supplier never raises one.
+			// The command and blocking-pool lambdas never raise checked exceptions.
 			throw new IllegalStateException("unexpected checked exception", ex);
-		}
-		finally {
-			token.close();
 		}
 	}
 

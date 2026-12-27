@@ -38,6 +38,63 @@ class WorkScopeManagerTests {
 	private final WorkScopeManager manager = new WorkScopeManager("orders");
 
 	@Test
+	void synchronousExecuteActivatesContextAndReleasesExactlyOnce() throws Exception {
+		EasyRedisWorkScope scope = this.manager.openScope();
+		AtomicReference<CommandContext> seen = new AtomicReference<>();
+		Integer result = scope.execute(() -> {
+			seen.set(CommandContext.current());
+			assertThat(this.manager.activeReferences()).isEqualTo(1);
+			return 42;
+		});
+		assertThat(result).isEqualTo(42);
+		assertThat(seen.get().getScopeId()).isEqualTo(scope.scopeId());
+		assertThat(CommandContext.current()).isNull();
+		assertThat(this.manager.activeReferences()).isZero();
+		scope.close();
+	}
+
+	@Test
+	void synchronousExecuteFailureReleasesTheReference() {
+		EasyRedisWorkScope scope = this.manager.openScope();
+		assertThatThrownBy(() -> scope.execute(() -> {
+			throw new IllegalStateException("boom");
+		})).isInstanceOf(IllegalStateException.class);
+		assertThat(CommandContext.current()).isNull();
+		assertThat(this.manager.activeReferences()).isZero();
+		scope.close();
+	}
+
+	@Test
+	void defaultExecuteSupportsCustomScopeImplementations() throws Exception {
+		EasyRedisWorkScope delegate = this.manager.openScope();
+		EasyRedisWorkScope custom = new EasyRedisWorkScope() {
+			@Override
+			public String scopeId() {
+				return delegate.scopeId();
+			}
+
+			@Override
+			public WorkToken capture() {
+				return delegate.capture();
+			}
+
+			@Override
+			public boolean isAccepting() {
+				return delegate.isAccepting();
+			}
+
+			@Override
+			public void close() {
+				delegate.close();
+			}
+		};
+		assertThat(custom.execute(() -> CommandContext.current().getScopeId())).isEqualTo(delegate.scopeId());
+		assertThat(CommandContext.current()).isNull();
+		assertThat(this.manager.activeReferences()).isZero();
+		custom.close();
+	}
+
+	@Test
 	void captureRunAndCloseReleaseExactlyOnce() {
 		EasyRedisWorkScope scope = this.manager.openScope();
 		WorkToken token = scope.capture();

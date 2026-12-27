@@ -44,6 +44,16 @@ class BackpressureGuardTests {
 	}
 
 	@Test
+	void immediateAcquireDoesNotConsumeWaitingCallerBudget() {
+		BackpressureGuard guard = guard(1, 1, 1024);
+		BackpressureGuard.Permit permit = guard.acquire(Duration.ofSeconds(1));
+		assertThat(guard.getAvailablePermits()).isZero();
+		assertThat(guard.getWaitingCallers()).isZero();
+		permit.close();
+		assertThat(guard.getAvailablePermits()).isEqualTo(1);
+	}
+
+	@Test
 	void permitsAreBoundedAndReturnedOnClose() {
 		BackpressureGuard guard = guard(2, 10, 1024);
 		BackpressureGuard.Permit first = guard.acquire(Duration.ofSeconds(1));

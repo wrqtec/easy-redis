@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.core.scope;
 
+import java.util.concurrent.Callable;
+
 /**
  * A reference-counted admission scope for Redis work (design §14). Scopes aggregate the
  * lifetime of everything a request, component invocation or programmatic block admitted:
@@ -50,6 +52,23 @@ public interface EasyRedisWorkScope extends AutoCloseable {
 	 * no longer accepts work
 	 */
 	WorkToken capture();
+
+	/**
+	 * Capture one reference and execute synchronous work in this scope. The default
+	 * implementation is equivalent to {@code capture()} followed by
+	 * {@link WorkToken#call}; implementations may avoid the short-lived token while
+	 * preserving the same admission, context propagation, invalidation and exactly-once
+	 * release semantics.
+	 * @param <T> result type
+	 * @param task work to execute
+	 * @return the task result
+	 * @throws Exception when the task fails
+	 */
+	default <T> T execute(Callable<T> task) throws Exception {
+		try (WorkToken token = capture()) {
+			return token.call(task);
+		}
+	}
 
 	/**
 	 * Whether this scope still accepts captures.
