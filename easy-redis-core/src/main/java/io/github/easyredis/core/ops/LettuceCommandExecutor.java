@@ -43,16 +43,15 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.CommandContext;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkScopeManager;
-import io.github.easyredis.core.scope.WorkScopes;
 import io.github.easyredis.core.scope.WorkToken;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
 
 /**
- * Internal execution engine behind every operations group. It applies, in order:
- * work-scope admission ({@link WorkScopes}), backpressure admission
- * ({@link BackpressureGuard}), the retry matrix ({@link RetryExecutor}) and finally
- * connection acquisition. Key material never reaches exception messages; the
- * {@code operation} label is a short constant such as {@code "string.get"}.
+ * Internal execution engine behind every operations group. It applies implicit work-scope
+ * admission, backpressure admission ({@link BackpressureGuard}), the retry matrix
+ * ({@link RetryExecutor}) and finally connection acquisition. Key material never reaches
+ * exception messages; the {@code operation} label is a short constant such as
+ * {@code "string.get"}.
  *
  * <p>
  * Async operations never auto-retry: a dispatched asynchronous command cannot be
@@ -68,7 +67,7 @@ final class LettuceCommandExecutor {
 
 	private final BackpressureGuard backpressure;
 
-	private final WorkScopeManager scopeManager;
+	private final EasyRedisWorkScope commandScope;
 
 	private final RetryExecutor retryExecutor;
 
@@ -118,7 +117,7 @@ final class LettuceCommandExecutor {
 			EasyRedisObservation observation, HotKeyDetector hotKeyDetector) {
 		this.factory = factory;
 		this.backpressure = backpressure;
-		this.scopeManager = scopeManager;
+		this.commandScope = scopeManager.openScope();
 		this.retryExecutor = new RetryExecutor(factory.getInstanceName());
 		this.retrySettings = retrySettings;
 		this.commandTimeout = commandTimeout;
@@ -131,6 +130,14 @@ final class LettuceCommandExecutor {
 
 	void updateCommandTimeout(Duration commandTimeout) {
 		this.commandTimeout = commandTimeout;
+	}
+
+	/**
+	 * Stop implicit admissions while the shutdown coordinator drains existing command
+	 * tokens. Explicit work scopes and tokens retain their independent lifecycle.
+	 */
+	void close() {
+		this.commandScope.close();
 	}
 
 	/**
@@ -162,33 +169,56 @@ final class LettuceCommandExecutor {
 	 */
 	<T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes, String detail,
 			Function<StatefulConnection<byte[], byte[]>, T> command) {
+		return execute(operation, category, readOnly, estimatedBytes, detail, false, command);
+	}
+
+	/**
+	 * Run a synchronous command with a logical key whose slow-log fingerprint is
+	 * materialized only for an eligible slow event. The original key never reaches metric
+	 * tags, resilience or command observation.
+	 * @param operation short constant label (no key material)
+	 * @param category retry-matrix category
+	 * @param readOnly whether the read connection may serve this command
+	 * @param estimatedBytes estimated request size for the queued-bytes budget
+	 * @param logicalKey original logical key used only for lazy slow-log masking
+	 * @param command the actual command against the connection
+	 * @param <T> result type
+	 * @return the command result
+	 */
+	<T> T executeWithLogicalKey(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
+			String logicalKey, Function<StatefulConnection<byte[], byte[]>, T> command) {
+		return execute(operation, category, readOnly, estimatedBytes, logicalKey, true, command);
+	}
+
+	private <T> T execute(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
+			String detail, boolean logicalKeyDetail, Function<StatefulConnection<byte[], byte[]>, T> command) {
 		RedisCommandContext context = RedisCommandContext.of(this.factory.getInstanceName(), operation);
 		return this.commandExecutor.execute(context, () -> observeSync(operation,
-				() -> executeSync(operation, category, readOnly, estimatedBytes, detail, command)));
+				() -> executeSync(operation, category, readOnly, estimatedBytes, detail, logicalKeyDetail, command)));
 	}
 
 	private <T> T executeSync(String operation, CommandCategory category, boolean readOnly, long estimatedBytes,
-			String detail, Function<StatefulConnection<byte[], byte[]>, T> command) {
+			String detail, boolean logicalKeyDetail, Function<StatefulConnection<byte[], byte[]>, T> command) {
 		Supplier<T> admitted = () -> {
 			try (BackpressureGuard.Permit permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes)) {
 				long startNanos = System.nanoTime();
 				try {
 					T result = this.retryExecutor.execute(operation, category, this.retrySettings,
 							() -> command.apply(acquire(readOnly, operation)));
-					record(operation, CommandOutcome.SUCCESS, startNanos, detail);
+					record(operation, CommandOutcome.SUCCESS, startNanos, detail, logicalKeyDetail);
 					return result;
 				}
 				catch (ResultUnknownException ex) {
-					record(operation, CommandOutcome.UNKNOWN, startNanos, detail);
+					record(operation, CommandOutcome.UNKNOWN, startNanos, detail, logicalKeyDetail);
 					throw ex;
 				}
 				catch (RuntimeException ex) {
-					record(operation, CommandOutcome.FAILURE, startNanos, detail);
+					record(operation, CommandOutcome.FAILURE, startNanos, detail, logicalKeyDetail);
 					throw ex;
 				}
 			}
 		};
-		return WorkScopes.execute(this.scopeManager, admitted);
+		return executeScoped(admitted);
 	}
 
 	/**
@@ -328,7 +358,7 @@ final class LettuceCommandExecutor {
 				throw ex;
 			}
 		};
-		return WorkScopes.execute(this.scopeManager, admitted);
+		return executeScoped(admitted);
 	}
 
 	private <T> T observeSync(String operation, Supplier<T> action) {
@@ -384,6 +414,11 @@ final class LettuceCommandExecutor {
 	}
 
 	private void record(String operation, CommandOutcome outcome, long startNanos, String detail) {
+		record(operation, outcome, startNanos, detail, false);
+	}
+
+	private void record(String operation, CommandOutcome outcome, long startNanos, String detail,
+			boolean logicalKeyDetail) {
 		Duration elapsed = Duration.ofNanos(Math.max(0L, System.nanoTime() - startNanos));
 		try {
 			this.metrics.recordCommand(operation, outcome, elapsed);
@@ -391,7 +426,12 @@ final class LettuceCommandExecutor {
 		catch (RuntimeException ex) {
 			// A metrics implementation must never break command execution.
 		}
-		if (this.slowLog != null && this.slowLog.maybeLog(operation, elapsed, detail)) {
+		boolean slowLogged = false;
+		if (this.slowLog != null) {
+			slowLogged = logicalKeyDetail ? this.slowLog.maybeLogLogicalKey(operation, elapsed, detail)
+					: this.slowLog.maybeLog(operation, elapsed, detail);
+		}
+		if (slowLogged) {
 			this.metrics.recordSlowCommand(operation);
 		}
 	}
@@ -414,29 +454,33 @@ final class LettuceCommandExecutor {
 		}
 	}
 
+	private <T> T executeScoped(Supplier<T> action) {
+		if (CommandContext.current() != null) {
+			// Join the caller's existing scope instead of nesting implicit scopes.
+			return action.get();
+		}
+		WorkToken token = this.commandScope.capture();
+		try {
+			return token.call(action::get);
+		}
+		catch (RuntimeException | Error ex) {
+			throw ex;
+		}
+		catch (Exception ex) {
+			// Callable forces a checked branch; Supplier never raises one.
+			throw new IllegalStateException("unexpected checked exception", ex);
+		}
+		finally {
+			token.close();
+		}
+	}
+
 	private Admission admit() {
 		if (CommandContext.current() != null) {
 			// The caller already holds a work token; join without owning one.
 			return Admission.NONE;
 		}
-		EasyRedisWorkScope scope = this.scopeManager.openScope();
-		WorkToken token;
-		try {
-			token = scope.capture();
-		}
-		catch (RuntimeException ex) {
-			scope.close();
-			throw ex;
-		}
-		return new Admission() {
-
-			@Override
-			public void release() {
-				token.close();
-				scope.close();
-			}
-
-		};
+		return this.commandScope.capture()::close;
 	}
 
 	private interface Admission {

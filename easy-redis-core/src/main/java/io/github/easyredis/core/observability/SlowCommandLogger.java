@@ -22,11 +22,13 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.github.easyredis.core.config.SlowLogSettings;
+import io.github.easyredis.core.key.KeyMasker;
 
 /**
  * Bounded, asynchronous slow command log for one instance. The command hot path only
@@ -97,17 +99,43 @@ public final class SlowCommandLogger implements AutoCloseable {
 	 */
 	public boolean maybeLog(String command, Duration elapsed, String maskedKeyPattern) {
 		SlowLogSettings settings = this.settings;
-		if (this.closed || !settings.isEnabled() || elapsed.compareTo(settings.getThreshold()) < 0) {
+		if (!isSlow(settings, elapsed)) {
 			return false;
 		}
+		return maybeLogSlow(command, elapsed, settings, () -> maskedKeyPattern);
+	}
+
+	/**
+	 * Consider one logical key for slow logging without fingerprinting it on the normal
+	 * command path. The original key is used only inside the event-materialization
+	 * lambda, after threshold, sampling and rate-limit checks; the event receives the
+	 * same opaque {@code hash:xxxxxxxx} detail as the existing masked-detail path.
+	 * @param command short constant command label
+	 * @param elapsed client-side latency
+	 * @param logicalKey original logical key, never included in the event
+	 * @return {@code true} when the event passed threshold, sampling and rate limiting
+	 * and was handed to the dispatcher (or dropped-counted because the queue is full)
+	 */
+	public boolean maybeLogLogicalKey(String command, Duration elapsed, String logicalKey) {
+		SlowLogSettings settings = this.settings;
+		if (!isSlow(settings, elapsed)) {
+			return false;
+		}
+		return maybeLogSlow(command, elapsed, settings, () -> KeyMasker.fingerprint("hash", logicalKey));
+	}
+
+	private boolean isSlow(SlowLogSettings settings, Duration elapsed) {
+		return !this.closed && settings.isEnabled() && elapsed.compareTo(settings.getThreshold()) >= 0;
+	}
+
+	private boolean maybeLogSlow(String command, Duration elapsed, SlowLogSettings settings, Supplier<String> detail) {
 		if (settings.getSampleRate() < 1.0d && ThreadLocalRandomHolder.nextDouble() >= settings.getSampleRate()) {
 			return false;
 		}
 		if (!passRateLimit(command, settings)) {
 			return false;
 		}
-		SlowCommandEvent event = SlowCommandEvent.of(this.instanceName, command, elapsed, maskedKeyPattern,
-				Instant.now());
+		SlowCommandEvent event = SlowCommandEvent.of(this.instanceName, command, elapsed, detail.get(), Instant.now());
 		if (!this.queue.offer(event)) {
 			this.droppedCount.incrementAndGet();
 		}

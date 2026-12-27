@@ -22,6 +22,8 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -224,31 +226,39 @@ class StandaloneFaultInjectionContractIT {
 
 	@Test
 	void saturatedInFlightWindowRejectsNewWorkAndReturnsToBaseline() throws Exception {
-		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
-		CompletableFuture<String> first = CompletableFuture
-			.supplyAsync(() -> client.string().get("bp-key", String.class));
-		CompletableFuture<String> second = CompletableFuture
-			.supplyAsync(() -> client.string().get("bp-waiting", String.class));
+		ExecutorService executor = Executors.newFixedThreadPool(2);
 		try {
-			awaitGauge(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, 1);
-			awaitGauge(EasyRedisMeters.BACKPRESSURE_WAITING, 1);
-			assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES)).isPositive();
-			assertThatThrownBy(() -> client.string().get("bp-rejected", String.class))
-				.isInstanceOf(QueueFullException.class);
-			assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT)).isEqualTo(1);
+			environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+			// A single common-pool worker can run the blocking command and starve its
+			// waiter.
+			CompletableFuture<String> first = CompletableFuture
+				.supplyAsync(() -> client.string().get("bp-key", String.class), executor);
+			CompletableFuture<String> second = CompletableFuture
+				.supplyAsync(() -> client.string().get("bp-waiting", String.class), executor);
+			try {
+				awaitGauge(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, 1);
+				awaitGauge(EasyRedisMeters.BACKPRESSURE_WAITING, 1);
+				assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES)).isPositive();
+				assertThatThrownBy(() -> client.string().get("bp-rejected", String.class))
+					.isInstanceOf(QueueFullException.class);
+				assertThat(gaugeValue(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT)).isEqualTo(1);
+			}
+			finally {
+				recoverProxy();
+			}
+			assertThat(first.get(5, TimeUnit.SECONDS)).isNull();
+			assertThat(second.get(5, TimeUnit.SECONDS)).isNull();
+			assertThat(backpressure.getWaitingCallers()).isZero();
+			assertThat(backpressure.getQueuedBytes()).isZero();
+			awaitGauge(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, 0);
+			awaitGauge(EasyRedisMeters.BACKPRESSURE_WAITING, 0);
+			awaitGauge(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES, 0);
+			client.string().set("bp-recovered", "ok");
+			assertThat(client.string().get("bp-recovered", String.class)).isEqualTo("ok");
 		}
 		finally {
-			recoverProxy();
+			executor.shutdownNow();
 		}
-		assertThat(first.get(5, TimeUnit.SECONDS)).isNull();
-		assertThat(second.get(5, TimeUnit.SECONDS)).isNull();
-		assertThat(backpressure.getWaitingCallers()).isZero();
-		assertThat(backpressure.getQueuedBytes()).isZero();
-		awaitGauge(EasyRedisMeters.BACKPRESSURE_IN_FLIGHT, 0);
-		awaitGauge(EasyRedisMeters.BACKPRESSURE_WAITING, 0);
-		awaitGauge(EasyRedisMeters.BACKPRESSURE_QUEUED_BYTES, 0);
-		client.string().set("bp-recovered", "ok");
-		assertThat(client.string().get("bp-recovered", String.class)).isEqualTo("ok");
 	}
 
 	@Test

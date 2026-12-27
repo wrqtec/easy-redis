@@ -270,6 +270,7 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 		this.healthChecker = new LettuceRedisHealthChecker(factory, config.getHealthCheck());
 		this.shutdownDrainTimeout = config.getShutdown().getDrainTimeout();
 		List<NamedCloseable> ingressStoppers = Arrays.asList(
+				NamedCloseable.of("command-work-scope", this.executor::close),
 				NamedCloseable.of("pub-sub-subscriptions", this.pubSubOps::close),
 				NamedCloseable.of("scan-sessions", this.scanManager::close),
 				NamedCloseable.of("hot-key-detector", this.hotKeyDetector::close),

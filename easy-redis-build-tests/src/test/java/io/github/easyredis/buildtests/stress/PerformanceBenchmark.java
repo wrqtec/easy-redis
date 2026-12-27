@@ -292,7 +292,7 @@ public final class PerformanceBenchmark {
 		return (version != null) ? version : "unknown";
 	}
 
-	private static String value(int bytes) {
+	static String value(int bytes) {
 		char[] chars = new char[bytes];
 		Arrays.fill(chars, 'v');
 		return new String(chars);
