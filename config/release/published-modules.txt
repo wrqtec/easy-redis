@@ -1,0 +1,39 @@
+# Copyright 2026 easy-redis contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ADR-30 (2026-12-23): all three Boot generation starters are supported 2.x
+# publications. Boot 4 is recommended for new applications, not an exclusive line.
+# This file is the single source of truth for scripts/verify-api-compatibility.sh,
+# scripts/verify-reproducible.sh and the release/SBOM build commands in
+# .github/workflows/{pr,nightly,release}.yml. Release builds select these modules
+# as "-pl .,<this list> -am": the root parent POM is published too, and -am pulls
+# in the non-published build closure (e.g. easy-redis-test-support).
+easy-redis-bom
+easy-redis-core
+easy-redis-serializer-jackson
+easy-redis-serializer-fastjson2
+easy-redis-serializer-kryo
+easy-redis-autoconfigure-boot2
+easy-redis-spring-boot2-starter
+easy-redis-autoconfigure-boot3
+easy-redis-spring-boot3-starter
+easy-redis-autoconfigure-boot4
+easy-redis-spring-boot4-starter
+easy-redis-lock
+easy-redis-ratelimit
+easy-redis-idempotency
+easy-redis-bloom
+easy-redis-resilience4j
+easy-redis-cache
+easy-redis-monitor

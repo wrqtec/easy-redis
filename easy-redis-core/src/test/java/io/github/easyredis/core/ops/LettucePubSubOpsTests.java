@@ -261,6 +261,12 @@ class LettucePubSubOpsTests {
 		assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
 		assertThat(payloads).containsExactly("m1", "m2", "m3");
 		assertThat(threads).allMatch(name -> name.contains("pubsub"));
+		// The listener counts down before deliver() increments its successful-delivery
+		// metric.
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (ops.getDeliveredMessageCount() < 3 && System.nanoTime() < deadline) {
+			Thread.sleep(10);
+		}
 		assertThat(ops.getDeliveredMessageCount()).isEqualTo(3);
 	}
 
@@ -413,6 +419,12 @@ class LettucePubSubOpsTests {
 		assertThat(errors).hasSize(1);
 		assertThat(errors.get(0)).hasMessageContaining("boom");
 		assertThat(ops.getListenerErrorCount()).isEqualTo(1);
+		// The listener counts down before deliver() increments its successful-delivery
+		// metric.
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+		while (ops.getDeliveredMessageCount() < 1 && System.nanoTime() < deadline) {
+			Thread.sleep(10);
+		}
 		assertThat(ops.getDeliveredMessageCount()).isEqualTo(1);
 	}
 

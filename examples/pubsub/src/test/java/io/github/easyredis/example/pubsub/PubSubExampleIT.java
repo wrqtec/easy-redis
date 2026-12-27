@@ -44,12 +44,12 @@ class PubSubExampleIT {
 			RedisEndpoint endpoint = environment.getTopology().getSeedEndpoint();
 			try (ConfigurableApplicationContext context = new SpringApplicationBuilder(PubSubApplication.class)
 				.web(WebApplicationType.NONE)
-				.properties("spring.main.banner-mode=off",
-						"easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())
-				.run()) {
+				.run("--spring.main.banner-mode=off",
+						"--easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())) {
 				NotificationListener listener = context.getBean(NotificationListener.class);
 				assertThat(listener.awaitFirst(10_000)).as("greeting delivered to the @RedisListener method").isTrue();
-				assertThat(listener.received()).contains("greetings from the pubsub example");
+				assertThat(listener.received())
+					.anySatisfy((payload) -> assertThat(payload).contains("greetings from the pubsub example"));
 			}
 		}
 	}

@@ -23,7 +23,11 @@ import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.config.CapacitySettings;
+import io.github.easyredis.core.config.HotKeySettings;
 import io.github.easyredis.core.config.MetricsSettings;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
+import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.key.KeyPrefixStrategy;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,8 +89,8 @@ class MicrometerEasyRedisMetricsTests {
 
 	@Test
 	void percentileHistogramPublishesRealBuckets() {
-		io.micrometer.prometheus.PrometheusMeterRegistry prometheusRegistry = new io.micrometer.prometheus.PrometheusMeterRegistry(
-				io.micrometer.prometheus.PrometheusConfig.DEFAULT);
+		io.micrometer.prometheusmetrics.PrometheusMeterRegistry prometheusRegistry = new io.micrometer.prometheusmetrics.PrometheusMeterRegistry(
+				io.micrometer.prometheusmetrics.PrometheusConfig.DEFAULT);
 		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(prometheusRegistry, "orders",
 				MetricsSettings.builder().percentileHistogram(true).build());
 		metrics.recordCommand("string.get", CommandOutcome.SUCCESS, Duration.ofMillis(3));
@@ -106,6 +110,15 @@ class MicrometerEasyRedisMetricsTests {
 				MetricsSettings.builder().enabled(false).build());
 		metrics.recordCommand("string.get", CommandOutcome.SUCCESS, Duration.ofMillis(3));
 		metrics.recordSlowCommand("string.get");
+		metrics.recordRateLimitRejection();
+		metrics.recordRateLimitFailure();
+		metrics.recordRateLimitFailOpen();
+		metrics.recordRateLimitClockRollback();
+		metrics.recordGenerationRetirement("expired");
+		metrics.recordGenerationResourceExpired("scan");
+		metrics.recordPubSubResubscribe("failure", Duration.ofMillis(1));
+		metrics.bindGenerationGauges("orders", () -> 1, () -> 2L);
+		metrics.bindHotKeyGauges("orders", enabledHotKeys());
 		assertThat(this.registry.getMeters()).isEmpty();
 	}
 
@@ -169,9 +182,87 @@ class MicrometerEasyRedisMetricsTests {
 	}
 
 	@Test
+	void rateLimitCountersUseOnlyTheInstanceTag() {
+		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
+				MetricsSettings.defaults());
+		metrics.recordRateLimitRejection();
+		metrics.recordRateLimitFailure();
+		metrics.recordRateLimitFailOpen();
+		metrics.recordRateLimitClockRollback();
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_REJECTED).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAILURES).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAIL_OPEN).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_CLOCK_ROLLBACK).counter().count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.RATELIMIT_FAIL_OPEN).counter().getId().getTags())
+			.containsExactly(io.micrometer.core.instrument.Tag.of(EasyRedisMeters.TAG_INSTANCE, "orders"));
+	}
+
+	@Test
+	void generationMetersRecordBoundedLifecycleOutcomes() {
+		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
+				MetricsSettings.defaults());
+		AtomicInteger retiring = new AtomicInteger(2);
+		AtomicInteger leases = new AtomicInteger(3);
+		metrics.bindGenerationGauges("orders", retiring::get, leases::get);
+		metrics.recordGenerationRetirement("expired");
+		metrics.recordGenerationResourceExpired("scan");
+		metrics.recordPubSubResubscribe("success", Duration.ofMillis(7));
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_RETIRING).gauge().value()).isEqualTo(2.0d);
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_LEASES).gauge().value()).isEqualTo(3.0d);
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_RETIREMENTS)
+			.tags(EasyRedisMeters.TAG_OUTCOME, "expired")
+			.counter()
+			.count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.GENERATION_RESOURCE_EXPIRED)
+			.tags(EasyRedisMeters.TAG_RESOURCE, "scan")
+			.counter()
+			.count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.PUBSUB_RESUBSCRIBE)
+			.tags(EasyRedisMeters.TAG_OUTCOME, "success")
+			.counter()
+			.count()).isEqualTo(1.0d);
+		assertThat(this.registry.get(EasyRedisMeters.PUBSUB_RESUBSCRIBE_GAP)
+			.tags(EasyRedisMeters.TAG_OUTCOME, "success")
+			.timer()
+			.totalTime(java.util.concurrent.TimeUnit.MILLISECONDS)).isEqualTo(7.0d);
+	}
+
+	@Test
+	void hotKeyMetersExposeOnlyInstanceTagsAndNoRawKeys() {
+		MicrometerEasyRedisMetrics metrics = new MicrometerEasyRedisMetrics(this.registry, "orders",
+				MetricsSettings.defaults());
+		try (HotKeyDetector hotKeys = enabledHotKeys()) {
+			KeyCodec codec = KeyCodec.of(KeyPrefixStrategy.fixed("private:"), "channels:");
+			hotKeys.record(codec, "customer-secret-name");
+			hotKeys.record(codec, "customer-secret-name");
+			metrics.bindHotKeyGauges("orders", hotKeys);
+
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_COMMANDS).functionCounter().count()).isEqualTo(2);
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_SAMPLED).functionCounter().count()).isEqualTo(2);
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_DROPPED).functionCounter().count()).isZero();
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_TRACKED).gauge().value()).isEqualTo(1);
+			assertThat(this.registry.get(EasyRedisMeters.HOTKEY_TOPN).gauge().value()).isEqualTo(1);
+			assertThat(this.registry.getMeters()).allSatisfy(meter -> {
+				assertThat(meter.getId().getTags())
+					.containsExactly(io.micrometer.core.instrument.Tag.of(EasyRedisMeters.TAG_INSTANCE, "orders"));
+				assertThat(meter.getId().getTags().toString()).doesNotContain("customer-secret-name");
+			});
+		}
+	}
+
+	@Test
 	void constructorRejectsNullRegistry() {
 		org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
 			.isThrownBy(() -> new MicrometerEasyRedisMetrics(null, "orders", MetricsSettings.defaults()));
+	}
+
+	private static HotKeyDetector enabledHotKeys() {
+		return new HotKeyDetector(HotKeySettings.builder()
+			.enabled(true)
+			.sampleRate(1)
+			.minSampleCount(1)
+			.hmacSecret("0123456789abcdef-test-secret".toCharArray())
+			.build());
 	}
 
 }

@@ -17,6 +17,7 @@ package io.github.easyredis.core.observability;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -40,7 +41,7 @@ public final class SlowCommandLogger implements AutoCloseable {
 
 	private static final Logger log = LoggerFactory.getLogger(SlowCommandLogger.class);
 
-	private final SlowLogSettings settings;
+	private volatile SlowLogSettings settings;
 
 	private final String instanceName;
 
@@ -76,6 +77,15 @@ public final class SlowCommandLogger implements AutoCloseable {
 	}
 
 	/**
+	 * Replace the immutable hot-updateable logging settings. The bounded queue itself is
+	 * deliberately unchanged.
+	 * @param settings validated candidate settings
+	 */
+	public void updateSettings(SlowLogSettings settings) {
+		this.settings = Objects.requireNonNull(settings, "settings");
+	}
+
+	/**
 	 * Consider one command for slow logging. Cheap and non-blocking; safe to call from
 	 * any thread including event loops.
 	 * @param command short constant command label
@@ -86,14 +96,14 @@ public final class SlowCommandLogger implements AutoCloseable {
 	 * and was handed to the dispatcher (or dropped-counted because the queue is full)
 	 */
 	public boolean maybeLog(String command, Duration elapsed, String maskedKeyPattern) {
-		if (this.closed || !this.settings.isEnabled() || elapsed.compareTo(this.settings.getThreshold()) < 0) {
+		SlowLogSettings settings = this.settings;
+		if (this.closed || !settings.isEnabled() || elapsed.compareTo(settings.getThreshold()) < 0) {
 			return false;
 		}
-		if (this.settings.getSampleRate() < 1.0d
-				&& ThreadLocalRandomHolder.nextDouble() >= this.settings.getSampleRate()) {
+		if (settings.getSampleRate() < 1.0d && ThreadLocalRandomHolder.nextDouble() >= settings.getSampleRate()) {
 			return false;
 		}
-		if (!passRateLimit(command)) {
+		if (!passRateLimit(command, settings)) {
 			return false;
 		}
 		SlowCommandEvent event = SlowCommandEvent.of(this.instanceName, command, elapsed, maskedKeyPattern,
@@ -123,8 +133,8 @@ public final class SlowCommandLogger implements AutoCloseable {
 		}
 	}
 
-	private boolean passRateLimit(String command) {
-		long minIntervalNanos = this.settings.getMinIntervalPerCommand().toNanos();
+	private boolean passRateLimit(String command, SlowLogSettings settings) {
+		long minIntervalNanos = settings.getMinIntervalPerCommand().toNanos();
 		if (minIntervalNanos <= 0) {
 			return true;
 		}

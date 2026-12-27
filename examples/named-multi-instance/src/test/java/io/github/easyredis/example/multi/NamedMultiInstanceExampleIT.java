@@ -47,9 +47,8 @@ class NamedMultiInstanceExampleIT {
 			try (ConfigurableApplicationContext context = new SpringApplicationBuilder(
 					NamedMultiInstanceApplication.class)
 				.web(WebApplicationType.NONE)
-				.properties("spring.main.banner-mode=off", "easy.redis.instances.cache.nodes=" + nodes,
-						"easy.redis.instances.analytics.nodes=" + nodes)
-				.run()) {
+				.run("--spring.main.banner-mode=off", "--easy.redis.instances.cache.nodes=" + nodes,
+						"--easy.redis.instances.analytics.nodes=" + nodes)) {
 				EasyRedisClient cache = context.getBean("cacheRedisClient", EasyRedisClient.class);
 				EasyRedisClient analytics = context.getBean("analyticsRedisClient", EasyRedisClient.class);
 				assertThat(cache.string().get("hot", String.class)).isEqualTo("from-cache");

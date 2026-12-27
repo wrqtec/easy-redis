@@ -30,16 +30,21 @@ import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.health.LettuceRedisHealthChecker;
 import io.github.easyredis.core.health.RedisHealthChecker;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.key.KeyCodec;
 import io.github.easyredis.core.lifecycle.EasyRedisShutdownCoordinator;
 import io.github.easyredis.core.lifecycle.NamedCloseable;
 import io.github.easyredis.core.lifecycle.ShutdownReport;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.observability.EasyRedisObservation;
 import io.github.easyredis.core.observability.SlowCommandListener;
 import io.github.easyredis.core.observability.SlowCommandLogger;
 import io.github.easyredis.core.policy.BigKeyPolicy;
 import io.github.easyredis.core.policy.BigKeyWarningListener;
 import io.github.easyredis.core.policy.TtlPolicy;
+import io.github.easyredis.core.refresh.EasyRedisInstanceRefresher;
+import io.github.easyredis.core.resilience.RedisCommandExecutor;
 import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scan.ScanManager;
@@ -55,7 +60,7 @@ import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
  *
  * @author Easy Redis contributors
  */
-public final class DefaultEasyRedisClient implements EasyRedisClient {
+public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisInstanceRefresher {
 
 	private final EasyRedisConnectionFactory factory;
 
@@ -117,6 +122,10 @@ public final class DefaultEasyRedisClient implements EasyRedisClient {
 
 	private final Duration shutdownDrainTimeout;
 
+	private final EasyRedisMetrics metrics;
+
+	private final HotKeyDetector hotKeyDetector;
+
 	private volatile ShutdownReport shutdownReport;
 
 	private final AtomicBoolean closed = new AtomicBoolean();
@@ -159,6 +168,55 @@ public final class DefaultEasyRedisClient implements EasyRedisClient {
 			EasyRedisSerializer serializer, WorkScopeManager scopeManager, BackpressureGuard backpressure,
 			RetrySettings retrySettings, BigKeyWarningListener bigKeyWarningListener, EasyRedisMetrics metrics,
 			SlowCommandListener slowCommandListener) {
+		this(factory, config, keyCodec, serializer, scopeManager, backpressure, retrySettings, bigKeyWarningListener,
+				metrics, slowCommandListener, null);
+	}
+
+	/**
+	 * Create the facade with observability and an optional command decorator.
+	 * @param factory the shared connection factory, not owned by this client
+	 * @param config the resolved instance configuration
+	 * @param keyCodec the single key codec for every key
+	 * @param serializer the value serializer
+	 * @param scopeManager the per-instance work scope manager
+	 * @param backpressure the per-instance backpressure guard
+	 * @param retrySettings the retry defaults for retryable categories
+	 * @param bigKeyWarningListener listener for big-key warnings
+	 * @param metrics the metrics facade, {@code null} for no-op metrics
+	 * @param slowCommandListener optional slow command listener
+	 * @param commandExecutor optional resilience decorator, {@code null} for direct
+	 * execution
+	 */
+	public DefaultEasyRedisClient(EasyRedisConnectionFactory factory, EasyRedisInstanceConfig config, KeyCodec keyCodec,
+			EasyRedisSerializer serializer, WorkScopeManager scopeManager, BackpressureGuard backpressure,
+			RetrySettings retrySettings, BigKeyWarningListener bigKeyWarningListener, EasyRedisMetrics metrics,
+			SlowCommandListener slowCommandListener, RedisCommandExecutor commandExecutor) {
+		this(factory, config, keyCodec, serializer, scopeManager, backpressure, retrySettings, bigKeyWarningListener,
+				metrics, slowCommandListener, commandExecutor, EasyRedisObservation.noop());
+	}
+
+	/**
+	 * Create the facade with observability and an optional command decorator.
+	 * @param factory the shared connection factory, not owned by this client
+	 * @param config the resolved instance configuration
+	 * @param keyCodec the single key codec for every key
+	 * @param serializer the value serializer
+	 * @param scopeManager the per-instance work scope manager
+	 * @param backpressure the per-instance backpressure guard
+	 * @param retrySettings the retry defaults for retryable categories
+	 * @param bigKeyWarningListener listener for big-key warnings
+	 * @param metrics the metrics facade, {@code null} for no-op metrics
+	 * @param slowCommandListener optional slow command listener
+	 * @param commandExecutor optional resilience decorator, {@code null} for direct
+	 * execution
+	 * @param observation command observation facade, {@code null} for
+	 * {@link EasyRedisObservation#noop()}
+	 */
+	public DefaultEasyRedisClient(EasyRedisConnectionFactory factory, EasyRedisInstanceConfig config, KeyCodec keyCodec,
+			EasyRedisSerializer serializer, WorkScopeManager scopeManager, BackpressureGuard backpressure,
+			RetrySettings retrySettings, BigKeyWarningListener bigKeyWarningListener, EasyRedisMetrics metrics,
+			SlowCommandListener slowCommandListener, RedisCommandExecutor commandExecutor,
+			EasyRedisObservation observation) {
 		this.factory = factory;
 		this.scopeManager = scopeManager;
 		this.factoryCapacity = config.getCapacity();
@@ -172,10 +230,14 @@ public final class DefaultEasyRedisClient implements EasyRedisClient {
 		this.bigKeyPolicy = config.getBigKeyPolicy();
 		this.bigKeyWarningListener = bigKeyWarningListener;
 		EasyRedisMetrics effectiveMetrics = (metrics != null) ? metrics : EasyRedisMetrics.noop();
+		this.metrics = effectiveMetrics;
 		effectiveMetrics.bindBackpressureGauges(config.getName(), backpressure);
 		this.slowCommandLogger = new SlowCommandLogger(config.getSlowLog(), config.getName(), slowCommandListener);
+		this.hotKeyDetector = new HotKeyDetector(config.getHotKey());
+		effectiveMetrics.bindHotKeyGauges(config.getName(), this.hotKeyDetector);
 		LettuceCommandExecutor executor = new LettuceCommandExecutor(factory, backpressure, scopeManager, retrySettings,
-				config.getCommandTimeout(), effectiveMetrics, this.slowCommandLogger);
+				config.getCommandTimeout(), effectiveMetrics, this.slowCommandLogger, commandExecutor, observation,
+				this.hotKeyDetector);
 		this.executor = executor;
 		this.stringOps = new LettuceStringOps(config.getName(), config.getMode(), this.crossSlotPolicy, keyCodec,
 				serializer, config.getTtlPolicy(), config.getBigKeyPolicy(), bigKeyWarningListener, executor);
@@ -210,6 +272,7 @@ public final class DefaultEasyRedisClient implements EasyRedisClient {
 		List<NamedCloseable> ingressStoppers = Arrays.asList(
 				NamedCloseable.of("pub-sub-subscriptions", this.pubSubOps::close),
 				NamedCloseable.of("scan-sessions", this.scanManager::close),
+				NamedCloseable.of("hot-key-detector", this.hotKeyDetector::close),
 				NamedCloseable.of("slow-command-logger", this.slowCommandLogger::close));
 		this.shutdownCoordinator = new EasyRedisShutdownCoordinator(config.getName(), scopeManager, ingressStoppers,
 				Collections.emptyList());
@@ -331,8 +394,39 @@ public final class DefaultEasyRedisClient implements EasyRedisClient {
 	}
 
 	@Override
+	public HotKeyView hotKeys() {
+		return this.hotKeyDetector;
+	}
+
+	@Override
+	public EasyRedisMetrics metrics() {
+		return this.metrics;
+	}
+
+	@Override
 	public RedisHealthChecker healthChecker() {
 		return this.healthChecker;
+	}
+
+	@Override
+	public void apply(EasyRedisInstanceConfig previous, EasyRedisInstanceConfig candidate) {
+		if (this.closed.get()) {
+			throw new IllegalStateException("Cannot refresh closed client '" + getInstanceName() + "'");
+		}
+		if (!previous.getCommandTimeout().equals(candidate.getCommandTimeout())) {
+			this.executor.updateCommandTimeout(candidate.getCommandTimeout());
+			this.factory.updateCommandTimeout(candidate.getCommandTimeout());
+		}
+		this.slowCommandLogger.updateSettings(candidate.getSlowLog());
+	}
+
+	@Override
+	public void rollback(EasyRedisInstanceConfig previous, EasyRedisInstanceConfig candidate) {
+		if (!previous.getCommandTimeout().equals(candidate.getCommandTimeout())) {
+			this.factory.updateCommandTimeout(previous.getCommandTimeout());
+			this.executor.updateCommandTimeout(previous.getCommandTimeout());
+		}
+		this.slowCommandLogger.updateSettings(previous.getSlowLog());
 	}
 
 	@Override

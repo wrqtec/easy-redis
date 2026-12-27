@@ -16,27 +16,90 @@
     limitations under the License.
 
 -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <parent><groupId>io.github.easyredis</groupId><artifactId>easy-redis-parent</artifactId><version>${revision}</version></parent>
+    <parent>
+        <groupId>io.github.easyredis</groupId>
+        <artifactId>easy-redis-parent</artifactId>
+        <version>${revision}</version>
+    </parent>
     <artifactId>easy-redis-spring-boot3-starter</artifactId>
     <name>Easy Redis Spring Boot 3 Starter</name>
     <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection combine.self="override">scm:git:https://github.com/${owner}/easy-redis.git</connection>
-        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git</developerConnection>
+        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git
+        </developerConnection>
         <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     </scm>
-    <properties><automatic.module.name>io.github.easyredis.starter.boot3</automatic.module.name><maven.compiler.release>17</maven.compiler.release></properties>
+    <properties>
+        <automatic.module.name>io.github.easyredis.starter.boot3</automatic.module.name>
+        <maven.compiler.release>17</maven.compiler.release>
+    </properties>
     <dependencyManagement>
-        <dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-dependencies</artifactId><version>${spring-boot3.version}</version><type>pom</type><scope>import</scope></dependency></dependencies>
+        <dependencies>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>4.1.137.Final</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>2.21.7</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-bom</artifactId>
+                <version>1.15.12</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot3.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
     </dependencyManagement>
     <dependencies>
-        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-autoconfigure-boot3</artifactId><version>${revision}</version></dependency>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-serializer-jackson</artifactId><version>${revision}</version></dependency>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-lock</artifactId><version>${revision}</version></dependency>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-cache</artifactId><version>${revision}</version></dependency>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-monitor</artifactId><version>${revision}</version></dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-autoconfigure-boot3</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-serializer-jackson</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-lock</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-ratelimit</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-cache</artifactId>
+            <version>${revision}</version>
+        </dependency>
     </dependencies>
 </project>

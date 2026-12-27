@@ -7,12 +7,14 @@
 - 读者拒绝不在读白名单内的格式版本，**永不猜测**未知格式；
 - `s` 锁定 serializerId，禁止热切换序列化器（读到异构 id 直接报错）；
 - 缓存穿透 NULL 是带版本的专用 envelope（`"n":true`，见 `CacheNullEnvelope`），与缺失值、业务空对象、非法 null 输入严格区分；
-- 双格式 golden fixtures 随实现演进保留在各自模块测试中。
+- Jackson、Fastjson2、Kryo 各自在 `src/test/resources/compatibility/serializer-v1.properties` 保存固定 v1 envelope 字节；测试同时验证当前 writer 逐字节一致和当前 reader 直接读取静态样本。core 的 CacheNull 也有独立 v1 fixture，fixture 只能随代码评审显式更新，不能由测试自动重写。
+
+当前只有 v1 静态 golden；这不表示已经存在 v2 writer，也不表示跨 release 的旧读新写/新读旧、双格式滚动升级或降格式迁移已经执行。`scripts/verify-upgrade-compatibility.sh` 现可显式指定两个不同的完整 Git commit hash，以隔离 classpath 和真实 Standalone Redis 重跑 v1 双向读写、Boot3 expand-contract、混部与回滚；脚本不提供可能选错验证对的 `HEAD^/HEAD` 默认值。这些是 Git-revision artifacts 而非正式发布版本；实际结果和受影响历史制品的滚动升级阻断见 [发布验收记录](release.md)。真实 v2 迁移、其他 Redis 拓扑和预生产滚动发布仍未完成。
 
 ## 升级（expand-contract）
 
 1. **Expand（部署新读者）**：新版本先通过 `SerializerMigrationPolicy.migrating(writeVersion, readVersions, listener)` 打开迁移窗口——写入版本不变或升级，读白名单显式包含新旧两个版本。白名单必须包含写入版本，否则启动期配置校验失败。
-2. **观察**：`SerializerMigrationListener.onLegacyFormatRead` 指标（接入 Micrometer 后见 ER-130 指标目录）反映存量旧格式读取量；`onRejectedFormat` 反映被拒的未知格式。
+2. **观察**：由应用显式实现并接线 `SerializerMigrationListener`，把 `onLegacyFormatRead` 与 `onRejectedFormat` 回调转成 Micrometer 指标或审计事件，用于观察存量旧格式读取和未知格式拒绝。库不会自动注册这些 meter；没有 listener 接线时不得宣称迁移指标已经生效。
 3. **Contract（收敛）**：旧格式读取量归零并完成存量数据迁移（读改写）后，将读白名单收敛回 `strict(writeVersion)`。
 
 ## 回滚

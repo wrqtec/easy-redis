@@ -40,21 +40,29 @@ class PublishedArtifactContractTests {
 
 	private static final String EXPECTED_OWNER = requiredProperty("easyredis.build.owner");
 
+	/**
+	 * Supported 2.x publications; mirrors config/release/published-modules.txt (ADR-30).
+	 */
 	private static final List<String> PUBLISHED_MODULES = java.util.Arrays.asList("easy-redis-bom", "easy-redis-core",
 			"easy-redis-serializer-jackson", "easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo",
-			"easy-redis-autoconfigure-boot2", "easy-redis-autoconfigure-boot3", "easy-redis-spring-boot2-starter",
-			"easy-redis-spring-boot3-starter", "easy-redis-lock", "easy-redis-cache", "easy-redis-monitor");
+			"easy-redis-autoconfigure-boot2", "easy-redis-spring-boot2-starter", "easy-redis-autoconfigure-boot3",
+			"easy-redis-spring-boot3-starter", "easy-redis-autoconfigure-boot4", "easy-redis-spring-boot4-starter",
+			"easy-redis-lock", "easy-redis-ratelimit", "easy-redis-idempotency", "easy-redis-bloom",
+			"easy-redis-resilience4j", "easy-redis-cache", "easy-redis-monitor");
 
 	@Test
 	void bomManagesOnlyEasyRedisModules() throws Exception {
 		DocumentBuilderFactory factory = newDocumentBuilderFactory();
 		Document document = factory.newDocumentBuilder().parse(ROOT.resolve("easy-redis-bom/pom.xml").toFile());
 		NodeList nodes = document.getElementsByTagName("dependency");
-		assertThat(nodes.getLength()).isEqualTo(11);
+		// The BOM manages every published module except itself (ADR-30 scope).
+		assertThat(nodes.getLength()).isEqualTo(PUBLISHED_MODULES.size() - 1);
 		for (int index = 0; index < nodes.getLength(); index++) {
 			Element dependency = (Element) nodes.item(index);
 			assertThat(childText(dependency, "groupId")).isEqualTo(EXPECTED_GROUP_ID);
-			assertThat(childText(dependency, "artifactId")).startsWith("easy-redis-");
+			String artifactId = childText(dependency, "artifactId");
+			assertThat(artifactId).startsWith("easy-redis-");
+			assertThat(PUBLISHED_MODULES).as("BOM entry " + artifactId).contains(artifactId);
 		}
 	}
 
@@ -80,13 +88,27 @@ class PublishedArtifactContractTests {
 	@Test
 	void starterProductionSourcesContainOnlyPackageDocumentation() throws Exception {
 		for (String module : java.util.Arrays.asList("easy-redis-spring-boot2-starter",
-				"easy-redis-spring-boot3-starter")) {
+				"easy-redis-spring-boot3-starter", "easy-redis-spring-boot4-starter")) {
 			Path sources = ROOT.resolve(module).resolve("src/main/java");
 			try (Stream<Path> paths = Files.walk(sources)) {
 				List<Path> javaFiles = paths.filter((path) -> path.toString().endsWith(".java"))
 					.collect(Collectors.toList());
 				assertThat(javaFiles).isNotEmpty();
 				assertThat(javaFiles).allMatch((path) -> path.getFileName().toString().equals("package-info.java"));
+			}
+		}
+	}
+
+	@Test
+	void startersDoNotExposeTheMonitorTransitively() throws Exception {
+		for (String module : java.util.Arrays.asList("easy-redis-spring-boot2-starter",
+				"easy-redis-spring-boot3-starter", "easy-redis-spring-boot4-starter")) {
+			Document document = newDocumentBuilderFactory().newDocumentBuilder()
+				.parse(ROOT.resolve(module).resolve("pom.xml").toFile());
+			NodeList dependencies = directProjectDependencies(document);
+			for (int index = 0; index < dependencies.getLength(); index++) {
+				assertThat(childText((Element) dependencies.item(index), "artifactId")).as(module)
+					.isNotEqualTo("easy-redis-monitor");
 			}
 		}
 	}
@@ -194,6 +216,27 @@ class PublishedArtifactContractTests {
 		assertThat(bom).doesNotContain("easy-redis-test-support", "easy-redis-build-tests");
 	}
 
+	@Test
+	void publishedModuleListMatchesBomAndHasNoLocalDeploymentExclusion() throws Exception {
+		assertThat(Files.readAllLines(ROOT.resolve("config/release/published-modules.txt"))
+			.stream()
+			.map((line) -> line.replaceAll("#.*", "").trim())
+			.filter((line) -> !line.isEmpty())
+			.collect(Collectors.toList())).as("published-module list single source of truth")
+			.isEqualTo(PUBLISHED_MODULES);
+		String bom = new String(Files.readAllBytes(ROOT.resolve("easy-redis-bom/pom.xml")),
+				java.nio.charset.StandardCharsets.UTF_8);
+		for (String module : PUBLISHED_MODULES) {
+			if (!"easy-redis-bom".equals(module)) {
+				assertThat(bom).as("BOM must manage published " + module).contains(module);
+			}
+			Document document = newDocumentBuilderFactory().newDocumentBuilder()
+				.parse(ROOT.resolve(module).resolve("pom.xml").toFile());
+			NodeList skip = document.getDocumentElement().getElementsByTagName("maven.deploy.skip");
+			assertThat(skip.getLength()).as(module + " local deployment exclusion").isZero();
+		}
+	}
+
 	private static DocumentBuilderFactory newDocumentBuilderFactory() throws Exception {
 		DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
 		factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -202,6 +245,18 @@ class PublishedArtifactContractTests {
 		factory.setXIncludeAware(false);
 		factory.setExpandEntityReferences(false);
 		return factory;
+	}
+
+	private static NodeList directProjectDependencies(Document document) {
+		Element project = document.getDocumentElement();
+		NodeList containers = project.getElementsByTagName("dependencies");
+		for (int index = 0; index < containers.getLength(); index++) {
+			Element container = (Element) containers.item(index);
+			if (container.getParentNode() == project) {
+				return container.getElementsByTagName("dependency");
+			}
+		}
+		throw new AssertionError("Missing direct project dependencies");
 	}
 
 	private static String requiredProperty(String name) {

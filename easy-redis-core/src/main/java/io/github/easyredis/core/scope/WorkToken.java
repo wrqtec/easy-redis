@@ -43,6 +43,15 @@ public interface WorkToken extends AutoCloseable {
 	<T> T call(Callable<T> task) throws Exception;
 
 	/**
+	 * Whether this admitted work can still run. Long-lived consumers such as lock leases
+	 * poll this state to fail closed after their client generation has been retired.
+	 * @return true while the token is unconsumed and its owning scope is valid
+	 */
+	default boolean isValid() {
+		return true;
+	}
+
+	/**
 	 * Release this reference without running anything. Mandatory when the task was never
 	 * enqueued or was cancelled — an unreleased token blocks scope draining. Idempotent.
 	 */

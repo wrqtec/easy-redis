@@ -40,7 +40,7 @@ import org.springframework.core.annotation.AliasFor;
  * &#64;RedisListener("meta") void on(PubSubMessage message) { ... }
  * &#64;RedisListener("both") void on(OrderEvent event, PubSubMessage message) { ... }
  * </pre>
- *
+ * <p>
  * {@code String} and {@code byte[]} parameters receive the raw payload directly (UTF-8
  * decoded for {@code String}); any other parameter type — including parameterized types —
  * is decoded with the instance serializer, consistent with the codec assembly used by the

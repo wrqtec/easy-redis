@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-# Fail if any release JAR is unsigned or its OpenPGP signature does not verify.
+# Verify every release JAR/POM and the aggregate SBOM, not just a non-empty subset.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -26,8 +26,11 @@ command -v gpg >/dev/null 2>&1 || {
 }
 
 verified=0
-while IFS= read -r -d '' artifact; do
-  signature="${artifact}.asc"
+jars=0
+poms=0
+verify_artifact() {
+  local artifact="$1"
+  local signature="${artifact}.asc"
   if [[ ! -s "$signature" ]]; then
     printf 'Signature verification error: missing signature %s for %s\n' \
       "$signature" "$artifact" >&2
@@ -36,11 +39,30 @@ while IFS= read -r -d '' artifact; do
   printf 'Verifying %s\n' "$artifact"
   gpg --batch --verify "$signature" "$artifact"
   verified=$((verified + 1))
+}
+
+while IFS= read -r -d '' artifact; do
+  jars=$((jars + 1))
+  verify_artifact "$artifact"
 done < <(find "$ROOT_DIR" -type f -path '*/target/*.jar' \
   ! -name 'original-*.jar' -print0 | LC_ALL=C sort -z)
 
-[[ "$verified" -gt 0 ]] || {
-  printf 'Signature verification error: no release JARs found; refusing to report success.\n' >&2
+while IFS= read -r -d '' artifact; do
+  poms=$((poms + 1))
+  verify_artifact "$artifact"
+done < <(find "$ROOT_DIR" -type f -path '*/target/flattened-pom.xml' -print0 | LC_ALL=C sort -z)
+
+[[ "$jars" -gt 0 && "$poms" -gt 0 ]] || {
+  printf 'Signature verification error: release JAR/POM sets are incomplete (jars=%s, poms=%s).\n' \
+    "$jars" "$poms" >&2
   exit 1
 }
-printf 'PASS: verified OpenPGP signatures for %s release JARs.\n' "$verified"
+
+sbom="$ROOT_DIR/target/easy-redis-sbom.json"
+[[ -s "$sbom" ]] || {
+  printf 'Signature verification error: aggregate SBOM is missing: %s\n' "$sbom" >&2
+  exit 1
+}
+verify_artifact "$sbom"
+printf 'PASS: verified %s OpenPGP signatures (%s JARs, %s POMs, one aggregate SBOM).\n' \
+  "$verified" "$jars" "$poms"

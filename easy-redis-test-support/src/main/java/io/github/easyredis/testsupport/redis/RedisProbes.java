@@ -316,7 +316,7 @@ public final class RedisProbes {
 		try {
 			control.importing(target, slot, sourceId);
 			control.migrating(source, slot, targetId);
-			for (RedisNode node : topology.getNodes()) {
+			for (RedisNode node : topology.getNodes(RedisNodeRole.MASTER)) {
 				control.owner(node, slot, targetId);
 			}
 		}
@@ -337,7 +337,7 @@ public final class RedisProbes {
 	private static List<Throwable> recoverSlot(RedisTopology topology, int slot, String sourceId,
 			ReshardControl control) {
 		List<Throwable> failures = new ArrayList<>();
-		for (RedisNode node : topology.getNodes()) {
+		for (RedisNode node : topology.getNodes(RedisNodeRole.MASTER)) {
 			try {
 				control.stable(node, slot);
 			}
@@ -416,6 +416,10 @@ public final class RedisProbes {
 			return null;
 		}
 		String host = address.substring(0, colon);
+		int hostnameSeparator = field.indexOf(',');
+		if (hostnameSeparator >= 0 && hostnameSeparator + 1 < field.length()) {
+			host = field.substring(hostnameSeparator + 1);
+		}
 		if (host.startsWith("[") && host.endsWith("]")) {
 			host = host.substring(1, host.length() - 1);
 		}

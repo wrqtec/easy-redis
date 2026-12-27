@@ -1,13 +1,13 @@
-# easy-redis 告警 Runbook（CATALOG_VERSION=1）
+# easy-redis 告警 Runbook（CATALOG_VERSION=5）
 
 本文档是 `docs/observability/prometheus-alerts.yml` 中全部告警的处置手册。
 配套单元测试：`docs/observability/prometheus-alerts.tests.yml`（`promtool test rules` 可执行）。
 
 ## 指标契约与标签白名单纪律
 
-真值来源为 `easy-redis-core` 的 `EasyRedisMeters`（`CATALOG_VERSION=1`）。指标名与标签是稳定契约：
+真值来源为 `easy-redis-core` 的 `EasyRedisMeters`（`CATALOG_VERSION=5`）。指标名与标签是稳定契约：
 
-- 只允许三个标签：`instance`（逻辑实例名）、`command`（短常量命令标签，如 `string.get`）、`outcome`（`success|failure|unknown`）。
+- 只允许白名单标签：`instance`（逻辑实例名）、`command`（短常量命令标签）、`outcome`（固定结果枚举）、`resource`（固定资源枚举）。热 key 指标仅使用 `instance`。
 - **禁止**把 key、key 模式、异常消息、渠道名等高基数值放进标签；标签基数由白名单构造性约束。
 - Micrometer/Prometheus 导出约定：Timer `easyredis.command.duration` 导出为 `easyredis_command_duration_seconds_bucket/_count/_sum`；Counter 导出为 `*_total`；Gauge 保持原名。
 - 告警 expr 中引用的指标名与标签名由 Java 契约测试逐条校验，改动告警前必须先确认目录契约未变。
@@ -129,6 +129,16 @@
   - 对幂等命令：确认客户端幂等重放策略生效后按既定流程补偿。
   - 若 UNKNOWN 持续出现且伴随失败率上升：按 `EasyRedisCommandFailureRateCritical` 流程升级处置。
 
+### 幂等 EXPIRED_UNKNOWN 的人工对账
+
+`IdempotencyUnknownException` 或处理租约到期只表示结果未决，不能据此自动重放业务。处置顺序如下：
+
+1. 使用业务方登记的幂等 key 调用 `IdempotencyStore.find(key)`，取得当前 `IdempotencyRecord`。告警标签只有 instance/command/outcome，不包含 key；应用必须把异常中的 key 登记到受限的对账工单，日志不得记录 HMAC 密钥、请求指纹明文载荷或结果载荷。
+2. 若查询到 `EXPIRED_UNKNOWN`，先查业务数据库、消息或外部系统，确认该 owner/generation 对应的业务是否已提交。状态为 PROCESSING 或 SUCCESS 时不要执行 UNKNOWN 对账动作。
+3. **已确认业务提交**：以刚查询的完整 record 调用 `reconcileSuccess(expected)`，Lua 仅在 state、owner、generation、fingerprint 全部匹配时转为 SUCCESS_WITHOUT_RESULT。返回 false 表示记录已变化，必须重新查询，不得强行覆盖。
+4. **已确认业务未提交且允许重新申请**：调用 `discardUnknown(expected)` 删除该精确 UNKNOWN 记录和结果，再由新请求重新 acquire。无法确认业务未提交时禁止 discard。
+5. 结果 TTL 过期、serializer 不匹配或 SUCCESS_WITHOUT_RESULT 都不能重新执行业务；对账只恢复明确状态，不伪造结果重放。
+
 ## EasyRedisBackpressureSaturated
 
 - **级别**：warning
@@ -171,7 +181,7 @@
 - 对账步骤：
   1. 按标签确认 UNKNOWN 集中在哪个实例、哪个命令族、哪个时间窗。
   2. 用慢日志与该窗口的 p99 判断是否先出现延迟/超时（先慢后 UNKNOWN = 超时类；无慢日志直接 UNKNOWN = 连接/拓扑类）。
-  3. 对受影响的业务 key 做幂等性核对：读路径可直接重读校验；写路径依赖业务的幂等设计（v0.1 没有内置幂等框架，M2 幂等组件上线前由业务侧对账）。
+  3. 对受影响的业务 key 做幂等性核对：读路径可重读校验；写路径使用业务唯一约束、外部对账，或已接入的 `IdempotencyStore` 状态与结果回放。`IdempotencyUnknownException`、`EXPIRED_UNKNOWN` 严格按上文“幂等 EXPIRED_UNKNOWN 的人工对账”处理，禁止盲目自动重放。
   4. 若 UNKNOWN 伴随 readiness 变化或连接重建，按下节排查实例健康。
 
 ## Readiness 503 排查路径
@@ -196,16 +206,140 @@
 
 ---
 
-## 路线图（后续里程碑补充的告警）
+## ER-332 热 key 采样与治理
 
-指标目录当前为 v2（新增 `easyredis_pool_active`、`easyredis_pool_idle`、`easyredis_pubsub_subscriptions` 三个 gauge）；告警规则仍停留在 CATALOG_VERSION=1，是有意收敛——**本节仅作规划记录，告警规则中不得引用尚未接入告警的指标**：
+### 启用和确认采样质量
 
-- **连接池**：v2 已有活跃/空闲连接 gauge；"池耗尽/获取超时"告警先由 `EasyRedisBackpressureSaturated` 间接覆盖，后续评估是否基于 v2 gauge 增列直接告警（增列时同步提升告警 CATALOG_VERSION、补 promtool 测试）。
-- **Pub/Sub**：v2 已有订阅数 gauge；后续评估"订阅数异常下跌=监听掉线"告警。
-- **重连**：重连次数与重连状态指标上线后，补充"频繁重连/重连失败"告警。
-- **健康**：实例健康检查指标上线后，补充"实例不健康"告警，并与流量切换流程联动；当前实例健康由 readiness（上节）承载。
-- **锁 LOST**：分布式锁丢失指标上线后，补充 critical 级"锁丢失"告警（与 UNKNOWN 同级的强介入语义）。
-- **幂等 UNKNOWN**：幂等重放框架的未决命令指标上线后，细化 `EasyRedisCommandResultUnknown` 的按幂等性分级。
-- **审计失败**：审计日志写入失败指标上线后，补充"审计失败"告警（合规类，需独立通知渠道）。
+热 key 采样默认关闭。按命名实例启用，密钥必须来自环境变量或密钥管理服务，不得提交真实密钥：
 
-上述告警在对应评估完成、规则进入 `prometheus-alerts.yml` 后，再补充本 runbook 与 promtool 测试。
+```yaml
+easy:
+  redis:
+    instances:
+      orders:
+        hot-key:
+          enabled: true
+          sample-rate: 0.01
+          window: 10s
+          max-tracked-keys-per-bucket: 1024
+          top-n: 20
+          min-sample-count: 5
+          hmac-secret: ${EASY_REDIS_HOTKEY_HMAC_SECRET}
+```
+
+1. 用 `rate(easyredis_hotkey_commands_total[5m])` 与 `rate(easyredis_hotkey_sampled_total[5m])` 确认实际采样率符合预期；多 key 命令逐 key 计数，因此 commands 是 key 访问尝试，不是成功 Redis 命令数。
+2. 检查 `increase(easyredis_hotkey_dropped_total[5m])` 和 `easyredis_hotkey_tracked`。dropped 持续增长表示满桶拒绝了新身份，TopN 可能漏掉新热点；先降低采样率或按内存预算适度提高桶容量，不得改成无界 map。
+3. 通过对应 `EasyRedisClient.hotKeys().snapshot()` 获取窗口 TopN。条目只有物理 key 的 HMAC-SHA-256、样本数和估算次数；估算不是精确 QPS，不能用于计费或对账。框架不提供原始 key 反映射，也不提供公开 HTTP 查询端点。
+4. 必须定位业务 key 时，由获授权的应用在受限环境用相同 secret、动态 namespace 和候选物理 key 计算 HMAC 对照。不得把 secret 或候选明文 key 写进日志、指标、告警或工单。
+
+### 本地缓存止血
+
+- 仅用于读远多于写、可接受短窗口旧值的数据；设置短 TTL、最大条目数和单飞/请求合并，避免把 Redis 热点转移成无界本地内存或回源风暴。
+- 写后失效可使用既有缓存版本事件，但要明确跨进程传播延迟；强一致读、库存扣减、分布式锁和幂等记录不得直接改成普通本地缓存。
+- 上线前后对比 Redis commands、应用堆内存、缓存命中率和数据陈旧窗口。出现版本不一致时先关闭本地缓存回退到原读取路径，不用延长 TTL 掩盖问题。
+
+### 拆 key 与回退
+
+- 把单个大值/集合按稳定业务维度拆成有界分片，例如 `{user:42}:profile:0..15`；读取方并行或按需取分片，写入方记录分片版本，避免读到半批新值。
+- Cluster 下 hash tag 会决定 slot：保留同一 tag 可维持单 slot 和 Lua/事务边界，但不能分散该 slot 的 Redis 节点热点；去掉 tag 可分散节点压力，却可能引入 cross-slot、部分失败和失去 Lua/事务原子性。必须先检查 `CrossSlotPolicy` 与现有脚本，不得把拆 key 当成纯配置变更。
+- 分片数必须有界并预先评估 key 总量、请求 fan-out 和回源压力。灰度期间双读校验，停止双写后再按业务 TTL/迁移计划清理旧 key；回退时恢复单 key 读写并以版本对账，不能直接删除唯一新数据。
+
+### 开销基准入口
+
+`HotKeyDetectorBenchmark` 是无额外依赖、显式 opt-in 的检测器微基准，不作为 JMH 级性能证明。可复现命令：
+
+```bash
+./mvnw -pl easy-redis-core -Dtest=HotKeyDetectorBenchmark \
+  -Deasyredis.hotkey.benchmark=true test
+```
+
+每次记录 JDK、操作系统、迭代次数以及 disabled / 1% / 100% 的 ops/s、ns/op、bytes/op 和相对 disabled 的额外分配。实际发布验收值见本节下方的验收记录；换机器或算法后必须重新测量，不能沿用旧数字。
+
+**2026-12-09 本机单次记录**：Windows 11 Pro、Oracle JDK 17.0.18，每模式预热 100,000 次、测量 1,000,000 次，64 个固定长度候选 key。以下只测 `HotKeyDetector.record` 的 key 观测路径，不包含 Redis I/O、命令执行器、Micrometer scrape 或 GC 的端到端成本：
+
+| 模式 | ops/s | ns/op | bytes/op | 相对 disabled 额外 bytes/op |
+|---|---:|---:|---:|---:|
+| disabled | 351,852,503 | 2.84 | 0.00 | 0.00 |
+| sample-rate=0.01 | 32,356,805 | 30.91 | 5.54 | 5.54 |
+| sample-rate=1.0 | 2,390,325 | 418.35 | 536.00 | 536.00 |
+
+该次 1% 模式含预热共采样 10,890 次，100% 模式采样 1,100,000 次。单次纳秒级结果容易受 JIT、CPU 调度和 ThreadMXBean 分配统计影响，只能作为本次实现的回归基线，不是跨机器 SLA。
+
+---
+
+## M4 本地看板与 Grafana 语义
+
+本地 `/easy-redis/monitor` SPA 与 Grafana 读取同一个 Micrometer registry 中的 `easyredis.*` 指标定义，但采集和聚合路径不同，不能把两个页面的曲线直接当作同一语义：
+
+- SPA 由 `ClientMetricsMonitor` 单进程采样，保留默认30分钟有界趋势；显示 `PROCESS_INSTANCE`、application、pod 和 scrapeTime。Counter/Timer 序列返回相邻样本 delta，并在 registry reset 时标记，Gauge 保留当前值。
+- SPA 的慢命令和热 key 来自本地 `SlowCommandLogger` 与 `HotKeyView`；热 key 只显示带密钥 HMAC，原始 key 不进入 REST、Prometheus 标签或日志。
+- Grafana 从 Prometheus 的较长留存和跨进程样本计算 rate、increase 和 `histogram_quantile`；它使用 `docs/meter-catalog.md` 中同一名称和标签白名单，不读取本地 SPA 趋势缓存。
+- 服务端 INFO/Cluster/Sentinel 快照由 `ServerMonitorGroup` 采集，是本地 REST DTO，不是另一套 Prometheus meter 定义；超时或字段缺失会显示 STALE/partial，不能当作零值。
+
+因此本地 SPA 适合进程内近期排障，Grafana 适合跨实例历史趋势。比较两者前先核对时间窗口、实例范围、scrapeTime 和聚合方式。
+
+## Generation 退役与 Pub/Sub 重建
+
+- `easyredis_generation_retiring` 非零或 `easyredis_generation_leases` 持续增长：检查未结束的 SCAN、Scope、Pub/Sub 订阅以及旧 client close 是否受调用超时影响。
+- `easyredis_generation_retirements_total{outcome="expired"}` 表示超过 maxRetention 的有界退出，不等于资源关闭失败；结合 activeReferences、线程基线和真实资源退出测试判断。
+- `easyredis_generation_resource_expired_total{resource="pubsub"}` 或 `easyredis_pubsub_resubscribe_total{outcome="failure"}` 增长：旧订阅已失效，失败时消息丢失窗口仍未结束，下一次 generation 发布会重试；调用方必须保留可重放的消息来源或补偿流程。
+- `easyredis_pubsub_resubscribe_gap_seconds` 只表示一次重建尝试耗时；success 近似已确认的中断窗口，failure 不能当成完整丢失窗口或丢消息条数。
+- `resource="scan"` 失效后必须用新游标重新扫描，旧游标跨代恢复会 fail-fast；`scope`/`other` 失效需要捕获新的 WorkToken。
+
+对应设计与真实故障验收见 `docs/design.md` 的 ER-331、ER-334 注记。
+
+---
+
+## ER-224 Grafana 与 Prometheus 部署
+
+ER-224 提供独立的 meter-catalog v5 看板与组件告警，不改变本文件前面针对
+`docs/observability/prometheus-alerts.yml` 既有告警的处置说明：
+
+- Grafana 看板：`deploy/grafana/easy-redis-dashboard.json`。
+- Prometheus 告警：`deploy/prometheus/easy-redis-alerts.yml`。
+- 样本序列与触发/非触发表达式测试：`deploy/prometheus/easy-redis-alerts.tests.yml`。
+- 完整 panel、规则清单和校验结果：`deploy/README.md`。
+
+部署步骤：
+
+1. 在 Grafana 选择 **Dashboards → New → Import**，导入 JSON，选择 Prometheus 数据源。看板的
+   `DS_PROMETHEUS` 变量用于切换数据源，`instance` 变量支持单选、多选与 All；查询只按
+   `instance`、`command`、`outcome`、`resource` 聚合，不提供 key 或通道筛选。
+2. 将 `easy-redis-alerts.yml` 复制到 Prometheus 规则目录，并加入主配置的 `rule_files`。例如
+   `/etc/prometheus/rules/easy-redis-alerts.yml`。告警阈值是初始基线，应结合业务容量与 SLO 评审，
+   不要把限流拒绝速率当作总请求拒绝百分比。
+3. 在仓库根目录执行 `node scripts/verify-dashboard.js --promtool /path/to/promtool`，分别校验
+   Dashboard JSON、指标/标签白名单、告警 YAML/PromQL、全部看板查询语法与样本测试。仅执行
+   `node scripts/verify-dashboard.js` 时仍做 JSON 和指标一致性检查，但完整 YAML/PromQL 校验需要 promtool。
+4. 发布前再运行 `promtool check rules deploy/prometheus/easy-redis-alerts.yml` 与
+   `promtool test rules deploy/prometheus/easy-redis-alerts.tests.yml`，然后按 Prometheus 的
+   配置重载流程加载规则并确认 Alertmanager 路由。
+
+新增告警处置补充：
+
+## EasyRedisPoolExhaustionRisk
+
+`active > 0` 且 `idle == 0` 持续10分钟只是池耗尽风险代理，不是配置最大连接数的精确利用率。先检查等待者、命令延迟、连接持有时间和泄漏，再按容量证据调整池；不要仅凭 idle=0 直接扩大连接池。
+
+## EasyRedisRateLimitRejectionRateHigh
+
+按绝对拒绝 ops/s 告警，v5 没有总决策数分母，不能解释为总请求拒绝百分比。核对流量、限额和调用方重试；若拒绝符合保护目标，先限制异常调用方或调整经评审的配额。
+
+## EasyRedisRateLimitFailureRateHigh
+
+限流 Redis/脚本失败率升高时，对照 Redis 可用性、命令失败率、脚本加载和 ACL。确认当前 failure-policy，区分 fail-open 与 fail-closed；不要通过忽略失败指标掩盖限流窗口。
+
+## EasyRedisRateLimitFailOpen
+
+一旦出现即为 critical，表示存在未限流窗口。立即检查对应保护资源的流量和下游容量，必要时启用独立入口限流或降级；恢复后核查该窗口内是否发生超限流量。
+
+## EasyRedisRateLimitClockRollback
+
+检查 Redis 主机时钟同步、主从切换和时间来源，确认回拨范围与持续时间；不得通过静默放行或重置指标消除告警。恢复时钟后复核限流窗口是否需人工补偿。
+
+- `EasyRedisBackpressureSaturated`：按前文背压条目排查；新规则使用 `for: 5m`，其余证据链不变。
+
+**v5 覆盖边界**：当前目录没有连接专属失败/重连 Counter、锁获取/等待/丢失/超时指标，也没有背压拒绝或
+准入超时 Counter。看板以命令失败率作为连接/命令路径代理，并对锁及背压拒绝/超时显示明确的缺口说明；
+不会把通用 `script:evalsha`、普通命令失败或水位 Gauge 冒充这些事件。对应专用 meter 进入目录和运行时后，
+才能增加真实 lock、连接与背压拒绝/超时查询及告警。

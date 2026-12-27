@@ -40,6 +40,10 @@ for name in RELEASE_OWNER RELEASE_GROUP_ID RELEASE_VERSION; do
   require_nonempty "$name"
 done
 
+if [[ "$RELEASE_OWNER" != "${GITHUB_REPOSITORY_OWNER:-$RELEASE_OWNER}" ]]; then
+  fail "RELEASE_OWNER must equal the workflow repository owner (${GITHUB_REPOSITORY_OWNER:-unset})."
+fi
+
 [[ "$RELEASE_OWNER" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || \
   fail "RELEASE_OWNER must be a real GitHub owner (1-39 alphanumeric/hyphen characters)."
 [[ "$RELEASE_OWNER" != "easyredis" ]] || \

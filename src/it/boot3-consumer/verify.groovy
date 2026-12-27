@@ -12,4 +12,7 @@ def groupId = bom.groupId.text()
 assert text.contains("${groupId}:easy-redis-autoconfigure-boot3:jar:")
 assert !text.contains('easy-redis-autoconfigure-boot2')
 assert !text.contains('easy-redis-spring-boot2-starter')
+assert !text.contains('org.springframework:spring-web:jar:')
+assert !text.contains('org.springframework:spring-webmvc:jar:')
+assert !text.contains('org.springframework.security:spring-security-')
 return true

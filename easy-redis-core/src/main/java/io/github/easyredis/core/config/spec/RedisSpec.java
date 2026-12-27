@@ -161,6 +161,11 @@ public class RedisSpec {
 	private SlowLogSpec slowLog;
 
 	/**
+	 * Bounded hot-key sampling settings.
+	 */
+	private HotKeySpec hotKey;
+
+	/**
 	 * Health-check tuning.
 	 */
 	private HealthCheckSpec healthCheck;
@@ -499,6 +504,20 @@ public class RedisSpec {
 	 */
 	public void setSlowLog(SlowLogSpec slowLog) {
 		this.slowLog = slowLog;
+	}
+
+	/**
+	 * @return bounded hot-key sampling settings
+	 */
+	public HotKeySpec getHotKey() {
+		return this.hotKey;
+	}
+
+	/**
+	 * @param hotKey bounded hot-key sampling settings
+	 */
+	public void setHotKey(HotKeySpec hotKey) {
+		this.hotKey = hotKey;
 	}
 
 	/**

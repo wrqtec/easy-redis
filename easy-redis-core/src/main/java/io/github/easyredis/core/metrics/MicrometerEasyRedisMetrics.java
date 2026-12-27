@@ -19,13 +19,16 @@ import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.config.MetricsSettings;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 
@@ -55,6 +58,18 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 	private final ConcurrentMap<String, Counter> slowCounters = new ConcurrentHashMap<>();
 
 	private final ConcurrentMap<String, Counter> unknownCounters = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Counter> rateLimitCounters = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Counter> generationCounters = new ConcurrentHashMap<>();
+
+	private final ConcurrentMap<String, Timer> resubscribeTimers = new ConcurrentHashMap<>();
+
+	/*
+	 * Micrometer gauges hold their state weakly; retain the fixed set of lambda
+	 * suppliers.
+	 */
+	private final ConcurrentMap<String, Object> gaugeStates = new ConcurrentHashMap<>();
 
 	/**
 	 * Create the binding for one instance.
@@ -149,10 +164,140 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 		if (!this.settings.isEnabled()) {
 			return;
 		}
-		Gauge.builder(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS, activeSubscriptionCount, IntSupplier::getAsInt)
+		Gauge.builder(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS,
+				retainGaugeState(EasyRedisMeters.PUBSUB_SUBSCRIPTIONS, activeSubscriptionCount), IntSupplier::getAsInt)
 			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
 			.description("Currently active pub/sub subscriptions")
 			.register(this.registry);
+	}
+
+	@Override
+	public void recordRateLimitRejection() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_REJECTED, "Definitive rate-limit rejections");
+	}
+
+	@Override
+	public void recordRateLimitFailure() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_FAILURES, "Rate-limit Redis and script failures");
+	}
+
+	@Override
+	public void recordRateLimitFailOpen() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_FAIL_OPEN,
+				"Invocations admitted without a rate-limit decision by fail-open");
+	}
+
+	@Override
+	public void recordRateLimitClockRollback() {
+		incrementRateLimit(EasyRedisMeters.RATELIMIT_CLOCK_ROLLBACK,
+				"Redis server-clock rollbacks observed by rate limiting");
+	}
+
+	@Override
+	public void recordGenerationRetirement(String outcome) {
+		generationCounter(EasyRedisMeters.GENERATION_RETIREMENTS, EasyRedisMeters.TAG_OUTCOME, outcome,
+				"Client generation retirements by bounded outcome");
+	}
+
+	@Override
+	public void recordGenerationResourceExpired(String resource) {
+		generationCounter(EasyRedisMeters.GENERATION_RESOURCE_EXPIRED, EasyRedisMeters.TAG_RESOURCE, resource,
+				"Generation resources expired by bounded resource kind");
+	}
+
+	@Override
+	public void recordPubSubResubscribe(String outcome, Duration gap) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		generationCounter(EasyRedisMeters.PUBSUB_RESUBSCRIBE, EasyRedisMeters.TAG_OUTCOME, outcome,
+				"Pub/Sub generation resubscription outcomes");
+		this.resubscribeTimers
+			.computeIfAbsent(outcome,
+					key -> Timer.builder(EasyRedisMeters.PUBSUB_RESUBSCRIBE_GAP)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_OUTCOME, key)
+						.description("Pub/Sub resubscription attempt duration during generation retirement")
+						.register(this.registry))
+			.record(gap);
+	}
+
+	@Override
+	public void bindGenerationGauges(String instanceName, IntSupplier retiringGenerations, LongSupplier activeLeases) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		Gauge
+			.builder(EasyRedisMeters.GENERATION_RETIRING,
+					retainGaugeState(EasyRedisMeters.GENERATION_RETIRING, retiringGenerations), IntSupplier::getAsInt)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently retiring client generations")
+			.register(this.registry);
+		Gauge
+			.builder(EasyRedisMeters.GENERATION_LEASES,
+					retainGaugeState(EasyRedisMeters.GENERATION_LEASES, activeLeases), LongSupplier::getAsLong)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Currently held client generation leases")
+			.register(this.registry);
+	}
+
+	@Override
+	public void bindHotKeyGauges(String instanceName, HotKeyView hotKeys) {
+		if (!this.settings.isEnabled() || !hotKeys.isEnabled()) {
+			return;
+		}
+		functionCounter(EasyRedisMeters.HOTKEY_COMMANDS, hotKeys, HotKeyView::commandCount,
+				"Commands considered by hot-key sampling");
+		functionCounter(EasyRedisMeters.HOTKEY_SAMPLED, hotKeys, HotKeyView::sampledCount,
+				"Commands selected by hot-key sampling");
+		functionCounter(EasyRedisMeters.HOTKEY_DROPPED, hotKeys, HotKeyView::droppedCount,
+				"New sampled identities rejected by bounded bucket capacity");
+		Gauge.builder(EasyRedisMeters.HOTKEY_TRACKED, hotKeys, HotKeyView::trackedKeyCount)
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Distinct HMAC identities in the active hot-key window")
+			.register(this.registry);
+		Gauge.builder(EasyRedisMeters.HOTKEY_TOPN, hotKeys, (view) -> view.snapshot().getTopKeys().size())
+			.tags(EasyRedisMeters.TAG_INSTANCE, instanceName)
+			.description("Current hot-key Top-N result size")
+			.register(this.registry);
+	}
+
+	private <T> T retainGaugeState(String name, T state) {
+		this.gaugeStates.putIfAbsent(name, state);
+		return state;
+	}
+
+	private void functionCounter(String name, HotKeyView hotKeys,
+			java.util.function.ToDoubleFunction<HotKeyView> function, String description) {
+		FunctionCounter.builder(name, hotKeys, function)
+			.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName)
+			.description(description)
+			.register(this.registry);
+	}
+
+	private void generationCounter(String name, String tagName, String tagValue, String description) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		this.generationCounters
+			.computeIfAbsent(name + "|" + tagValue,
+					key -> Counter.builder(name)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, tagName, tagValue)
+						.description(description)
+						.register(this.registry))
+			.increment();
+	}
+
+	private void incrementRateLimit(String name, String description) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		this.rateLimitCounters
+			.computeIfAbsent(name,
+					(key) -> Counter.builder(key)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName)
+						.description(description)
+						.register(this.registry))
+			.increment();
 	}
 
 	private Timer timer(String command, CommandOutcome outcome) {

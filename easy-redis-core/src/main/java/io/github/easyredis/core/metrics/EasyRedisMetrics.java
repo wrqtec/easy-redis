@@ -17,7 +17,9 @@ package io.github.easyredis.core.metrics;
 
 import java.time.Duration;
 import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 
+import io.github.easyredis.core.hotkey.HotKeyView;
 import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 
@@ -75,6 +77,42 @@ public interface EasyRedisMetrics {
 	 * @param activeSubscriptionCount live count of active subscriptions
 	 */
 	default void bindPubSubSubscriptionGauge(String instanceName, IntSupplier activeSubscriptionCount) {
+	}
+
+	/** Record one definitive rate-limit rejection. */
+	default void recordRateLimitRejection() {
+	}
+
+	/** Record one rate-limit Redis/script failure, before applying failure policy. */
+	default void recordRateLimitFailure() {
+	}
+
+	/** Record one invocation allowed by fail-open after a rate-limit failure. */
+	default void recordRateLimitFailOpen() {
+	}
+
+	/** Record one Redis server-clock rollback observed by a rate-limit script. */
+	default void recordRateLimitClockRollback() {
+	}
+
+	/** Record one generation retirement outcome: drained, expired or closed. */
+	default void recordGenerationRetirement(String outcome) {
+	}
+
+	/** Record expiry of a bounded generation resource kind. */
+	default void recordGenerationResourceExpired(String resource) {
+	}
+
+	/** Record a Pub/Sub resubscription and its interruption gap. */
+	default void recordPubSubResubscribe(String outcome, Duration gap) {
+	}
+
+	/** Bind generation retirement and lease gauges. */
+	default void bindGenerationGauges(String instanceName, IntSupplier retiringGenerations, LongSupplier activeLeases) {
+	}
+
+	/** Bind instance-only hot-key counters and bounded Top-N gauges. */
+	default void bindHotKeyGauges(String instanceName, HotKeyView hotKeys) {
 	}
 
 	/**

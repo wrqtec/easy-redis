@@ -16,14 +16,21 @@
 package io.github.easyredis.core.transport;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import io.lettuce.core.AbstractRedisClient;
 import io.lettuce.core.ClientOptions;
+import io.lettuce.core.ReadFrom;
+import io.lettuce.core.RedisConnectionException;
 import io.lettuce.core.RedisURI;
-import io.lettuce.core.cluster.RedisClusterClient;
+import io.lettuce.core.cluster.ClusterClientOptions;
+import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
+import io.lettuce.core.cluster.models.partitions.Partitions;
 import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.config.ClientResourcesSettings;
@@ -34,6 +41,7 @@ import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.config.SentinelSettings;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Wiring tests for {@link LettuceConnectionFactory}: constructing a factory never
@@ -90,7 +98,10 @@ class LettuceConnectionFactoryTests {
 		try (LettuceConnectionFactory factory = factory(config)) {
 			Iterable<RedisURI> initialUris = readField(factory.getClient(), "initialUris");
 			assertThat(initialUris).hasSize(2);
-			assertThat(((RedisClusterClient) factory.getClient()).getDefaultTimeout()).isEqualTo(Duration.ofSeconds(3));
+			ClusterClientOptions options = (ClusterClientOptions) factory.getClient().getOptions();
+			assertThat(options.getTimeoutOptions().getSource().getTimeout(null))
+				.isEqualTo(Duration.ofSeconds(3).toNanos());
+			assertThat(options.isValidateClusterNodeMembership()).isFalse();
 		}
 	}
 
@@ -106,10 +117,70 @@ class LettuceConnectionFactoryTests {
 	}
 
 	@Test
+	void clusterReadinessFailureClosesTheConnection() {
+		List<String> invocations = new ArrayList<>();
+		StatefulRedisClusterConnection<byte[], byte[]> connection = clusterConnectionProxy(invocations);
+
+		assertThatThrownBy(() -> LettuceConnectionFactory.prepareClusterConnection(connection, ReadFrom.MASTER,
+				Duration.ofSeconds(1), "orders"))
+			.isInstanceOf(RedisConnectionException.class)
+			.hasMessageContaining("no usable master");
+
+		assertThat(invocations).containsExactly("setReadFrom", "getPartitions", "close");
+	}
+
+	@Test
+	void standaloneTimeoutUpdateRebuildsOptionsWithoutReplacingTheClient() {
+		try (LettuceConnectionFactory factory = factory(standalone())) {
+			AbstractRedisClient client = factory.getClient();
+
+			factory.updateCommandTimeout(Duration.ofSeconds(7));
+
+			assertThat(factory.getClient()).isSameAs(client);
+			assertThat(client.getOptions().getTimeoutOptions().getSource().getTimeout(null))
+				.isEqualTo(Duration.ofSeconds(7).toNanos());
+		}
+	}
+
+	@Test
+	void clusterTimeoutUpdatePreservesClusterOptionsWithoutReplacingTheClient() {
+		EasyRedisInstanceConfig config = EasyRedisInstanceConfig.builder("orders", RedisMode.CLUSTER)
+			.nodes(Collections.singletonList(RedisNodeAddress.of("127.0.0.1", 6379)))
+			.build();
+		try (LettuceConnectionFactory factory = factory(config)) {
+			AbstractRedisClient client = factory.getClient();
+			ClusterClientOptions before = (ClusterClientOptions) client.getOptions();
+
+			factory.updateCommandTimeout(Duration.ofSeconds(8));
+
+			assertThat(factory.getClient()).isSameAs(client);
+			ClusterClientOptions after = (ClusterClientOptions) client.getOptions();
+			assertThat(after.getTimeoutOptions().getSource().getTimeout(null))
+				.isEqualTo(Duration.ofSeconds(8).toNanos());
+			assertThat(after.getTopologyRefreshOptions()).isEqualTo(before.getTopologyRefreshOptions());
+			assertThat(after.getMaxRedirects()).isEqualTo(before.getMaxRedirects());
+			assertThat(after.isValidateClusterNodeMembership()).isFalse();
+		}
+	}
+
+	@Test
 	void closeIsIdempotent() {
 		LettuceConnectionFactory factory = factory(standalone());
 		factory.close();
 		factory.close();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static StatefulRedisClusterConnection<byte[], byte[]> clusterConnectionProxy(List<String> invocations) {
+		return (StatefulRedisClusterConnection<byte[], byte[]>) Proxy.newProxyInstance(
+				LettuceConnectionFactoryTests.class.getClassLoader(),
+				new Class<?>[] { StatefulRedisClusterConnection.class }, (proxy, method, args) -> {
+					invocations.add(method.getName());
+					if (method.getName().equals("getPartitions")) {
+						return new Partitions();
+					}
+					return null;
+				});
 	}
 
 	private static EasyRedisInstanceConfig standalone() {

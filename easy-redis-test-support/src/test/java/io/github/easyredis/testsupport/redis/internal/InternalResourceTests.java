@@ -156,6 +156,15 @@ class InternalResourceTests {
 		})).isInstanceOf(IllegalStateException.class).hasMessageContaining("cleanup failed");
 	}
 
+	@Test
+	void digestRedisImageKeepsTheTagMajorForVersionedTopologyOptions() {
+		assertThat(DockerTopologyFactory.redisMajorVersion("redis:5.0.14-alpine@sha256:0123456789abcdef")).isEqualTo(5);
+		assertThat(DockerTopologyFactory.redisMajorVersion("registry.example.com/cache/redis:6.2.14@sha256:abc"))
+			.isEqualTo(6);
+		assertThat(DockerTopologyFactory.redisMajorVersion("redis:7")).isEqualTo(7);
+		assertThat(DockerTopologyFactory.redisMajorVersion("redis:latest")).isEqualTo(Integer.MAX_VALUE);
+	}
+
 	private static Thread closingThread(final ConcurrentCloseGuard guard, final Runnable action,
 			final List<Throwable> failures) {
 		return new Thread(new Runnable() {

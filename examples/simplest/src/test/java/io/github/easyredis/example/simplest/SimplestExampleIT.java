@@ -44,9 +44,8 @@ class SimplestExampleIT {
 			RedisEndpoint endpoint = environment.getTopology().getSeedEndpoint();
 			try (ConfigurableApplicationContext context = new SpringApplicationBuilder(SimplestApplication.class)
 				.web(WebApplicationType.NONE)
-				.properties("spring.main.banner-mode=off",
-						"easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())
-				.run()) {
+				.run("--spring.main.banner-mode=off",
+						"--easy.redis.nodes=" + endpoint.getHost() + ":" + endpoint.getPort())) {
 				EasyRedisClient client = context.getBean("easyRedisClient", EasyRedisClient.class);
 				assertThat(client.getInstanceName()).isEqualTo("default");
 				assertThat(client.string().get("greeting", String.class)).isEqualTo("hello easy-redis");

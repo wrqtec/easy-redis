@@ -70,7 +70,7 @@ class BackpressureGuardTests {
 	@Test
 	void waitingCallersBoundFailsFast() throws Exception {
 		BackpressureGuard guard = guard(1, 1, 1024);
-		guard.acquire(Duration.ofSeconds(5));
+		BackpressureGuard.Permit held = guard.acquire(Duration.ofSeconds(5));
 		CountDownLatch blockedWaiting = new CountDownLatch(1);
 		Thread waiter = new Thread(() -> {
 			try {
@@ -87,7 +87,11 @@ class BackpressureGuardTests {
 		assertThat(guard.getWaitingCallers()).isEqualTo(1);
 		assertThatThrownBy(() -> guard.acquire(Duration.ofMillis(10))).isInstanceOf(QueueFullException.class)
 			.hasMessageContaining("waiting-callers");
+		assertThat(guard.getWaitingCallers()).isEqualTo(1);
+		held.close();
 		waiter.join(3000);
+		assertThat(waiter.isAlive()).isFalse();
+		assertThat(guard.getWaitingCallers()).isZero();
 	}
 
 	@Test

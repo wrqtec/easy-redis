@@ -1,7 +1,17 @@
 # 指标目录（Meter Catalog）
 
-**目录版本：v2**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
+**目录版本：v5**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
 `easy-redis-core/src/main/java/io/github/easyredis/core/metrics/EasyRedisMeters.java`）
+
+> v5 变更：新增热 key 采样 commands/sampled/dropped 三个 FunctionCounter 与 tracked/topn 两个
+> Gauge；全部只有 `instance` 标签，key 及其 HMAC 永不进入标签。既有指标名称、标签与语义不变。
+
+> v4 变更：新增 generation 退役、retiring/lease 水位、资源到期和 Pub/Sub 重订阅六个指标；
+> 新增有界 `resource` 标签键，并扩展 `outcome` 的固定取值域。既有指标名称、标签与语义不变。
+
+> v3 变更：新增限流 `easyredis.ratelimit.rejected`、`easyredis.ratelimit.failures`、
+> `easyredis.ratelimit.failopen`、`easyredis.ratelimit.clock.rollback` 四个 Counter（均仅
+> `instance` 标签）；既有指标名称、标签与语义不变。
 
 > v2 变更：新增资源水位指标 `easyredis.pool.active`、`easyredis.pool.idle`、
 > `easyredis.pubsub.subscriptions`（均 Gauge、仅 `instance` 标签）；v1 指标的名称、标签与
@@ -19,7 +29,8 @@
 | --- | --- | --- | --- |
 | `instance` | `EasyRedisMeters.TAG_INSTANCE` | 配置的逻辑实例名 | 由部署方控制，一个进程内只有少数几个实例 |
 | `command` | `EasyRedisMeters.TAG_COMMAND` | 短常量操作标签，如 `string.get`、`key.delete`、`script:evalsha`、`script:eval` | 取自代码中的固定常量集合，不随用户输入增长 |
-| `outcome` | `EasyRedisMeters.TAG_OUTCOME` | `success` / `failure` / `unknown`（`CommandOutcome.tagValue()`） | 固定三值 |
+| `outcome` | `EasyRedisMeters.TAG_OUTCOME` | 命令为 `success` / `failure` / `unknown`；generation 退役为 `drained` / `expired` / `closed`；Pub/Sub 重建为 `success` / `failure` | 每个来源只使用代码中的固定枚举值 |
+| `resource` | `EasyRedisMeters.TAG_RESOURCE` | `scan` / `pubsub` / `scope` / `other` | 固定四值，不使用实现类名、key 或通道名 |
 
 **纪律（必须遵守）**：
 
@@ -41,6 +52,9 @@
 - `io.github.easyredis.core.backpressure.BackpressureGuard` —— 背压指标的取值来源
 - `io.github.easyredis.core.transport.BlockingCommandPool` —— 阻塞连接池水位的取值来源
 - `io.github.easyredis.core.ops.LettucePubSubOps` —— 发布订阅活跃订阅数的取值来源
+- `io.github.easyredis.core.generation.GenerationManager` 与 `GenerationRoutingClient` —— generation 退役、lease、资源到期和 Pub/Sub 重建指标的记录点
+- `io.github.easyredis.core.hotkey.HotKeyDetector` —— 热 key 采样计数、容量水位和 TopN 的取值来源
+- `io.github.easyredis.ratelimit.DefaultEasyRedisRateLimiter` 与 Boot 的 `RateLimiterInterceptor` —— 限流拒绝、运行失败、fail-open 和时钟回拨 Counter 的记录点（来源模块 `easy-redis-ratelimit`）
 
 | 名称 | 类型 | 标签 | 单位 | 语义 |
 | --- | --- | --- | --- | --- |
@@ -53,6 +67,23 @@
 | `easyredis.pool.active`（v2 新增） | Gauge | `instance` | 个（连接数） | 阻塞命令专用连接池（`BlockingCommandPool`）当前被调用方借出的连接数（`maxConnections - availablePermits`）。持续贴近池上限说明阻塞命令正在耗尽独立小池。 |
 | `easyredis.pool.idle`（v2 新增） | Gauge | `instance` | 个（连接数） | 阻塞命令专用连接池中已建立且空闲的连接数。`active + idle` 即池当前持有的物理连接总数。 |
 | `easyredis.pubsub.subscriptions`（v2 新增） | Gauge | `instance` | 个（订阅数） | 当前活跃的发布订阅订阅数（通道与模式订阅合计，`LettucePubSubOps` 的活跃订阅表大小）。 |
+| `easyredis.ratelimit.rejected`（v3 新增） | Counter | `instance` | 次 | 服务端明确返回不允许的限流请求数；不含 Redis/脚本运行失败。 |
+| `easyredis.ratelimit.failures`（v3 新增） | Counter | `instance` | 次 | 限流 Redis/脚本/准入失败数，在应用 FAIL_OPEN/FAIL_CLOSED 之前记录；两种策略共享同一失败信号。 |
+| `easyredis.ratelimit.failopen`（v3 新增） | Counter | `instance` | 次 | 运行故障后经显式 FAIL_OPEN 放行、但没有有效限流决策的业务调用数。该指标非零即表示存在未限流窗口。 |
+| `easyredis.ratelimit.clock.rollback`（v3 新增） | Counter | `instance` | 次 | 限流脚本发现 Redis TIME 早于既有状态的次数；负 elapsed 按 0 处理。异步主从切换是否丢状态无法可靠识别，不单列伪精确计数。 |
+| `easyredis.generation.retirements`（v4 新增） | Counter | `instance`, `outcome` | 次 | 旧 client generation 完成退出处理的次数。`drained` 表示引用归零，`expired` 表示达到 maxRetention，`closed` 表示 manager 关闭。 |
+| `easyredis.generation.retiring`（v4 新增） | Gauge | `instance` | 个 | 当前已切出但尚未完成 drain/close 的 generation 数；持续非零说明仍有资源或退出调用未结束。 |
+| `easyredis.generation.leases`（v4 新增） | Gauge | `instance` | 个 | 当前活跃 generation lease 数，包含普通命令、异步完成前和资源持有期引用。 |
+| `easyredis.generation.resource.expired`（v4 新增） | Counter | `instance`, `resource` | 次 | maxRetention 到期时处理的资源数；SCAN 随后必须重扫，锁 admission 失效，Pub/Sub/scope 尝试重建。 |
+| `easyredis.pubsub.resubscribe`（v4 新增） | Counter | `instance`, `outcome` | 次 | generation 退出触发 Pub/Sub 重建的结果；`failure` 非零表示监听可能持续中断，必须告警并人工重建订阅。 |
+| `easyredis.pubsub.resubscribe.gap`（v4 新增） | Timer | `instance`, `outcome` | 秒（Micrometer 基础单位） | 单次重建尝试耗时。`success` 样本近似本次已确认的中断窗口；`failure` 样本不是完整丢失窗口，窗口可能仍在扩大。不记录通道名，也不能据此推断具体丢消息条数。 |
+| `easyredis.hotkey.commands`（v5 新增） | FunctionCounter | `instance` | 次 | 启用后经过 key 编码入口的 key 访问尝试累计数；多 key 命令逐 key 计数，包含之后可能被本地策略拒绝的尝试，不等同成功 Redis 命令数。 |
+| `easyredis.hotkey.sampled`（v5 新增） | FunctionCounter | `instance` | 次 | 被抽样并完成 HMAC 计算的 key 访问尝试累计数。与 commands 的比值是实际采样率。 |
+| `easyredis.hotkey.dropped`（v5 新增） | FunctionCounter | `instance` | 次 | 时间桶达到 `max-tracked-keys-per-bucket` 后，因新 HMAC 身份无法保留而丢弃的样本数；已跟踪身份不丢弃。 |
+| `easyredis.hotkey.tracked`（v5 新增） | Gauge | `instance` | 个 | 当前滑动窗口十个桶内保留的不同 HMAC 数，上限为桶容量十倍。 |
+| `easyredis.hotkey.topn`（v5 新增） | Gauge | `instance` | 个 | 当前快照达到 `min-sample-count` 后实际返回的 TopN 条目数，不是 key 基数标签。 |
+
+热 key 的 HMAC、估算次数和窗口时间只通过 `HotKeyView.snapshot()` 暴露，以上指标均没有 key/HMAC 标签。
 
 ## Prometheus 导出形态
 
@@ -68,6 +99,15 @@
 - Gauge 不加后缀：`easyredis_backpressure_inflight`、
   `easyredis_backpressure_waiting`、`easyredis_backpressure_queued_bytes`、
   `easyredis_pool_active`、`easyredis_pool_idle`、`easyredis_pubsub_subscriptions`。
+- v3 限流 Counter 导出为 `easyredis_ratelimit_rejected_total`、
+  `easyredis_ratelimit_failures_total`、`easyredis_ratelimit_failopen_total`、
+  `easyredis_ratelimit_clock_rollback_total`。
+- v4 generation Counter 导出为 `easyredis_generation_retirements_total`、
+  `easyredis_generation_resource_expired_total`、`easyredis_pubsub_resubscribe_total`；Gauge 为
+  `easyredis_generation_retiring`、`easyredis_generation_leases`；重建耗时 Timer 导出为
+  `easyredis_pubsub_resubscribe_gap_seconds_count/sum`（及启用直方图时的 `_bucket`）。
+- v5 热 key Counter 导出为 `easyredis_hotkey_commands_total`、`easyredis_hotkey_sampled_total`、
+  `easyredis_hotkey_dropped_total`；Gauge 为 `easyredis_hotkey_tracked`、`easyredis_hotkey_topn`。
 
 ## 变更规则
 

@@ -1,0 +1,195 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "urn:easy-redis:vex:2026-12-26",
+  "author": "Easy Redis contributors",
+  "role": "Source-level vulnerability assessment",
+  "timestamp": "2026-12-26T15:45:00Z",
+  "version": 3,
+  "tooling": "Manual source review against Spring advisories; Trivy 0.58.1 PURL matching",
+  "statements": [
+    {
+      "vulnerability": { "name": "CVE-2016-1000027" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-web@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis exposes no HttpInvoker or RemoteInvocation endpoint. Consumers that add HttpInvoker must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2016-1000027"
+    },
+    {
+      "vulnerability": { "name": "CVE-2024-38816" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Monitor resources use annotated MVC and fixed classpath locations, not functional endpoints serving FileSystemResource. Consumer-added resource handlers require reassessment.",
+      "status_notes": "https://spring.io/security/cve-2024-38816"
+    },
+    {
+      "vulnerability": { "name": "CVE-2024-38819" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "No RouterFunctions static resource chain exists; the monitor uses annotated MVC and fixed classpath resources. Consumer-added functional resource handlers require reassessment.",
+      "status_notes": "https://spring.io/security/cve-2024-38819"
+    },
+    {
+      "vulnerability": { "name": "CVE-2025-22228" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework.security/spring-security-crypto@5.7.14" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis contains no BCryptPasswordEncoder or password-matching call. Consumer authentication code is outside this statement.",
+      "status_notes": "https://spring.io/security/cve-2025-22228"
+    },
+    {
+      "vulnerability": { "name": "CVE-2025-22235" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework.boot/spring-boot@2.7.18" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis never calls EndpointRequest.to; it creates no Actuator endpoint or endpoint authorization rule. Consumer endpoint configuration requires reassessment.",
+      "status_notes": "https://spring.io/security/cve-2025-22235"
+    },
+    {
+      "vulnerability": { "name": "CVE-2025-41249" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-core@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "AnnotatedElementUtils is used only for Easy Redis business annotations, not EnableMethodSecurity or authorization annotations on unbounded generic superclasses. Consumer authorization hierarchies require reassessment.",
+      "status_notes": "https://spring.io/security/cve-2025-41249"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-22732" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework.security/spring-security-web@5.7.14" }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "The Boot 2 monitor SecurityFilterChain eagerly writes headers using HeaderWriterFilter.setShouldWriteHeadersEagerly(true), matching the advisory workaround. This statement does not cover other consumer security chains.",
+      "status_notes": "easy-redis-autoconfigure-boot2/src/main/java/io/github/easyredis/autoconfigure/boot2/EasyRedisMonitorAutoConfiguration.java:113-122; https://spring.io/security/cve-2026-22732"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-40973" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework.boot/spring-boot@2.7.18" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis does not enable server.servlet.session.persistent and supplies no persistent session store; the monitor chain is stateless. Consumer applications enabling persistent sessions must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-40973"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-41842" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "No file-system static resource is combined with VersionResourceResolver or addVersionStrategy. The monitor serves only fixed classpath resources. Consumer-added versioned file resources require reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-41842"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-41845" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis never calls JavaScriptUtils.javaScriptEscape; its fixed CSP and textContent/createElement frontend do not use the vulnerable escaping path. Consumer uses require reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-41845"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-41849" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-expression@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "SpEL text comes from developer-authored Easy Redis annotations. Request parameters are evaluation data, not expression text. Consumers must not copy untrusted text into annotation expressions.",
+      "status_notes": "Boot 2/3/4 EasyLockInterceptor, RateLimiterInterceptor, EasyCacheableInterceptor and IdempotentInterceptor; https://spring.io/security/cve-2026-41849"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-41850" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-expression@5.3.39" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "No untrusted string reaches parseExpression as expression text; only fixed annotation expressions are parsed and request values remain evaluation data. Consumer-created dynamic expressions require reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-41850"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-47884" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" },
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "No XsltView, ModelAndView or implicit wildcard view rendering exists. Monitor pages return a fixed ClassPathResource from a RestController. Consumer-added XSLT rendering requires reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-47884"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-47889" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-web@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis supplies no WebFlux application, Jetty 12 Core adapter or response-cookie serialization. Spring Web is optional and excluded by the Boot 3 consumer dependency contract. Consumers enabling JettyCoreServerHttpResponse must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-47889; src/it/boot3-consumer/verify.groovy"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-47890" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis has no SseEmitter, ServerSentEvent or text/event-stream view fragment flow. Consumer-added attacker-influenced SSE rendering requires reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-47890"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-59414" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@2.7.18" },
+        { "@id": "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@3.5.16" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis never calls EndpointRequest or PathRequest. Its Boot 2/3 monitor chains use explicit servlet matchers, with unauthenticated trailing-slash regression tests. Consumer endpoint and security matcher configuration requires reassessment.",
+      "status_notes": "https://spring.io/security/cve-2026-59414; easy-redis-autoconfigure-boot2/src/main/java/io/github/easyredis/autoconfigure/boot2/EasyRedisMonitorAutoConfiguration.java:101-125; easy-redis-autoconfigure-boot3/src/main/java/io/github/easyredis/autoconfigure/boot3/EasyRedisMonitorAutoConfiguration.java:99-112; corresponding EasyRedisMonitorWebTests"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-59282" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-beans@5.3.39" },
+        { "@id": "pkg:maven/org.springframework/spring-beans@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis does not use Spring data binding to apply user-supplied property paths to target objects: no DataBinder, WebDataBinder, ServletRequestDataBinder, InitBinder or PropertyEditor registration exists. Consumer controllers that bind request property paths must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-59282; https://cveawg.mitre.org/api/cve/CVE-2026-59282; full Java/JS/HTML/XML binding-call audit"
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-59313" },
+      "products": [
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@5.3.39" },
+        { "@id": "pkg:maven/org.springframework/spring-webmvc@6.2.19" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Easy Redis does not implement the Spring MVC functional web framework or Server-Sent Events: no RouterFunction, RouterFunctions, SseEmitter, ServerSentEvent or text/event-stream flow exists. Consumer-added functional SSE endpoints must reassess this statement.",
+      "status_notes": "https://spring.io/security/cve-2026-59313; https://cveawg.mitre.org/api/cve/CVE-2026-59313; full Java/JS/HTML/XML functional-SSE audit"
+    }
+  ]
+}

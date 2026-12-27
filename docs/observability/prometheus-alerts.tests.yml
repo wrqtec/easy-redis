@@ -17,7 +17,7 @@
 # 触发用例与一个不触发用例，验证表达式在模拟数据下的触发行为。
 # 序列记法：'a+bxN'（a 起步、每 interval 增 b、共 N+1 个点）/ 'axN'（常量）。
 # 采样间隔 interval=15s（贴近 Prometheus 生产抓取间隔），规则评估间隔 1m。
-# for=10m 的告警统一在 eval_time=12m 断言（越过 pending 期）。
+# for=10m 的告警在越过 pending 期后断言；含 rate[5m] 的用例需预留窗口预热时间。
 
 rule_files:
   - prometheus-alerts.yml
@@ -143,7 +143,7 @@ tests:
       - series: 'easyredis_command_slow_total{instance="cache-a", command="string.get"}'
         values: '0+3x59'
     alert_rule_test:
-      - eval_time: 12m
+      - eval_time: 13m
         alertname: EasyRedisSlowCommandRateHigh
         exp_alerts:
           - exp_labels:

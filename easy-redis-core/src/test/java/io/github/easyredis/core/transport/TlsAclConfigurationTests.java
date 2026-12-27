@@ -48,8 +48,7 @@ class TlsAclConfigurationTests {
 		RedisURI uri = RedisUris.dataUris(config).get(0);
 		assertThat(uri.isSsl()).isTrue();
 		assertThat(uri.isVerifyPeer()).isFalse();
-		assertThat(uri.getUsername()).isEqualTo("svc-cache");
-		assertThat(uri.getPassword()).isEqualTo("s3cret".toCharArray());
+		RedisUriCredentialsAssertions.assertCredentials(uri, "svc-cache", "s3cret".toCharArray());
 	}
 
 	@Test
@@ -70,7 +69,7 @@ class TlsAclConfigurationTests {
 			.build();
 		assertThat(RedisUris.dataUris(config)).hasSize(2).allSatisfy((uri) -> {
 			assertThat(uri.isSsl()).isTrue();
-			assertThat(uri.getUsername()).isEqualTo("svc-orders");
+			RedisUriCredentialsAssertions.assertCredentials(uri, "svc-orders", "pw".toCharArray());
 		});
 	}
 
@@ -82,8 +81,7 @@ class TlsAclConfigurationTests {
 		assertThat(credentials).isSameAs(Credentials.NONE);
 		EasyRedisInstanceConfig config = standalone(credentials, TlsSettings.disabled());
 		RedisURI uri = RedisUris.dataUris(config).get(0);
-		assertThat(uri.getUsername()).isNull();
-		assertThat(uri.getPassword()).isNullOrEmpty();
+		RedisUriCredentialsAssertions.assertCredentials(uri, null, null);
 		assertThat(uri.isSsl()).isFalse();
 	}
 

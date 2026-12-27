@@ -32,11 +32,13 @@ import io.github.easyredis.core.serializer.TypeRef;
  * {@code byte[]} APIs.
  *
  * <p>
- * The view is valid only inside the callback. Commands are queued between {@code MULTI}
- * and {@code EXEC}; their futures complete when {@code EXEC} runs after the callback
- * returns. In cluster mode every key of one transaction must hash to the same slot — a
- * mismatch fails fast with {@link CrossSlotException} at enqueue time. The queue is
- * bounded ({@link CapacitySettings#getMaxPipelineCommands()} commands,
+ * The view is valid only inside the callback. Commands are buffered locally, then queued
+ * between {@code MULTI} and {@code EXEC} on one dedicated master connection after the
+ * callback returns; a failed callback sends no Redis command. Their futures complete when
+ * {@code EXEC} runs. In cluster mode every key of one transaction must hash to the same
+ * slot — a mismatch fails fast with {@link CrossSlotException} at enqueue time, before
+ * any Redis command is sent. The queue is bounded
+ * ({@link CapacitySettings#getMaxPipelineCommands()} commands,
  * {@link CapacitySettings#getMaxPipelineBytes()} estimated payload bytes).
  *
  * @since 1.0.0

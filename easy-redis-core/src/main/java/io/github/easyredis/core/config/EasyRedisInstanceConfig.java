@@ -75,6 +75,8 @@ public final class EasyRedisInstanceConfig {
 
 	private final SlowLogSettings slowLog;
 
+	private final HotKeySettings hotKey;
+
 	private final HealthCheckSettings healthCheck;
 
 	private final ShutdownSettings shutdown;
@@ -102,6 +104,7 @@ public final class EasyRedisInstanceConfig {
 		this.scripting = builder.scripting;
 		this.metrics = builder.metrics;
 		this.slowLog = builder.slowLog;
+		this.hotKey = builder.hotKey;
 		this.healthCheck = builder.healthCheck;
 		this.shutdown = builder.shutdown;
 		this.critical = builder.critical;
@@ -274,6 +277,14 @@ public final class EasyRedisInstanceConfig {
 	}
 
 	/**
+	 * Return the bounded hot-key sampling settings.
+	 * @return the hot-key settings, never {@code null}
+	 */
+	public HotKeySettings getHotKey() {
+		return this.hotKey;
+	}
+
+	/**
 	 * Return the health-check settings.
 	 * @return the health-check settings, never {@code null}
 	 */
@@ -354,6 +365,8 @@ public final class EasyRedisInstanceConfig {
 		private MetricsSettings metrics = MetricsSettings.defaults();
 
 		private SlowLogSettings slowLog = SlowLogSettings.defaults();
+
+		private HotKeySettings hotKey = HotKeySettings.defaults();
 
 		private HealthCheckSettings healthCheck = HealthCheckSettings.defaults();
 
@@ -544,6 +557,16 @@ public final class EasyRedisInstanceConfig {
 		 */
 		public Builder slowLog(SlowLogSettings slowLog) {
 			this.slowLog = (slowLog != null) ? slowLog : SlowLogSettings.defaults();
+			return this;
+		}
+
+		/**
+		 * Set the bounded hot-key sampler.
+		 * @param hotKey the settings, {@code null} means defaults (disabled)
+		 * @return this builder
+		 */
+		public Builder hotKey(HotKeySettings hotKey) {
+			this.hotKey = (hotKey != null) ? hotKey : HotKeySettings.defaults();
 			return this;
 		}
 

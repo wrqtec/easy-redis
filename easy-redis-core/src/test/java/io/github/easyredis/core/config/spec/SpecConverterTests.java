@@ -92,6 +92,8 @@ class SpecConverterTests {
 		assertThat(config.getScripting()).isSameAs(ScriptingSettings.defaults());
 		assertThat(config.getMetrics()).isSameAs(MetricsSettings.defaults());
 		assertThat(config.getSlowLog()).isSameAs(SlowLogSettings.defaults());
+		assertThat(config.getHotKey().isEnabled()).isFalse();
+		assertThat(config.getHotKey().getSampleRate()).isEqualTo(0.01);
 		assertThat(config.getHealthCheck()).isSameAs(HealthCheckSettings.defaults());
 		assertThat(config.getShutdown()).isSameAs(ShutdownSettings.defaults());
 	}
@@ -115,6 +117,43 @@ class SpecConverterTests {
 		EasyRedisRegistryConfig registry = convert(spec);
 		assertThat(registry.getInstance(InstanceNames.DEFAULT).getKeyPrefix()).isEqualTo("top:");
 		assertThat(registry.getInstance("cache").getKeyPrefix()).isEmpty();
+	}
+
+	@Test
+	void hotKeySpecConvertsBoundedSamplingSettings() {
+		RedisSpec redis = standaloneSpec();
+		HotKeySpec hotKey = new HotKeySpec();
+		hotKey.setEnabled(true);
+		hotKey.setSampleRate(0.25);
+		hotKey.setWindow(Duration.ofSeconds(30));
+		hotKey.setMaxTrackedKeysPerBucket(64);
+		hotKey.setTopN(5);
+		hotKey.setMinSampleCount(2L);
+		hotKey.setHmacSecret("0123456789abcdef-test-secret");
+		redis.setHotKey(hotKey);
+		EasyRedisSpec root = new EasyRedisSpec();
+		root.setInstances(Collections.singletonMap("cache", redis));
+
+		io.github.easyredis.core.config.HotKeySettings settings = convert(root).getInstance("cache").getHotKey();
+		assertThat(settings.isEnabled()).isTrue();
+		assertThat(settings.getSampleRate()).isEqualTo(0.25);
+		assertThat(settings.getWindow()).isEqualTo(Duration.ofSeconds(30));
+		assertThat(settings.getMaxTrackedKeysPerBucket()).isEqualTo(64);
+		assertThat(settings.getTopN()).isEqualTo(5);
+		assertThat(settings.getMinSampleCount()).isEqualTo(2);
+		assertThat(settings.getHmacSecret()).isEqualTo("0123456789abcdef-test-secret".toCharArray());
+	}
+
+	@Test
+	void enabledHotKeySpecRequiresSecret() {
+		RedisSpec redis = standaloneSpec();
+		HotKeySpec hotKey = new HotKeySpec();
+		hotKey.setEnabled(true);
+		redis.setHotKey(hotKey);
+		EasyRedisSpec root = new EasyRedisSpec();
+		root.setInstances(Collections.singletonMap("cache", redis));
+		assertThatThrownBy(() -> convert(root)).isInstanceOfSatisfying(EasyRedisConfigurationException.class,
+				ex -> assertThat(ex).hasMessageContaining("hmac-secret"));
 	}
 
 	// ------------------------------------------------------------------

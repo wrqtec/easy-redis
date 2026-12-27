@@ -63,7 +63,9 @@ public class SentinelRedisContractIT extends RedisContract {
 	void killingMasterLeadsToAResolvablePromotedMaster() {
 		RedisTopology topology = environment().getTopology();
 		RedisNode sentinel = topology.getNodes(RedisNodeRole.SENTINEL).get(0);
-		RedisEndpoint original = topology.getMaster().getInternalEndpoint();
+		InetSocketAddress originalAddress = RedisProbes.sentinelMaster(sentinel.getClientEndpoint(),
+				topology.getMasterName(), environment().getConfig().getProbeTimeout());
+		RedisEndpoint original = new RedisEndpoint(originalAddress.getHostString(), originalAddress.getPort());
 		AtomicReference<RedisEndpoint> promoted = new AtomicReference<>();
 		environment().faults().killMaster();
 		BoundedExecutor.await("Sentinel failover", environment().getConfig().getStartupTimeout(),

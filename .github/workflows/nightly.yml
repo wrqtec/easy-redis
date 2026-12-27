@@ -3,6 +3,7 @@ name: Nightly verification
 on:
   schedule:
     - cron: '17 20 * * *'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -50,20 +51,24 @@ jobs:
       - name: Run all unit and Docker integration tests (quality on JDK 17+)
         run: ./mvnw --batch-mode --no-transfer-progress "-P${{ matrix.profiles }}" clean verify
 
+      - name: Verify public API compatibility
+        if: matrix.java == '17'
+        run: ./scripts/verify-api-compatibility.sh
+
       - name: Assert JDK module boundary
         shell: bash
         run: |
           if [[ "${{ matrix.java }}" == "8" ]]; then
-            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter examples/boot3-smoke; do
+            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter easy-redis-autoconfigure-boot4 easy-redis-spring-boot4-starter examples/boot3-smoke examples/boot4-smoke; do
               [[ ! -e "$module/target" ]] || {
-                echo "Boot 3 module was built on JDK 8: $module" >&2
+                echo "Java 17 module was built on JDK 8: $module" >&2
                 exit 1
               }
             done
           else
-            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter examples/boot3-smoke; do
+            for module in easy-redis-autoconfigure-boot3 easy-redis-spring-boot3-starter easy-redis-autoconfigure-boot4 easy-redis-spring-boot4-starter examples/boot3-smoke examples/boot4-smoke; do
               [[ -d "$module/target" ]] || {
-                echo "Boot 3 module was not built on JDK ${{ matrix.java }}: $module" >&2
+                echo "Java 17 module was not built on JDK ${{ matrix.java }}: $module" >&2
                 exit 1
               }
             done
@@ -77,6 +82,198 @@ jobs:
           path: |
             **/target/surefire-reports/TEST-*.xml
             **/target/failsafe-reports/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  lettuce-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Require a working Docker daemon
+        run: docker info
+
+      - name: Verify both exact Lettuce lines
+        run: bash scripts/verify-lettuce-compatibility.sh all
+
+      - name: Upload Lettuce compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lettuce-core-compatibility
+          path: target/lettuce-compatibility/
+          if-no-files-found: error
+          retention-days: 14
+
+  redis-compatibility:
+    name: Redis ${{ matrix.major }} / four topologies / ACL and Lua
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: '5'
+            version: '5.0.14'
+            image: 'redis:5.0.14-alpine@sha256:1a3c609295332f1ce603948142a132656c92a08149d7096e203058533c415b8c'
+          - major: '6'
+            version: '6.2.14'
+            image: 'redis:6.2.14-alpine@sha256:2d1463258f2764328496376f5d965f20c6a67f66ea2b06dc42af351f75248792'
+          - major: '7'
+            version: '7.4.2'
+            image: 'redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952'
+          - major: '8'
+            version: '8.0.3'
+            image: 'redis:8.0.3-alpine@sha256:25c0ae32c6c2301798579f5944af53729766a18eff5660bbef196fc2e6214a9c'
+    steps:
+      - name: Check out scheduled commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Require a working Docker daemon
+        run: |
+          docker version
+          docker info --format '{{.ServerVersion}}'
+
+      - name: Verify core topologies, authentication and Lua on Redis ${{ matrix.version }}
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress -Pquality,docker-verify
+          -pl easy-redis-core,easy-redis-test-support -am
+          '-Dtest=RedisVersionCompatibilityIT,*CoreClientContractIT,*RedisContractIT'
+          '-Deasy.redis.tests.redis-major=${{ matrix.major }}'
+          '-Deasy.redis.tests.redis-image=${{ matrix.image }}'
+          clean verify
+
+      - name: Upload Redis ${{ matrix.major }} compatibility reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-redis-${{ matrix.major }}-compatibility
+          path: |
+            easy-redis-core/target/surefire-reports/TEST-*.xml
+            easy-redis-test-support/target/surefire-reports/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 30
+
+  failure-matrix:
+    name: Real fault injection and recovery matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out scheduled commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Require a working Docker daemon
+        run: |
+          docker version
+          docker info --format '{{.ServerVersion}}'
+
+      - name: Verify core, component and Boot recovery boundaries
+        run: bash scripts/verify-failure-matrix.sh all
+
+      - name: Upload failure matrix reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-real-failure-matrix
+          path: target/failure-matrix/
+          if-no-files-found: error
+          retention-days: 30
+
+  boot-generation-contract:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Boot 2 consumer + build contracts
+            invoker: boot2-consumer
+            projects: easy-redis-build-tests
+          - name: Boot 3 consumer + build contracts
+            invoker: boot3-consumer
+            projects: easy-redis-build-tests
+          - name: Boot 4 smoke + build contracts + consumer
+            invoker: boot4-consumer
+            projects: easy-redis-build-tests,examples/boot4-smoke
+          - name: Boot 3 starter on Boot 4 negative guard
+            invoker: boot4-version-guard-consumer
+            projects: easy-redis-build-tests
+    steps:
+      - name: Check out scheduled commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Verify selected Boot generation consumer
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress -Pquality
+          -pl "${{ matrix.projects }}" -am
+          "-Dinvoker.test=${{ matrix.invoker }}" clean verify
+
+      - name: Require non-empty Boot generation evidence
+        shell: bash
+        run: |
+          report_dir="easy-redis-build-tests/target/it/${{ matrix.invoker }}"
+          test -s "$report_dir/build.log"
+          test -s "$report_dir/target/dependency-tree.txt"
+          for report in "$report_dir"/target/surefire-reports/TEST-*.xml \
+            easy-redis-build-tests/target/surefire-reports/TEST-*.xml; do
+            test -s "$report"
+          done
+          if [[ "${{ matrix.invoker }}" == "boot4-consumer" ]]; then
+            for report in "$report_dir"/target/aot-verification/*/aot-runtime.log \
+              examples/boot4-smoke/target/surefire-reports/TEST-*.xml; do
+              test -s "$report"
+            done
+          fi
+
+      - name: Upload Boot generation consumer evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-${{ matrix.invoker }}
+          path: |
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/build.log
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/target/dependency-tree.txt
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/target/aot-verification/
+            easy-redis-build-tests/target/it/${{ matrix.invoker }}/target/surefire-reports/
+            easy-redis-build-tests/target/surefire-reports/
+            examples/boot4-smoke/target/surefire-reports/
           if-no-files-found: error
           retention-days: 14
 
@@ -97,28 +294,35 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Test fail-closed release orchestration
+        run: ./scripts/verify-release-scripts.sh
+
       - name: Build release artifacts and aggregate CycloneDX SBOM
-        run: ./mvnw --batch-mode --no-transfer-progress -Pquality,release-artifacts clean verify
+        # ADR-30: release artifacts and SBOM/Trivy cover all three supported Boot lines.
+        run: >-
+          ./mvnw --batch-mode --no-transfer-progress
+          -pl ".,$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' config/release/published-modules.txt | paste -sd, -)"
+          -am -Pquality,release-artifacts clean verify
 
       - name: Validate CycloneDX 1.6 JSON Schema
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
 
-      - name: Scan dependencies, secrets and configuration with Trivy
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          format: sarif
-          output: trivy-fs.sarif
-          exit-code: '1'
-          severity: HIGH,CRITICAL
-          vuln-type: os,library
-          scanners: vuln,secret,misconfig
-          ignore-unfixed: 'false'
-          version: v0.58.1
+      - name: Enforce the release dependency license policy
+        run: ./scripts/verify-licenses.sh target/easy-redis-sbom.json
 
-      - name: Require a non-empty Trivy report
-        run: test -s trivy-fs.sarif
+      - name: Scan release artifacts, filesystem, secrets and configuration with pinned Trivy
+        if: always()
+        run: ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
+
+      - name: Require all direct and wrapper Trivy reports
+        if: always()
+        run: |
+          test -s target/trivy/fs.sarif
+          test -s target/trivy/fs.vex.sarif
+          test -s target/trivy/sbom.sarif
+          test -s target/trivy/sbom.vex.sarif
+          test -s target/trivy/secret.sarif
+          test -s target/trivy/misconfig.sarif
 
       - name: Upload supply-chain evidence
         if: success()
@@ -134,7 +338,14 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nightly-trivy-fs
-          path: trivy-fs.sarif
+          path: |
+            target/trivy/fs.sarif
+            target/trivy/fs.vex.sarif
+            target/trivy/sbom.sarif
+            target/trivy/sbom.vex.sarif
+            target/trivy/secret.sarif
+            target/trivy/misconfig.sarif
+            target/licenses/license-compliance.json
           if-no-files-found: warn
           retention-days: 14
 

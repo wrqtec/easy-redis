@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Easy Redis 只读监控</title>
+  <link rel="stylesheet" href="/easy-redis/monitor/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Easy Redis 只读监控</h1>
+  <p id="scope">PROCESS_INSTANCE · 当前进程 / 单实例</p>
+  <p><span id="application">application: -</span> · <span id="pod">pod: -</span> · <span id="scrapeTime">scrapeTime: -</span></p>
+</header>
+<main>
+  <label>逻辑实例 <select id="instance" aria-label="逻辑实例"></select></label>
+  <span id="status" role="status">加载中</span>
+  <section><h2>服务端</h2><pre id="server">无数据</pre></section>
+  <section><h2>客户端与热 key</h2><pre id="client">无数据</pre></section>
+  <section><h2>单进程趋势</h2><pre id="trends">无数据</pre></section>
+</main>
+<script src="/easy-redis/monitor/static/app.js" defer></script>
+</body>
+</html>

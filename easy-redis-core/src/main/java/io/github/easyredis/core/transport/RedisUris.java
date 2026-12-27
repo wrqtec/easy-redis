@@ -48,9 +48,8 @@ final class RedisUris {
 	static List<RedisURI> dataUris(EasyRedisInstanceConfig config) {
 		List<RedisURI> uris = new ArrayList<>();
 		for (RedisNodeAddress node : config.getNodes()) {
-			RedisURI uri = RedisURI.create(node.getHost(), node.getPort());
-			applyCommon(uri, config);
-			uris.add(uri);
+			RedisURI.Builder builder = RedisURI.builder().withHost(node.getHost()).withPort(node.getPort());
+			uris.add(applyCommon(builder, config).build());
 		}
 		return Collections.unmodifiableList(uris);
 	}
@@ -64,43 +63,40 @@ final class RedisUris {
 	 */
 	static RedisURI sentinelUri(EasyRedisInstanceConfig config) {
 		SentinelSettings sentinel = config.getSentinel();
-		List<RedisNodeAddress> nodes = sentinel.getNodes();
-		RedisNodeAddress first = nodes.get(0);
-		RedisURI.Builder builder = RedisURI.Builder.sentinel(first.getHost(), first.getPort(), sentinel.getMasterId());
-		for (int i = 1; i < nodes.size(); i++) {
-			RedisNodeAddress node = nodes.get(i);
-			builder.withSentinel(node.getHost(), node.getPort());
-		}
-		builder.withDatabase(config.getDatabase());
-		RedisURI uri = builder.build();
+		RedisURI.Builder builder = RedisURI.builder().withSentinelMasterId(sentinel.getMasterId());
 		// Lettuce keeps one child RedisURI per sentinel; sentinel credentials are set
 		// on the children only and never leak into the data-node authentication.
-		Credentials sentinelCredentials = sentinel.getSentinelCredentials();
-		for (RedisURI sentinelNode : uri.getSentinels()) {
-			if (sentinelCredentials.getUsername() != null) {
-				sentinelNode.setUsername(sentinelCredentials.getUsername());
-			}
-			if (sentinelCredentials.getPassword() != null) {
-				sentinelNode.setPassword(sentinelCredentials.getPassword());
-			}
+		for (RedisNodeAddress node : sentinel.getNodes()) {
+			RedisURI.Builder child = RedisURI.builder()
+				.withHost(node.getHost())
+				.withPort(node.getPort())
+				.withTimeout(config.getCommandTimeout());
+			applyCredentials(child, sentinel.getSentinelCredentials());
+			builder.withSentinel(child.build());
 		}
-		applyCommon(uri, config);
-		return uri;
+		return applyCommon(builder, config).build();
 	}
 
-	private static void applyCommon(RedisURI uri, EasyRedisInstanceConfig config) {
-		Credentials credentials = config.getCredentials();
-		if (credentials.getUsername() != null) {
-			uri.setUsername(credentials.getUsername());
-		}
-		if (credentials.getPassword() != null) {
-			uri.setPassword(credentials.getPassword());
-		}
-		uri.setDatabase(config.getDatabase());
-		uri.setTimeout(config.getCommandTimeout());
+	/** Build a direct data-node URI with the instance's normal data credentials. */
+	static RedisURI directUri(EasyRedisInstanceConfig config, String host, int port) {
+		return applyCommon(RedisURI.builder().withHost(host).withPort(port), config).build();
+	}
+
+	private static RedisURI.Builder applyCommon(RedisURI.Builder builder, EasyRedisInstanceConfig config) {
+		applyCredentials(builder, config.getCredentials());
+		builder.withDatabase(config.getDatabase()).withTimeout(config.getCommandTimeout());
 		if (config.getTls().isEnabled()) {
-			uri.setSsl(true);
-			uri.setVerifyPeer(config.getTls().isHostnameVerification());
+			builder.withSsl(true).withVerifyPeer(config.getTls().isHostnameVerification());
+		}
+		return builder;
+	}
+
+	private static void applyCredentials(RedisURI.Builder builder, Credentials credentials) {
+		if (credentials.getUsername() != null && credentials.getPassword() != null) {
+			builder.withAuthentication(credentials.getUsername(), credentials.getPassword());
+		}
+		else if (credentials.getPassword() != null) {
+			builder.withPassword(credentials.getPassword());
 		}
 	}
 

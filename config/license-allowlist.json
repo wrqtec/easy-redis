@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "allowedLicenses": [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "EPL-1.0",
+    "EPL-2.0",
+    "GPL-2.0-with-classpath-exception",
+    "MIT",
+    "MIT-0"
+  ],
+  "allowedExceptions": {
+    "Classpath-exception-2.0": [
+      "GPL-2.0-only",
+      "GPL-2.0-or-later"
+    ]
+  }
+}

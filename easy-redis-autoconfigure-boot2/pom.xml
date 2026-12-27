@@ -16,38 +16,321 @@
     limitations under the License.
 
 -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <parent><groupId>io.github.easyredis</groupId><artifactId>easy-redis-parent</artifactId><version>${revision}</version></parent>
+    <parent>
+        <groupId>io.github.easyredis</groupId>
+        <artifactId>easy-redis-parent</artifactId>
+        <version>${revision}</version>
+    </parent>
     <artifactId>easy-redis-autoconfigure-boot2</artifactId>
     <name>Easy Redis Auto-configuration for Spring Boot 2.7</name>
     <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection combine.self="override">scm:git:https://github.com/${owner}/easy-redis.git</connection>
-        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git</developerConnection>
+        <developerConnection combine.self="override">scm:git:git@github.com:${owner}/easy-redis.git
+        </developerConnection>
         <url combine.self="override">https://github.com/${owner}/easy-redis</url>
     </scm>
-    <properties><automatic.module.name>io.github.easyredis.autoconfigure.boot2</automatic.module.name></properties>
+    <properties>
+        <automatic.module.name>io.github.easyredis.autoconfigure.boot2</automatic.module.name>
+        <brave.version>5.13.11</brave.version>
+    </properties>
     <dependencyManagement>
-        <dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-dependencies</artifactId><version>${spring-boot2.version}</version><type>pom</type><scope>import</scope></dependency></dependencies>
+        <dependencies>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>4.1.137.Final</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-framework-bom</artifactId>
+                <version>5.3.39</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.security</groupId>
+                <artifactId>spring-security-bom</artifactId>
+                <version>5.7.14</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>ch.qos.logback</groupId>
+                <artifactId>logback-classic</artifactId>
+                <version>1.2.13</version>
+            </dependency>
+            <dependency>
+                <groupId>ch.qos.logback</groupId>
+                <artifactId>logback-core</artifactId>
+                <version>1.2.13</version>
+            </dependency>
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>2.2</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>2.21.7</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-bom</artifactId>
+                <version>1.15.12</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot2.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
     </dependencyManagement>
     <dependencies>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-core</artifactId><version>${revision}</version></dependency>
-        <dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-serializer-jackson</artifactId><version>${revision}</version><optional>true</optional></dependency>
-        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-autoconfigure</artifactId></dependency>
-        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot</artifactId></dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-core</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <!-- optional: the monitor console is never exposed by the starter alone -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-monitor</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-config</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-serializer-jackson</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <!-- optional: the @EasyLock aspect is only assembled when the lock module is present -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-lock</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <!-- optional: the @RateLimiter aspect is only assembled when the rate-limit module is present -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-ratelimit</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <!-- optional: idempotency transaction synchronization is used only when the module is present -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-idempotency</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <!-- optional: circuit breaking is enabled explicitly and only when Resilience4j is present -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-cache</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-resilience4j</artifactId>
+            <version>${revision}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-circuitbreaker</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot</artifactId>
+        </dependency>
         <!-- optional: the easyRedis readiness indicator is only assembled when Actuator is present -->
-        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-actuator</artifactId><optional>true</optional></dependency>
-        <dependency><groupId>org.springframework</groupId><artifactId>spring-context</artifactId></dependency>
-        <dependency><groupId>org.springframework</groupId><artifactId>spring-beans</artifactId></dependency>
-        <dependency><groupId>org.springframework</groupId><artifactId>spring-core</artifactId></dependency>
-        <dependency><groupId>org.springframework</groupId><artifactId>spring-jcl</artifactId></dependency>
-        <dependency><groupId>io.lettuce</groupId><artifactId>lettuce-core</artifactId></dependency>
-        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-configuration-processor</artifactId><optional>true</optional></dependency>
-        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-test</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
-        <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-actuator</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- optional: Boot 2 uses Brave directly because its Micrometer line has no Observation API -->
+        <dependency>
+            <groupId>io.zipkin.brave</groupId>
+            <artifactId>brave</artifactId>
+            <version>${brave.version}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-beans</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jcl</artifactId>
+        </dependency>
+        <!-- optional: the @EasyLock aspect is only assembled when Spring AOP is present -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-aop</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-expression</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>javax.servlet</groupId>
+            <artifactId>javax.servlet-api</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-tx</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- test scope: the lock module's package-private stubs drive the @EasyLock aspect tests -->
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-lock</artifactId>
+            <version>${revision}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-ratelimit</artifactId>
+            <version>${revision}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.easyredis</groupId>
+            <artifactId>easy-redis-test-support</artifactId>
+            <version>${revision}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.hamcrest</groupId>
+            <artifactId>hamcrest</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-test-autoconfigure</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.zipkin.brave</groupId>
+            <artifactId>brave-tests</artifactId>
+            <version>${brave.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>
@@ -55,10 +338,26 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
                 <configuration>
+                    <!-- HeaderWriterFilter's generic superclass requires Servlet API at compile
+                         time, but bytecode usage analysis only observes the filter in tests. -->
+                    <ignoredNonTestScopedDependencies>
+                        <dependency>javax.servlet:javax.servlet-api</dependency>
+                    </ignoredNonTestScopedDependencies>
                     <!-- the configuration processor only runs as an annotation processor, so
                          bytecode analysis never sees it as used -->
                     <ignoredUnusedDeclaredDependencies>
                         <dependency>org.springframework.boot:spring-boot-configuration-processor</dependency>
+                        <!-- optional aspect dependencies: used only inside the @ConditionalOnClass
+                             lock aspect configuration, exercised through tests -->
+                        <dependency>io.github.easyredis:easy-redis-lock</dependency>
+                        <dependency>io.github.easyredis:easy-redis-ratelimit</dependency>
+                        <dependency>org.springframework:spring-aop</dependency>
+                        <dependency>org.springframework:spring-expression</dependency>
+                        <!-- optional monitor conditions are checked by name so missing classes
+                             produce a deliberate startup diagnostic instead of linkage errors -->
+                        <dependency>org.springframework:spring-webmvc</dependency>
+                        <dependency>org.springframework.security:spring-security-config</dependency>
+                        <dependency>org.springframework.security:spring-security-web</dependency>
                     </ignoredUnusedDeclaredDependencies>
                 </configuration>
             </plugin>

@@ -1,0 +1,143 @@
+name: Release candidate gates
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_version:
+        description: 'Candidate Maven version, for example 2.0.0-RC1 (select the release/2.0.x ref)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate-${{ github.ref }}-${{ inputs.candidate_version }}
+  cancel-in-progress: false
+
+jobs:
+  candidate-context:
+    name: Bind candidate version to one release commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      candidate-version: ${{ steps.context.outputs.candidate-version }}
+      commit: ${{ steps.context.outputs.commit }}
+    steps:
+      - name: Check out the selected release branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate branch, version and optional immutable tag
+        id: context
+        shell: bash
+        env:
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+        run: |
+          [[ "$GITHUB_REF_NAME" == 'release/2.0.x' ]] || {
+            echo "Select release/2.0.x, not $GITHUB_REF_NAME, for the 2.0.0 candidate." >&2
+            exit 1
+          }
+          [[ "$CANDIDATE_VERSION" =~ ^2\.0\.0-RC[1-9][0-9]*$ ]] || {
+            echo 'candidate_version must match 2.0.0-RC<n>, with n starting at 1.' >&2
+            exit 1
+          }
+          commit="$(git rev-parse HEAD)"
+          [[ "$commit" == "$GITHUB_SHA" ]] || {
+            echo 'Candidate checkout does not match the workflow commit.' >&2
+            exit 1
+          }
+          candidate_tag="v${CANDIDATE_VERSION}"
+          if git rev-parse -q --verify "refs/tags/${candidate_tag}" >/dev/null; then
+            tagged_commit="$(git rev-parse "${candidate_tag}^{}")"
+            [[ "$tagged_commit" == "$commit" ]] || {
+              echo "$candidate_tag already identifies $tagged_commit; use the next RC instead of moving it." >&2
+              exit 1
+            }
+          else
+            echo "No $candidate_tag tag exists yet; create it only after all unsigned candidate gates pass."
+          fi
+          {
+            echo "candidate-version=$CANDIDATE_VERSION"
+            echo "commit=$commit"
+          } >>"$GITHUB_OUTPUT"
+
+  nightly-gates:
+    name: Complete Nightly compatibility and supply-chain gates
+    needs: candidate-context
+    uses: ./.github/workflows/nightly.yml
+
+  performance:
+    name: Formal real-Redis 5 percent performance gate
+    needs: candidate-context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact candidate commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.candidate-context.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Require a working Docker daemon
+        run: |
+          docker version
+          docker info --format '{{.ServerVersion}}'
+
+      - name: Run the complete performance and serializer matrix
+        run: ./scripts/verify-performance.sh PT10S PT2S
+
+      - name: Upload raw performance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ inputs.candidate_version }}-performance
+          path: target/performance/
+          if-no-files-found: error
+          retention-days: 30
+
+  candidate-evidence:
+    name: Record unsigned candidate result
+    needs:
+      - candidate-context
+      - nightly-gates
+      - performance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Create a non-promotional candidate result
+        shell: bash
+        env:
+          CANDIDATE_VERSION: ${{ needs.candidate-context.outputs.candidate-version }}
+          CANDIDATE_COMMIT: ${{ needs.candidate-context.outputs.commit }}
+        run: |
+          mkdir -p target/release-candidate
+          {
+            echo 'status=PASS_UNSIGNED_CANDIDATE_GATES'
+            echo "candidateVersion=$CANDIDATE_VERSION"
+            echo "candidateCommit=$CANDIDATE_COMMIT"
+            echo "workflowRunId=$GITHUB_RUN_ID"
+            echo "workflowRunAttempt=$GITHUB_RUN_ATTEMPT"
+            echo "workflowRunUrl=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo 'signedStaging=NOT_EXECUTED'
+            echo 'productionGo=NOT_EXECUTED'
+            echo 'gaPublished=false'
+          } >target/release-candidate/result.properties
+
+      - name: Upload candidate result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ inputs.candidate_version }}-result
+          path: target/release-candidate/result.properties
+          if-no-files-found: error
+          retention-days: 30

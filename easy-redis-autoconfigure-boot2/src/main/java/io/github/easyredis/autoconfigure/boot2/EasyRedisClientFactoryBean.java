@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.autoconfigure.boot2;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.List;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
@@ -22,15 +24,21 @@ import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.EasyRedisRegistryConfig;
 import io.github.easyredis.core.exception.EasyRedisConfigurationException;
 import io.github.easyredis.core.exception.EasyRedisErrorCode;
+import io.github.easyredis.core.generation.GenerationClientRefresher;
+import io.github.easyredis.core.generation.GenerationReadiness;
+import io.github.easyredis.core.generation.GenerationRoutingClient;
 import io.github.easyredis.core.key.KeyCodec;
+import io.github.easyredis.core.key.KeyPrefixStrategy;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
+import io.github.easyredis.core.observability.EasyRedisObservation;
 import io.github.easyredis.core.ops.DefaultEasyRedisClient;
 import io.github.easyredis.core.ops.EasyRedisClient;
+import io.github.easyredis.core.refresh.DefaultEasyRedisRefreshPort;
+import io.github.easyredis.core.resilience.RedisCommandExecutor;
 import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.serializer.EasyRedisSerializer;
-import io.github.easyredis.core.config.ClientResourcesSettings;
-import io.github.easyredis.core.transport.EasyRedisClientResources;
+import io.github.easyredis.core.transport.SharedClientResources;
 import io.github.easyredis.core.transport.LettuceConnectionFactory;
 
 import org.springframework.beans.factory.BeanFactory;
@@ -54,6 +62,10 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 	private volatile ListableBeanFactory beanFactory;
 
 	private volatile EasyRedisClient client;
+
+	private volatile LettuceConnectionFactory connectionFactory;
+
+	private volatile AutoCloseable refreshRegistration;
 
 	EasyRedisClientFactoryBean(String instanceName) {
 		this.instanceName = instanceName;
@@ -81,9 +93,67 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 
 	private EasyRedisClient createClient() {
 		ListableBeanFactory beans = this.beanFactory;
-		EasyRedisRegistryConfig registryConfig = beans.getBean(EasyRedisRegistryConfig.class);
+		DefaultEasyRedisRefreshPort refreshPort = beans.getBeanProvider(DefaultEasyRedisRefreshPort.class)
+			.getIfAvailable();
+		EasyRedisRegistryConfig registryConfig = (refreshPort != null) ? refreshPort.getRegistryConfig()
+				: beans.getBean(EasyRedisRegistryConfig.class);
 		EasyRedisInstanceConfig config = withClusterDefaults(registryConfig.getInstance(this.instanceName));
+		DefaultEasyRedisClient created = createPhysicalClient(config);
+		if (refreshPort == null) {
+			return created;
+		}
+		try {
+			EasyRedisRefreshProperties properties = beans.getBean(EasyRedisRefreshProperties.class);
+			if (properties.isGenerationEnabled()) {
+				GenerationReadiness readiness = InstanceSpiResolver.resolve(beans, GenerationReadiness.class,
+						this.instanceName, GenerationReadiness::requireUp);
+				GenerationRoutingClient router = new GenerationRoutingClient(
+						wrapPhysicalClient(created, this.connectionFactory), properties.getGenerationMaxRetention(),
+						readiness);
+				try {
+					this.refreshRegistration = refreshPort.register(this.instanceName, new GenerationClientRefresher(
+							router, candidate -> createGenerationClient(withClusterDefaults(candidate))));
+					return router;
+				}
+				catch (RuntimeException ex) {
+					router.close();
+					throw ex;
+				}
+			}
+			this.refreshRegistration = refreshPort.register(this.instanceName, created);
+			return created;
+		}
+		catch (RuntimeException ex) {
+			created.close();
+			this.connectionFactory.close();
+			this.connectionFactory = null;
+			throw ex;
+		}
+	}
 
+	private EasyRedisClient createGenerationClient(EasyRedisInstanceConfig config) {
+		return wrapPhysicalClient(createPhysicalClient(config), this.connectionFactory);
+	}
+
+	private EasyRedisClient wrapPhysicalClient(DefaultEasyRedisClient physical, LettuceConnectionFactory factory) {
+		return (EasyRedisClient) Proxy.newProxyInstance(EasyRedisClient.class.getClassLoader(),
+				new Class<?>[] { EasyRedisClient.class }, (proxy, method, args) -> {
+					try {
+						return method.invoke(physical, args);
+					}
+					catch (InvocationTargetException ex) {
+						throw ex.getCause();
+					}
+					finally {
+						if (method.getName().equals("close") && method.getParameterCount() == 0) {
+							factory.close();
+						}
+					}
+				});
+	}
+
+	private DefaultEasyRedisClient createPhysicalClient(EasyRedisInstanceConfig config) {
+		ListableBeanFactory beans = this.beanFactory;
 		EasyRedisSerializer serializer = InstanceSpiResolver.resolve(beans, EasyRedisSerializer.class,
 				this.instanceName, EasyRedisJacksonConfiguration.DEFAULT_SERIALIZER_BEAN_NAME, () -> {
 					throw new EasyRedisConfigurationException(EasyRedisErrorCode.CFG_INVALID_VALUE, this.instanceName,
@@ -93,27 +163,39 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 				});
 		EasyRedisMetrics metrics = InstanceSpiResolver.resolve(beans, EasyRedisMetrics.class, this.instanceName,
 				EasyRedisMetrics::noop);
+		EasyRedisObservation observation = InstanceSpiResolver.resolve(beans, EasyRedisObservation.class,
+				this.instanceName, EasyRedisObservation::noop);
+		KeyCodec keyCodec = keyCodec(config);
 
-		EasyRedisClientResources resources = EasyRedisClientResources.owned(ClientResourcesSettings.defaults());
-		LettuceConnectionFactory factory = new LettuceConnectionFactory(config, resources);
-		List<ConnectionFactoryCustomizer> customizers = InstanceSpiResolver.collectAll(beans,
-				ConnectionFactoryCustomizer.class, this.instanceName);
+		SharedClientResources resources = beans.getBean(SharedClientResources.class);
+		LettuceConnectionFactory factory = new LettuceConnectionFactory(config, resources.acquire());
 		try {
+			List<ConnectionFactoryCustomizer> customizers = InstanceSpiResolver.collectAll(beans,
+					ConnectionFactoryCustomizer.class, this.instanceName);
 			for (ConnectionFactoryCustomizer customizer : customizers) {
 				customizer.customize(this.instanceName, factory);
 			}
+
+			WorkScopeManager scopeManager = new WorkScopeManager(this.instanceName);
+			BackpressureGuard backpressure = new BackpressureGuard(config.getCapacity(), this.instanceName);
+			RetrySettings retrySettings = RetrySettings.builder().build();
+			RedisCommandExecutor commandExecutor = InstanceSpiResolver.resolve(beans, RedisCommandExecutor.class,
+					this.instanceName, RedisCommandExecutor::direct);
+			DefaultEasyRedisClient created = new DefaultEasyRedisClient(factory, config, keyCodec, serializer,
+					scopeManager, backpressure, retrySettings, null, metrics, null, commandExecutor, observation);
+			this.connectionFactory = factory;
+			return created;
 		}
 		catch (RuntimeException ex) {
 			factory.close();
 			throw ex;
 		}
+	}
 
-		WorkScopeManager scopeManager = new WorkScopeManager(this.instanceName);
-		BackpressureGuard backpressure = new BackpressureGuard(config.getCapacity(), this.instanceName);
-		KeyCodec keyCodec = KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix());
-		RetrySettings retrySettings = RetrySettings.builder().build();
-		return new DefaultEasyRedisClient(factory, config, keyCodec, serializer, scopeManager, backpressure,
-				retrySettings, null, metrics, null);
+	KeyCodec keyCodec(EasyRedisInstanceConfig config) {
+		KeyPrefixStrategy keyPrefixStrategy = InstanceSpiResolver.resolve(this.beanFactory, KeyPrefixStrategy.class,
+				this.instanceName, () -> KeyPrefixStrategy.fixed(config.getKeyPrefix()));
+		return KeyCodec.of(keyPrefixStrategy, config.getChannelPrefix());
 	}
 
 	@Override
@@ -149,6 +231,7 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 			.channelPrefix(config.getChannelPrefix())
 			.ttlPolicy(config.getTtlPolicy())
 			.bigKeyPolicy(config.getBigKeyPolicy())
+			.hotKey(config.getHotKey())
 			.metrics(config.getMetrics())
 			.slowLog(config.getSlowLog())
 			.healthCheck(config.getHealthCheck())
@@ -175,7 +258,22 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 		if (current == null) {
 			return false;
 		}
+		AutoCloseable registration = this.refreshRegistration;
+		if (registration != null) {
+			try {
+				registration.close();
+			}
+			catch (Exception ex) {
+				throw new IllegalStateException("Failed to deregister refreshed client", ex);
+			}
+			this.refreshRegistration = null;
+		}
 		current.close();
+		LettuceConnectionFactory factory = this.connectionFactory;
+		if (factory != null) {
+			factory.close();
+			this.connectionFactory = null;
+		}
 		return true;
 	}
 

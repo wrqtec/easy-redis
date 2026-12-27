@@ -79,6 +79,7 @@ class LettuceRedisTransactionTests {
 		TransactionCommands commands = viewOf(transaction, pool);
 		MultiHandle first = commands.set("user:1", "alice");
 		MultiHandle second = commands.increment("counter");
+		assertThat(connection.invocations).isEmpty();
 
 		MultiResult result = transaction.exec();
 
@@ -164,8 +165,7 @@ class LettuceRedisTransactionTests {
 
 		transaction.discard();
 
-		assertThat(connection.invocations).contains("discard");
-		assertThat(connection.invocations).doesNotContain("exec");
+		assertThat(connection.invocations).isEmpty();
 		assertThat(connection.isOpen()).isTrue();
 		assertThatIllegalStateException().isThrownBy(commands::ping);
 	}
@@ -182,7 +182,7 @@ class LettuceRedisTransactionTests {
 		transaction.close();
 		transaction.close();
 
-		assertThat(connection.invocations).contains("discard");
+		assertThat(connection.invocations).isEmpty();
 		assertThatIllegalStateException().isThrownBy(transaction::exec);
 	}
 
@@ -218,11 +218,12 @@ class LettuceRedisTransactionTests {
 		LettuceRedisPipelineTests.FakeClusterConnection connection = clusterConnection();
 		connection.respond("get", CompletableFuture.completedFuture(null));
 		BlockingCommandPool pool = poolOf(connection.clusterProxy);
-		LettuceRedisTransaction transaction = newTransaction(pool, CapacitySettings.defaults());
+		LettuceRedisTransaction transaction = newTransaction(pool, CapacitySettings.defaults(), RedisMode.CLUSTER);
 		TransactionCommands commands = clusterViewOf(transaction, pool);
 		commands.get("alpha", String.class);
 
 		assertThatThrownBy(() -> commands.get("beta", String.class)).isInstanceOf(CrossSlotException.class);
+		assertThat(connection.invocations).isEmpty();
 	}
 
 	@Test
@@ -231,7 +232,7 @@ class LettuceRedisTransactionTests {
 		connection.respond("exec", CompletableFuture.completedFuture(okTransactionResult()));
 		connection.respond("get", CompletableFuture.completedFuture(null));
 		BlockingCommandPool pool = poolOf(connection.clusterProxy);
-		LettuceRedisTransaction transaction = newTransaction(pool, CapacitySettings.defaults());
+		LettuceRedisTransaction transaction = newTransaction(pool, CapacitySettings.defaults(), RedisMode.CLUSTER);
 		TransactionCommands commands = clusterViewOf(transaction, pool);
 		commands.get("{user:42}.name", String.class);
 		commands.get("{user:42}.email", String.class);
@@ -263,7 +264,12 @@ class LettuceRedisTransactionTests {
 	}
 
 	private LettuceRedisTransaction newTransaction(BlockingCommandPool pool, CapacitySettings capacity) {
-		return new LettuceRedisTransaction(factoryOf(pool), new WorkScopeManager("test"), capacity,
+		return newTransaction(pool, capacity, RedisMode.STANDALONE);
+	}
+
+	private LettuceRedisTransaction newTransaction(BlockingCommandPool pool, CapacitySettings capacity,
+			RedisMode mode) {
+		return new LettuceRedisTransaction(factoryOf(pool, mode), new WorkScopeManager("test"), capacity,
 				Duration.ofSeconds(5), executorOf(pool));
 	}
 
@@ -304,6 +310,10 @@ class LettuceRedisTransactionTests {
 	}
 
 	private EasyRedisConnectionFactory factoryOf(BlockingCommandPool pool) {
+		return factoryOf(pool, RedisMode.STANDALONE);
+	}
+
+	private EasyRedisConnectionFactory factoryOf(BlockingCommandPool pool, RedisMode mode) {
 		return new EasyRedisConnectionFactory() {
 			@Override
 			public StatefulConnection<byte[], byte[]> getConnection() {
@@ -345,7 +355,7 @@ class LettuceRedisTransactionTests {
 
 			@Override
 			public RedisMode getMode() {
-				return RedisMode.STANDALONE;
+				return mode;
 			}
 		};
 	}

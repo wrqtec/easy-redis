@@ -54,10 +54,14 @@ public interface ScriptOps {
 	<T> T execute(String name, List<String> keys, List<Object> args, Class<T> resultType);
 
 	/**
-	 * Execute a registered script and return the raw reply bytes.
+	 * Execute a registered script without applying the business-value serializer. Raw
+	 * {@code ARGV} values must be {@code byte[]}, {@link String}, {@link Number},
+	 * {@link Boolean} or {@link Character}; strings and scalars use their UTF-8 textual
+	 * representation and byte arrays are copied. Other objects and null arguments fail
+	 * before dispatch.
 	 * @param name the registered script name
 	 * @param keys the {@code KEYS} arguments
-	 * @param args the {@code ARGV} arguments
+	 * @param args the raw {@code ARGV} arguments
 	 * @return the raw reply, or {@code null} for a nil reply
 	 */
 	byte[] executeRaw(String name, List<String> keys, List<Object> args);

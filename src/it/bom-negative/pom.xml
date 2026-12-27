@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>io.github.easyredis.consumer</groupId>
     <artifactId>bom-negative</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
-    <dependencyManagement><dependencies><dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-bom</artifactId><version>1.0.0-SNAPSHOT</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>
+    <version>2.0.0-SNAPSHOT</version>
+    <dependencyManagement><dependencies><dependency><groupId>io.github.easyredis</groupId><artifactId>easy-redis-bom</artifactId><version>2.0.0-SNAPSHOT</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>
     <dependencies><dependency><groupId>io.lettuce</groupId><artifactId>lettuce-core</artifactId></dependency></dependencies>
 </project>

@@ -1,0 +1,465 @@
+{
+  "groups": [
+    {
+      "name": "easy.redis",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties"
+    },
+    {
+      "name": "easy.redis.cache",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisCacheProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisCacheProperties"
+    },
+    {
+      "name": "easy.redis.idempotency",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisIdempotencyProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisIdempotencyProperties"
+    },
+    {
+      "name": "easy.redis.lock",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisLockProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisLockProperties"
+    },
+    {
+      "name": "easy.redis.monitor",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties"
+    },
+    {
+      "name": "easy.redis.ratelimit",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRateLimitProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisRateLimitProperties"
+    },
+    {
+      "name": "easy.redis.refresh",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRefreshProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisRefreshProperties"
+    },
+    {
+      "name": "easy.redis.resilience4j",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties"
+    }
+  ],
+  "properties": [
+    {
+      "name": "easy.redis.big-key-policy",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "defaultValue": -500,
+      "name": "easy.redis.cache.aspect-order",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisCacheProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": true,
+      "name": "easy.redis.cache.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisCacheProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": "",
+      "name": "easy.redis.cache.instance",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisCacheProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.capacity",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.CapacitySpec"
+    },
+    {
+      "name": "easy.redis.channel-prefix",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.client-resources",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.ClientResourcesSpec"
+    },
+    {
+      "name": "easy.redis.cluster",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.ClusterSpec"
+    },
+    {
+      "name": "easy.redis.command-timeout",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "name": "easy.redis.connect-timeout",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "defaultValue": true,
+      "name": "easy.redis.critical",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "name": "easy.redis.database",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "name": "easy.redis.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "name": "easy.redis.health-check",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.HealthCheckSpec"
+    },
+    {
+      "name": "easy.redis.hot-key",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.HotKeySpec"
+    },
+    {
+      "defaultValue": -200,
+      "name": "easy.redis.idempotency.aspect-order",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisIdempotencyProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": true,
+      "name": "easy.redis.idempotency.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisIdempotencyProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": "",
+      "name": "easy.redis.idempotency.instance",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisIdempotencyProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.instances",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.util.Map<java.lang.String,io.github.easyredis.core.config.spec.RedisSpec>"
+    },
+    {
+      "name": "easy.redis.key-prefix",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.legacy-warn",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": -300,
+      "name": "easy.redis.lock.aspect-order",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisLockProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": true,
+      "name": "easy.redis.lock.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisLockProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "name": "easy.redis.metrics",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.MetricsSpec"
+    },
+    {
+      "defaultValue": "standalone",
+      "name": "easy.redis.mode",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "defaultValue": "",
+      "name": "easy.redis.monitor.application-name",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "defaultValue": "5s",
+      "name": "easy.redis.monitor.collection-interval",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "defaultValue": "2s",
+      "name": "easy.redis.monitor.collection-timeout",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "defaultValue": false,
+      "name": "easy.redis.monitor.critical",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": false,
+      "name": "easy.redis.monitor.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": 2,
+      "name": "easy.redis.monitor.max-concurrent",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": 200000,
+      "name": "easy.redis.monitor.max-points",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": 512,
+      "name": "easy.redis.monitor.max-series",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": "",
+      "name": "easy.redis.monitor.pod-name",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.monitor.required-role",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "defaultValue": "30m",
+      "name": "easy.redis.monitor.retention",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisMonitorProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "name": "easy.redis.nodes",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.util.List<java.lang.String>"
+    },
+    {
+      "name": "easy.redis.password",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.pool",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.PoolSpec"
+    },
+    {
+      "name": "easy.redis.primary-instance",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "defaultValue": -400,
+      "name": "easy.redis.ratelimit.aspect-order",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRateLimitProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": true,
+      "name": "easy.redis.ratelimit.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRateLimitProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "name": "easy.redis.read-preference",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "defaultValue": true,
+      "name": "easy.redis.refresh.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRefreshProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": false,
+      "name": "easy.redis.refresh.generation-enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRefreshProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": "30s",
+      "name": "easy.redis.refresh.generation-max-retention",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisRefreshProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "defaultValue": false,
+      "name": "easy.redis.resilience4j.automatic-transition-from-open-to-half-open-enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": false,
+      "name": "easy.redis.resilience4j.enabled",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.lang.Boolean"
+    },
+    {
+      "defaultValue": "fail-closed",
+      "name": "easy.redis.resilience4j.failure-policy",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "io.github.easyredis.core.resilience.RedisFailurePolicy"
+    },
+    {
+      "defaultValue": 50,
+      "name": "easy.redis.resilience4j.failure-rate-threshold",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.lang.Float"
+    },
+    {
+      "defaultValue": 100,
+      "name": "easy.redis.resilience4j.minimum-number-of-calls",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": 10,
+      "name": "easy.redis.resilience4j.permitted-number-of-calls-in-half-open-state",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": 100,
+      "name": "easy.redis.resilience4j.sliding-window-size",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.lang.Integer"
+    },
+    {
+      "defaultValue": "count-based",
+      "name": "easy.redis.resilience4j.sliding-window-type",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "io.github.resilience4j.circuitbreaker.CircuitBreakerConfig$SlidingWindowType"
+    },
+    {
+      "defaultValue": "60s",
+      "name": "easy.redis.resilience4j.wait-duration-in-open-state",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisResilience4jProperties",
+      "type": "java.time.Duration"
+    },
+    {
+      "name": "easy.redis.scripting",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.ScriptingSpec"
+    },
+    {
+      "name": "easy.redis.sentinel",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.SentinelSpec"
+    },
+    {
+      "name": "easy.redis.sentinel-password",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.shutdown",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.ShutdownSpec"
+    },
+    {
+      "name": "easy.redis.slow-log",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.SlowLogSpec"
+    },
+    {
+      "name": "easy.redis.tls",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "io.github.easyredis.core.config.spec.TlsSpec"
+    },
+    {
+      "name": "easy.redis.ttl-policy",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "easy.redis.username",
+      "sourceType": "io.github.easyredis.autoconfigure.boot4.EasyRedisProperties",
+      "type": "java.lang.String"
+    },
+    {
+      "name": "management.endpoint.health.group.readiness.include",
+      "type": "java.util.List<java.lang.String>"
+    }
+  ],
+  "hints": [
+    {
+      "name": "easy.redis.command-timeout",
+      "providers": [
+        {
+          "name": "any",
+          "parameters": {
+            "target": "java.time.Duration"
+          }
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.connect-timeout",
+      "providers": [
+        {
+          "name": "any",
+          "parameters": {
+            "target": "java.time.Duration"
+          }
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.mode",
+      "values": [
+        {
+          "value": "cluster"
+        },
+        {
+          "value": "master-replica"
+        },
+        {
+          "value": "sentinel"
+        },
+        {
+          "value": "standalone"
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.primary-instance",
+      "providers": [
+        {
+          "name": "any",
+          "parameters": {
+            "target": "java.lang.String"
+          }
+        }
+      ]
+    },
+    {
+      "name": "easy.redis.read-preference",
+      "values": [
+        {
+          "value": "master"
+        },
+        {
+          "value": "prefer-replica"
+        },
+        {
+          "value": "replica"
+        }
+      ]
+    }
+  ]
+}

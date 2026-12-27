@@ -15,6 +15,9 @@
  */
 package io.github.easyredis.testsupport.redis;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -30,6 +33,8 @@ public final class RedisNode {
 
 	private final RedisEndpoint internalEndpoint;
 
+	private final List<RedisEndpoint> announcedEndpoints;
+
 	private final RedisEndpoint directEndpoint;
 
 	private final RedisEndpoint clientEndpoint;
@@ -44,6 +49,21 @@ public final class RedisNode {
 	 */
 	public RedisNode(String id, RedisNodeRole role, RedisEndpoint internalEndpoint, RedisEndpoint directEndpoint,
 			RedisEndpoint clientEndpoint) {
+		this(id, role, internalEndpoint, directEndpoint, clientEndpoint, Collections.<RedisEndpoint>emptyList());
+	}
+
+	/**
+	 * Create node connection information with additional verified container-network
+	 * addresses.
+	 * @param id the stable node identifier within the fixture
+	 * @param role the Redis role
+	 * @param internalEndpoint the primary address announced on the container network
+	 * @param directEndpoint the host-mapped address bypassing Toxiproxy
+	 * @param clientEndpoint the default test-client address, possibly Toxiproxy-backed
+	 * @param additionalAnnouncedEndpoints additional addresses such as the container IP
+	 */
+	public RedisNode(String id, RedisNodeRole role, RedisEndpoint internalEndpoint, RedisEndpoint directEndpoint,
+			RedisEndpoint clientEndpoint, List<RedisEndpoint> additionalAnnouncedEndpoints) {
 		if (id == null || id.trim().isEmpty()) {
 			throw new IllegalArgumentException("Redis node id must not be blank");
 		}
@@ -52,6 +72,16 @@ public final class RedisNode {
 		this.internalEndpoint = Objects.requireNonNull(internalEndpoint, "internalEndpoint must not be null");
 		this.directEndpoint = Objects.requireNonNull(directEndpoint, "directEndpoint must not be null");
 		this.clientEndpoint = Objects.requireNonNull(clientEndpoint, "clientEndpoint must not be null");
+		Objects.requireNonNull(additionalAnnouncedEndpoints, "additionalAnnouncedEndpoints must not be null");
+		List<RedisEndpoint> announced = new ArrayList<>();
+		announced.add(internalEndpoint);
+		for (RedisEndpoint endpoint : additionalAnnouncedEndpoints) {
+			RedisEndpoint verified = Objects.requireNonNull(endpoint, "announced endpoint must not be null");
+			if (!announced.contains(verified)) {
+				announced.add(verified);
+			}
+		}
+		this.announcedEndpoints = Collections.unmodifiableList(announced);
 	}
 
 	/**
@@ -79,6 +109,14 @@ public final class RedisNode {
 	}
 
 	/**
+	 * Return every verified container-network address that discovery may announce.
+	 * @return immutable announced addresses, including the primary internal endpoint
+	 */
+	public List<RedisEndpoint> getAnnouncedEndpoints() {
+		return this.announcedEndpoints;
+	}
+
+	/**
 	 * Return the host-mapped address that bypasses fault-injection proxies.
 	 * @return the direct address
 	 */
@@ -96,7 +134,8 @@ public final class RedisNode {
 	}
 
 	RedisNode withClientEndpoint(RedisEndpoint endpoint) {
-		return new RedisNode(this.id, this.role, this.internalEndpoint, this.directEndpoint, endpoint);
+		return new RedisNode(this.id, this.role, this.internalEndpoint, this.directEndpoint, endpoint,
+				this.announcedEndpoints);
 	}
 
 	@Override

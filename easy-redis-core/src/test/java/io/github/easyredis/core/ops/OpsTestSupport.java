@@ -34,6 +34,7 @@ import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.config.CapacitySettings;
 import io.github.easyredis.core.config.CrossSlotPolicy;
 import io.github.easyredis.core.config.RedisMode;
+import io.github.easyredis.core.hotkey.HotKeyDetector;
 import io.github.easyredis.core.key.KeyCodec;
 import io.github.easyredis.core.metrics.EasyRedisMetrics;
 import io.github.easyredis.core.observability.SlowCommandLogger;
@@ -133,7 +134,11 @@ final class OpsTestSupport {
 		 * lettuce arguments
 		 */
 		Harness(CommandHandler handler) {
-			this(handler, EasyRedisMetrics.noop(), null);
+			this(handler, EasyRedisMetrics.noop(), null, null);
+		}
+
+		Harness(CommandHandler handler, HotKeyDetector hotKeys) {
+			this(handler, EasyRedisMetrics.noop(), null, hotKeys);
 		}
 
 		/**
@@ -143,6 +148,10 @@ final class OpsTestSupport {
 		 * @param slowLog slow command logger the executor reports to, or {@code null}
 		 */
 		Harness(CommandHandler handler, EasyRedisMetrics metrics, SlowCommandLogger slowLog) {
+			this(handler, metrics, slowLog, null);
+		}
+
+		Harness(CommandHandler handler, EasyRedisMetrics metrics, SlowCommandLogger slowLog, HotKeyDetector hotKeys) {
 			StatefulRedisConnection<byte[], byte[]> multiplexed = connection((method, args) -> {
 				this.calls.add(method);
 				this.callArgs.add(args);
@@ -158,7 +167,7 @@ final class OpsTestSupport {
 					CapacitySettings.builder().maxInFlight(16).maxWaitingCallers(16).maxQueuedBytes(1L << 20).build(),
 					"test");
 			this.executor = new LettuceCommandExecutor(factory, backpressure, new WorkScopeManager("test"),
-					RetrySettings.defaults(), Duration.ofSeconds(5), metrics, slowLog);
+					RetrySettings.defaults(), Duration.ofSeconds(5), metrics, slowLog, null, null, hotKeys);
 		}
 
 		LettuceStringOps stringOps(RedisMode mode, CrossSlotPolicy crossSlot, TtlPolicy ttl) {

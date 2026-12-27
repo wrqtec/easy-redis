@@ -20,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
@@ -134,11 +135,34 @@ abstract class OpsSupport {
 	}
 
 	byte[] encodeKey(String logicalKey) {
+		this.executor.observeKey(this.keyCodec, logicalKey);
 		return this.keyCodec.encode(logicalKey);
 	}
 
 	byte[] encodeValue(Object value) {
 		return this.serializer.serialize(value);
+	}
+
+	/**
+	 * Encode internal script protocol arguments without the business-value serializer.
+	 */
+	byte[][] encodeRawScriptArgs(List<Object> args) {
+		byte[][] encoded = new byte[args.size()][];
+		for (int index = 0; index < args.size(); index++) {
+			Object arg = args.get(index);
+			if (arg instanceof byte[]) {
+				encoded[index] = ((byte[]) arg).clone();
+			}
+			else if (arg instanceof String || arg instanceof Number || arg instanceof Boolean
+					|| arg instanceof Character) {
+				encoded[index] = arg.toString().getBytes(StandardCharsets.UTF_8);
+			}
+			else {
+				throw new IllegalArgumentException(
+						"raw script argument " + index + " must be byte[], String, Number, Boolean or Character");
+			}
+		}
+		return encoded;
 	}
 
 	<T> T decodeValue(byte[] bytes, Class<T> type) {

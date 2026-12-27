@@ -27,7 +27,7 @@
     <packaging>pom</packaging>
 
     <name>Easy Redis Parent</name>
-    <description>Enterprise Redis integration for Spring Boot 2.7 and 3.x.</description>
+    <description>Enterprise Redis integration with shared core and independent Spring Boot 2.7, 3.x, and 4.2 starters (2.x, ADR-30).</description>
     <url>https://github.com/${owner}/easy-redis</url>
     <scm>
         <connection>scm:git:https://github.com/${owner}/easy-redis.git</connection>
@@ -45,7 +45,7 @@
 
     <properties>
         <owner>easyredis</owner>
-        <revision>1.0.0-SNAPSHOT</revision>
+        <revision>2.0.0-SNAPSHOT</revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
@@ -56,19 +56,30 @@
 
         <spring-boot2.version>2.7.18</spring-boot2.version>
         <spring-boot3.version>3.5.16</spring-boot3.version>
+        <spring-boot4.version>4.2.0</spring-boot4.version>
+        <spring-framework4.version>7.1.0</spring-framework4.version>
+        <spring-data-redis4.version>4.2.0</spring-data-redis4.version>
+        <lettuce4.version>7.8.0.RELEASE</lettuce4.version>
+        <netty4.version>4.2.20.Final</netty4.version>
+        <jackson4.version>2.21.8</jackson4.version>
+        <micrometer4.version>1.18.0</micrometer4.version>
         <lettuce.version>6.1.10.RELEASE</lettuce.version>
         <!-- aligned with the netty version lettuce-core 6.1.10.RELEASE resolves against -->
-        <netty.version>4.1.82.Final</netty.version>
-        <jackson.version>2.13.5</jackson.version>
+        <netty.version>4.1.137.Final</netty.version>
+        <jackson.version>2.21.7</jackson.version>
         <slf4j.version>2.0.18</slf4j.version>
-        <micrometer.version>1.11.12</micrometer.version>
+        <micrometer.version>1.15.12</micrometer.version>
         <fastjson2.version>2.0.58</fastjson2.version>
         <kryo.version>5.6.2</kryo.version>
         <junit.version>5.12.2</junit.version>
-        <assertj.version>3.27.6</assertj.version>
+        <assertj.version>3.27.7</assertj.version>
         <testcontainers.version>1.21.4</testcontainers.version>
+        <docker-java.version>3.4.2</docker-java.version>
         <toxiproxy.version>2.1.7</toxiproxy.version>
         <archunit.version>1.4.1</archunit.version>
+        <caffeine.version>2.9.3</caffeine.version>
+        <!-- Resilience4j 1.7.x is Java 8 compatible; Boot BOMs override this with their managed line. -->
+        <resilience4j.version>1.7.0</resilience4j.version>
 
         <maven-compiler-plugin.version>3.14.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.3</maven-surefire-plugin.version>
@@ -99,15 +110,23 @@
         <module>easy-redis-autoconfigure-boot2</module>
         <module>easy-redis-spring-boot2-starter</module>
         <module>easy-redis-lock</module>
+        <module>easy-redis-ratelimit</module>
+        <module>easy-redis-idempotency</module>
+        <module>easy-redis-bloom</module>
+        <module>easy-redis-resilience4j</module>
         <module>easy-redis-cache</module>
         <module>easy-redis-monitor</module>
-        <module>easy-redis-build-tests</module>
         <module>easy-redis-test-support</module>
         <module>examples/boot2-smoke</module>
     </modules>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-circuitbreaker</artifactId>
+                <version>${resilience4j.version}</version>
+            </dependency>
             <dependency>
                 <groupId>io.lettuce</groupId>
                 <artifactId>lettuce-core</artifactId>
@@ -118,7 +137,7 @@
                 <artifactId>slf4j-api</artifactId>
                 <version>${slf4j.version}</version>
             </dependency>
-            <!-- micrometer is optional in core: metrics are a no-op without a registry; 1.11.x -->
+            <!-- micrometer is optional in core: metrics are a no-op without a registry; 1.15.x -->
             <!-- keeps JDK 8 runtime compatibility while matching the Boot 3 line -->
             <dependency>
                 <groupId>io.micrometer</groupId>
@@ -293,18 +312,44 @@
 
     <profiles>
         <profile>
+            <id>jdk23-annotation-processing</id>
+            <activation><jdk>[23,)</jdk></activation>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-compiler-plugin</artifactId>
+                            <configuration>
+                                <!-- JDK 23+ disables implicit annotation processing; configuration
+                                     metadata and JMH sources remain required build outputs. -->
+                                <proc>full</proc>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
             <id>java17-modules</id>
             <activation><jdk>[17,)</jdk></activation>
             <modules>
                 <module>easy-redis-autoconfigure-boot3</module>
                 <module>easy-redis-spring-boot3-starter</module>
+                <module>easy-redis-autoconfigure-boot4</module>
+                <module>easy-redis-spring-boot4-starter</module>
+                <module>easy-redis-build-tests</module>
                 <module>examples/boot3-smoke</module>
+                <module>examples/boot4-smoke</module>
                 <module>examples/simplest</module>
                 <module>examples/named-multi-instance</module>
                 <module>examples/cluster</module>
+                <module>examples/components</module>
+                <module>examples/migration</module>
                 <module>examples/pubsub</module>
                 <module>examples/pipeline</module>
                 <module>examples/graceful-shutdown</module>
+                <module>examples/multi-tenant</module>
             </modules>
         </profile>
         <profile>
@@ -332,6 +377,9 @@
                             <configLocation>${maven.multiModuleProjectDirectory}/config/checkstyle/checkstyle.xml</configLocation>
                             <propertyExpansion>maven.multiModuleProjectDirectory=${maven.multiModuleProjectDirectory}</propertyExpansion>
                             <includeTestSourceDirectory>true</includeTestSourceDirectory>
+                            <sourceDirectories>${project.build.sourceDirectory}</sourceDirectories>
+                            <testSourceDirectories>${project.build.testSourceDirectory}</testSourceDirectories>
+                            <excludes>**/generated-sources/**,**/generated-test-sources/**</excludes>
                             <failOnViolation>true</failOnViolation>
                             <logViolationsToConsole>true</logViolationsToConsole>
                         </configuration>
@@ -405,6 +453,11 @@
                                             <regex>^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$</regex>
                                             <message>Set -Drevapi.previousVersion to an explicit released baseline.</message>
                                         </requireProperty>
+                                        <requireProperty>
+                                            <property>revapi.previousGroupId</property>
+                                            <regex>^[A-Za-z0-9_.-]+$</regex>
+                                            <message>Set -Drevapi.previousGroupId to the published baseline groupId.</message>
+                                        </requireProperty>
                                     </rules>
                                 </configuration>
                             </execution>
@@ -415,12 +468,15 @@
                         <artifactId>revapi-maven-plugin</artifactId>
                         <version>${revapi-maven-plugin.version}</version>
                         <configuration>
-                            <oldVersion>${revapi.previousVersion}</oldVersion>
-                            <failOnCriticalProblems>true</failOnCriticalProblems>
-                            <failOnProblemsWithSeverity>potentiallyBreaking</failOnProblemsWithSeverity>
+                            <oldArtifacts>
+                                <artifact>${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}</artifact>
+                            </oldArtifacts>
+                            <failCriticality>error</failCriticality>
+                            <failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>
+                            <failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>
                         </configuration>
                         <executions>
-                            <execution><id>check-api-compatibility</id><phase>verify</phase><goals><goal>analyze</goal></goals></execution>
+                            <execution><id>check-api-compatibility</id><phase>verify</phase><goals><goal>check</goal></goals></execution>
                         </executions>
                     </plugin>
                 </plugins>
@@ -452,6 +508,7 @@
                                  platform default charset (e.g. GBK) -->
                             <encoding>UTF-8</encoding>
                             <docencoding>UTF-8</docencoding>
+                            <additionalJOption>-J-Dfile.encoding=UTF-8</additionalJOption>
                         </configuration>
                         <executions>
                             <execution>

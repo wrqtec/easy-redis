@@ -20,6 +20,7 @@ import io.github.easyredis.serializer.jackson.JacksonEasyRedisSerializer;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * Registers the Jackson serializer as the built-in default when the optional
@@ -32,6 +33,7 @@ import org.springframework.context.annotation.Bean;
  * @author Easy Redis contributors
  */
 @AutoConfiguration(after = EasyRedisAutoConfiguration.class)
+@Conditional(SupportedSpringBootVersionCondition.class)
 @ConditionalOnClass(JacksonEasyRedisSerializer.class)
 public class EasyRedisJacksonConfiguration {
 

@@ -31,6 +31,8 @@ public final class CompositeScanCursor {
 
 	private final long topologyEpoch;
 
+	private final long clientGeneration;
+
 	private final List<NodeCursor> nodes;
 
 	private final int currentNodeIndex;
@@ -41,20 +43,46 @@ public final class CompositeScanCursor {
 	 * @param nodes the master node cursors
 	 */
 	public CompositeScanCursor(long topologyEpoch, List<NodeCursor> nodes) {
-		this(topologyEpoch, nodes, 0);
+		this(topologyEpoch, nodes, 0, -1);
 	}
 
-	private CompositeScanCursor(long topologyEpoch, List<NodeCursor> nodes, int currentNodeIndex) {
+	private CompositeScanCursor(long topologyEpoch, List<NodeCursor> nodes, int currentNodeIndex,
+			long clientGeneration) {
 		if (nodes == null || nodes.isEmpty()) {
 			throw new IllegalArgumentException("at least one node cursor is required");
 		}
 		this.topologyEpoch = topologyEpoch;
+		this.clientGeneration = clientGeneration;
 		this.nodes = Collections.unmodifiableList(new ArrayList<>(nodes));
 		this.currentNodeIndex = currentNodeIndex;
 	}
 
 	public long getTopologyEpoch() {
 		return this.topologyEpoch;
+	}
+
+	/**
+	 * Client generation that owns this cursor, or a negative value when created outside a
+	 * routing facade. A non-negative generation must match on resume.
+	 * @return the owning client generation
+	 */
+	public long getClientGeneration() {
+		return this.clientGeneration;
+	}
+
+	/**
+	 * Bind an unbound cursor to a routing generation without changing node progress.
+	 * @param generation non-negative generation identifier
+	 * @return a cursor carrying the generation identifier
+	 */
+	public CompositeScanCursor withClientGeneration(long generation) {
+		if (generation < 0) {
+			throw new IllegalArgumentException("client generation must not be negative");
+		}
+		if (this.clientGeneration >= 0 && this.clientGeneration != generation) {
+			throw new IllegalArgumentException("cursor is already bound to another client generation");
+		}
+		return new CompositeScanCursor(this.topologyEpoch, this.nodes, this.currentNodeIndex, generation);
 	}
 
 	public List<NodeCursor> getNodes() {
@@ -91,7 +119,7 @@ public final class CompositeScanCursor {
 		for (NodeCursor node : this.nodes) {
 			copies.add(node.copy());
 		}
-		return new CompositeScanCursor(this.topologyEpoch, copies, getCurrentNodeIndex());
+		return new CompositeScanCursor(this.topologyEpoch, copies, getCurrentNodeIndex(), this.clientGeneration);
 	}
 
 	@Override

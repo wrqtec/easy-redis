@@ -39,8 +39,12 @@ class ModuleArchitectureTests {
 	private static final Path ROOT = Paths.get("..").toAbsolutePath().normalize();
 
 	private static final List<String> JAVA8_MODULES = Arrays.asList("easy-redis-core", "easy-redis-serializer-jackson",
-			"easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo", "easy-redis-lock", "easy-redis-cache",
+			"easy-redis-serializer-fastjson2", "easy-redis-serializer-kryo", "easy-redis-lock", "easy-redis-ratelimit",
+			"easy-redis-idempotency", "easy-redis-bloom", "easy-redis-resilience4j", "easy-redis-cache",
 			"easy-redis-monitor", "easy-redis-autoconfigure-boot2", "easy-redis-spring-boot2-starter");
+
+	private static final List<String> JAVA17_MODULES = Arrays.asList("easy-redis-autoconfigure-boot3",
+			"easy-redis-spring-boot3-starter", "easy-redis-autoconfigure-boot4", "easy-redis-spring-boot4-starter");
 
 	@Test
 	void publishedLibrariesDoNotDependOnWiringStartersOrExamples() {
@@ -49,7 +53,10 @@ class ModuleArchitectureTests {
 
 		ArchRule rule = noClasses().that()
 			.resideInAnyPackage("io.github.easyredis.core..", "io.github.easyredis.serializer..",
-					"io.github.easyredis.lock..", "io.github.easyredis.cache..", "io.github.easyredis.monitor..")
+					"io.github.easyredis.lock..", "io.github.easyredis.ratelimit..",
+					"io.github.easyredis.idempotency..", "io.github.easyredis.bloom..",
+					"io.github.easyredis.resilience4j..", "io.github.easyredis.cache..",
+					"io.github.easyredis.monitor..")
 			.should()
 			.dependOnClassesThat()
 			.resideInAnyPackage("io.github.easyredis.autoconfigure..", "io.github.easyredis.starter..",
@@ -79,8 +86,8 @@ class ModuleArchitectureTests {
 	}
 
 	@Test
-	void boot3ModulesHaveClassFileVersion61WhenBuilt() throws IOException {
-		for (String module : Arrays.asList("easy-redis-autoconfigure-boot3", "easy-redis-spring-boot3-starter")) {
+	void boot3AndBoot4ModulesHaveClassFileVersion61WhenBuilt() throws IOException {
+		for (String module : JAVA17_MODULES) {
 			Path classes = ROOT.resolve(module).resolve("target/classes");
 			if (Files.exists(classes)) {
 				assertThat(classFileMajorVersion(findPackageInfo(module))).as(module).isEqualTo(61);
@@ -93,7 +100,7 @@ class ModuleArchitectureTests {
 		for (String module : JAVA8_MODULES) {
 			paths.add(ROOT.resolve(module).resolve("target/classes"));
 		}
-		for (String module : Arrays.asList("easy-redis-autoconfigure-boot3", "easy-redis-spring-boot3-starter")) {
+		for (String module : JAVA17_MODULES) {
 			Path path = ROOT.resolve(module).resolve("target/classes");
 			if (Files.exists(path)) {
 				paths.add(path);
