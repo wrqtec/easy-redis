@@ -152,6 +152,39 @@ class WorkScopeManagerTests {
 	}
 
 	@Test
+	void oneReleaseWakesEveryDrainWaiter() throws Exception {
+		EasyRedisWorkScope scope = this.manager.openScope();
+		WorkToken token = scope.capture();
+		scope.close();
+		CountDownLatch ready = new CountDownLatch(2);
+		AtomicReference<Boolean> first = new AtomicReference<>();
+		AtomicReference<Boolean> second = new AtomicReference<>();
+		Thread firstDrainer = new Thread(() -> {
+			ready.countDown();
+			first.set(this.manager.drain(Duration.ofSeconds(5)));
+		});
+		Thread secondDrainer = new Thread(() -> {
+			ready.countDown();
+			second.set(this.manager.drain(Duration.ofSeconds(5)));
+		});
+		firstDrainer.start();
+		secondDrainer.start();
+		assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+		long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+		while (firstDrainer.getState() != Thread.State.TIMED_WAITING
+				|| secondDrainer.getState() != Thread.State.TIMED_WAITING) {
+			assertThat(System.nanoTime() < deadline).as("both drainers reach the drain wait").isTrue();
+			Thread.sleep(10L);
+		}
+		token.close();
+		firstDrainer.join(5000);
+		secondDrainer.join(5000);
+		assertThat(first.get()).isTrue();
+		assertThat(second.get()).isTrue();
+		assertThat(this.manager.activeReferences()).isZero();
+	}
+
+	@Test
 	void drainTimeoutInvalidatesLeakedTokensAndLaterUseFailsFast() {
 		EasyRedisWorkScope scope = this.manager.openScope();
 		WorkToken leaked = scope.capture();

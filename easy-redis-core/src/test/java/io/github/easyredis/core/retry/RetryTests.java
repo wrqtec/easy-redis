@@ -180,6 +180,42 @@ class RetryTests {
 	}
 
 	@Test
+	void executorDefaultFastPathReturnsBeforeSendFailureUnchanged() {
+		RetryExecutor executor = new RetryExecutor("primary");
+		AtomicInteger attempts = new AtomicInteger();
+		QueueFullException failure = new QueueFullException("primary", "saturated");
+		assertThatThrownBy(() -> executor.execute("get", CommandCategory.PLAIN_READ, RetrySettings.defaults(), () -> {
+			attempts.incrementAndGet();
+			throw failure;
+		})).isSameAs(failure);
+		assertThat(attempts).hasValue(1);
+	}
+
+	@Test
+	void executorDefaultFastPathClassifiesUnknownWithoutReplay() {
+		RetryExecutor executor = new RetryExecutor("primary");
+		AtomicInteger attempts = new AtomicInteger();
+		RedisCommandTimeoutException failure = new RedisCommandTimeoutException("primary", "timed out", null);
+		assertThatThrownBy(() -> executor.execute("set", CommandCategory.PLAIN_WRITE, RetrySettings.defaults(), () -> {
+			attempts.incrementAndGet();
+			throw failure;
+		})).isInstanceOf(ResultUnknownException.class).hasCause(failure).hasMessageContaining("not replayed");
+		assertThat(attempts).hasValue(1);
+	}
+
+	@Test
+	void executorDefaultFastPathDoesNotDoubleWrapUnknownResult() {
+		RetryExecutor executor = new RetryExecutor("primary");
+		AtomicInteger attempts = new AtomicInteger();
+		ResultUnknownException failure = new ResultUnknownException("primary", "unknown", null);
+		assertThatThrownBy(() -> executor.execute("set", CommandCategory.PLAIN_WRITE, RetrySettings.defaults(), () -> {
+			attempts.incrementAndGet();
+			throw failure;
+		})).isSameAs(failure);
+		assertThat(attempts).hasValue(1);
+	}
+
+	@Test
 	void executorRunsOnceByDefault() {
 		RetryExecutor executor = new RetryExecutor("primary");
 		AtomicInteger attempts = new AtomicInteger();

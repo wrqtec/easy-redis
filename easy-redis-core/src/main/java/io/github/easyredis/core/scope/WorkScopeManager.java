@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.easyredis.core.exception.ScopeInvalidatedException;
@@ -41,6 +42,8 @@ public final class WorkScopeManager {
 	private final AtomicLong sequence = new AtomicLong();
 
 	private final AtomicBoolean acceptingRoots = new AtomicBoolean(true);
+
+	private final AtomicInteger drainWaiters = new AtomicInteger();
 
 	private final Object drainMonitor = new Object();
 
@@ -106,24 +109,30 @@ public final class WorkScopeManager {
 		}
 		long deadlineNanos = System.nanoTime() + timeout.toNanos();
 		synchronized (this.drainMonitor) {
-			while (true) {
-				long remaining = deadlineNanos - System.nanoTime();
-				if (totalReferences() == 0) {
-					return true;
+			this.drainWaiters.incrementAndGet();
+			try {
+				while (true) {
+					long remaining = deadlineNanos - System.nanoTime();
+					if (totalReferences() == 0) {
+						return true;
+					}
+					if (remaining <= 0) {
+						invalidateAll();
+						return false;
+					}
+					try {
+						long millis = remaining / 1_000_000L;
+						this.drainMonitor.wait(Math.max(millis, 1L));
+					}
+					catch (InterruptedException ex) {
+						Thread.currentThread().interrupt();
+						invalidateAll();
+						return false;
+					}
 				}
-				if (remaining <= 0) {
-					invalidateAll();
-					return false;
-				}
-				try {
-					long millis = remaining / 1_000_000L;
-					this.drainMonitor.wait(Math.max(millis, 1L));
-				}
-				catch (InterruptedException ex) {
-					Thread.currentThread().interrupt();
-					invalidateAll();
-					return false;
-				}
+			}
+			finally {
+				this.drainWaiters.decrementAndGet();
 			}
 		}
 	}
@@ -154,8 +163,11 @@ public final class WorkScopeManager {
 		if (scope.activeReferences() == 0 && !scope.isAccepting()) {
 			this.scopes.remove(scope);
 		}
+		if (this.drainWaiters.get() == 0) {
+			return;
+		}
 		synchronized (this.drainMonitor) {
-			if (totalReferences() == 0) {
+			if (this.drainWaiters.get() > 0 && totalReferences() == 0) {
 				this.drainMonitor.notifyAll();
 			}
 		}
