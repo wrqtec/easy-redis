@@ -681,6 +681,8 @@ public User getUser(Long id) { ... }
 
 **Admission/WorkScope 生命周期：** token 是进程内准入与引用计数句柄，不是分布式安全凭据。普通公开 API 在无 ambient scope 时加入 client 级内部隐式 scope，逐命令 capture/release `WorkToken`，client close 先关闭该隐式 scope 再 `stopAccepting/drain`，避免每条命令创建 root scope；显式 `EasyRedisWorkScope` 仍创建独立 root，有 ambient scope 则加入当前工作。Web 拦截器、组件 AOP、监听容器和程序化 `EasyRedisWorkScope` 可建立覆盖整个请求/业务的 root。异步任务通过 `WorkToken token = scope.capture()` 显式增加引用并在 `finally close`，禁止 InheritableThreadLocal 隐式传播。LockHandle、看门狗、事务 afterCommit/afterCompletion、Pipeline/SCAN、阻塞调用和已入队监听任务都持有 capture 后的 token，内部 Redis 命令在 `CommandContext` 中携带它，因此脱离原线程后仍可识别为已接纳工作。`stopAccepting` 只关闭新 root，已持 token 工作可继续；drain 等引用归零，超时统一失效 token，后续内部命令失败并把相关锁标 LOST。Spring 适配由 `EasyRedisShutdownCoordinator` 与 Web graceful shutdown 明确排序：先停止 Web/调度器/监听入口，再 stopAccepting/drain；SmartLifecycle 只是无 Web 或兜底壳。Boot2/Boot3 的客户端 `SmartLifecycle` phase 取 `WebServerGracefulShutdownLifecycle.SMART_LIFECYCLE_PHASE - 1024`（Boot 2.7 该值为 `Integer.MAX_VALUE`，Boot 3.x 为 `Integer.MAX_VALUE - 1024`；Spring 按 phase 降序停机），保证 Web 优雅停机处理完在途请求后才关闭 Redis 客户端；关闭经 `EasyRedisShutdownCoordinator`（STOP_ACCEPTING→DRAIN→RELEASE），有界超时（drain 预算 + 余量），超时不阻塞容器关闭且 FactoryBean destroy 与 lifecycle stop 幂等。框架无法自动停止用户任意 scheduler，部署 runbook 必须注册这些入口的停止器。
 
+**热路径实现注记：** `WorkScopeManager` 只有在至少一个 drain 等待者存在时才进入 monitor 并汇总引用数；释放先于等待者注册时，drain 自己先检查零引用，不能丢唤醒。Micrometer 命令 Timer 以有界 command 和 `CommandOutcome` 建立二级缓存，热路径不得重复拼接 tag key 或创建 mapping lambda，首次注册仍保留全部 instance/command/outcome 与 histogram。默认 `maxAttempts=1` 不初始化不会使用的重试 deadline/backoff；启用多次 attempt 时仍从第一次 attempt 前计算同一总 deadline，失败分类、RESULT_UNKNOWN 和 interrupt 语义不变。这些优化不减少命令测量、不绕过 admission/drain，也不改变 5% 发布门禁。
+
 ### 14.2 安全
 
 | 能力 | 实现思路 | 权衡 |

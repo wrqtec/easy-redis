@@ -69,10 +69,12 @@ public final class RetryExecutor {
 	 */
 	public <T> T execute(String operation, CommandCategory category, RetrySettings settings, Supplier<T> attempt,
 			boolean dedupeRecordExists) {
-		long deadlineNanos = System.nanoTime() + settings.getTotalDeadline().toNanos();
-		long backoffNanos = settings.getInitialBackoff().toNanos();
-		long maxBackoffNanos = settings.getMaxBackoff().toNanos();
-		double multiplier = settings.getBackoffMultiplier();
+		int maxAttempts = settings.getMaxAttempts();
+		boolean retryPossible = maxAttempts > 1;
+		long deadlineNanos = retryPossible ? System.nanoTime() + settings.getTotalDeadline().toNanos() : 0L;
+		long backoffNanos = retryPossible ? settings.getInitialBackoff().toNanos() : 0L;
+		long maxBackoffNanos = retryPossible ? settings.getMaxBackoff().toNanos() : 0L;
+		double multiplier = retryPossible ? settings.getBackoffMultiplier() : 1.0d;
 		for (int attemptNumber = 1;; attemptNumber++) {
 			try {
 				return attempt.get();
@@ -89,7 +91,7 @@ public final class RetryExecutor {
 							operation + " failed after dispatch; the result is unknown and it was not replayed",
 							failure);
 				}
-				boolean attemptsRemain = attemptNumber < settings.getMaxAttempts();
+				boolean attemptsRemain = attemptNumber < maxAttempts;
 				if (!attemptsRemain || !RetryMatrix.mayRetry(category, settings, classification, dedupeRecordExists)) {
 					throw failure;
 				}
