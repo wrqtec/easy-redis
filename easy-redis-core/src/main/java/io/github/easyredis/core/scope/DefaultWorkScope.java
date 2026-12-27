@@ -58,6 +58,28 @@ final class DefaultWorkScope implements EasyRedisWorkScope {
 
 	@Override
 	public WorkToken capture() {
+		admitReference();
+		return new DefaultWorkToken(this);
+	}
+
+	@Override
+	public <T> T execute(Callable<T> task) throws Exception {
+		if (task == null) {
+			throw new IllegalArgumentException("task must not be null");
+		}
+		admitReference();
+		try {
+			checkUsable();
+			try (CommandContext.Activation activation = this.context.activate()) {
+				return task.call();
+			}
+		}
+		finally {
+			releaseReference();
+		}
+	}
+
+	private void admitReference() {
 		if (!this.accepting.get() || this.invalidated) {
 			throw notAccepting();
 		}
@@ -66,7 +88,6 @@ final class DefaultWorkScope implements EasyRedisWorkScope {
 			releaseReference();
 			throw notAccepting();
 		}
-		return new DefaultWorkToken(this);
 	}
 
 	private ScopeInvalidatedException notAccepting() {
