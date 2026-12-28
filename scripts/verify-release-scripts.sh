@@ -246,6 +246,9 @@ grep -q 'stale VEX statement: CVE-0000-0001 pkg:maven/org.example/removed@0.9.0'
 "$ROOT_DIR/scripts/verify-licenses.sh" --self-test >"$WORK/licenses.log" || \
   fail "license policy self-tests failed"
 
+if git -C "$ROOT_DIR" grep -n '<dependency>io\.github\.easyredis:' -- ':(glob)**/pom.xml'; then
+  fail "dependency-analysis filters must follow the rewritten release groupId"
+fi
 if env -u RELEASE_OWNER -u RELEASE_GROUP_ID -u RELEASE_VERSION \
   "$ROOT_DIR/scripts/check-release-environment.sh" --artifacts >/dev/null 2>&1; then
   fail "missing release coordinates were accepted"
