@@ -209,7 +209,7 @@
                     <!-- A starter's auto-configuration is intentionally a compile dependency
                          even though this module's only bytecode is its consumer-level test. -->
                     <ignoredNonTestScopedDependencies>
-                        <dependency>io.github.easyredis:easy-redis-autoconfigure-boot4</dependency>
+                        <dependency>${project.groupId}:easy-redis-autoconfigure-boot4</dependency>
                     </ignoredNonTestScopedDependencies>
                 </configuration>
             </plugin>
