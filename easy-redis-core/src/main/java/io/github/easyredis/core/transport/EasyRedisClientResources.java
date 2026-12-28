@@ -111,8 +111,9 @@ public final class EasyRedisClientResources {
 					TimeUnit.MILLISECONDS);
 		}
 		finally {
-			resources.eventExecutorGroup().shutdownGracefully(settings.getShutdownQuietPeriod().toMillis(),
-					settings.getShutdownTimeout().toMillis(), TimeUnit.MILLISECONDS);
+			resources.eventExecutorGroup()
+				.shutdownGracefully(settings.getShutdownQuietPeriod().toMillis(),
+						settings.getShutdownTimeout().toMillis(), TimeUnit.MILLISECONDS);
 		}
 	}
 
