@@ -329,6 +329,7 @@ EasyRedisAutoConfiguration
 
 - **单连接多路复用**：Netty Channel 上命令流水线化，响应按 FIFO 匹配。多线程共享一个 `StatefulConnection`，天然高吞吐；
 - **同步 API 是异步的包装**：`sync()` 内部等待 Future；Lettuce 命令超时通常只让 Future 失败而不证明服务端未执行。core 不让用户超时直接取消底层命令，而是在 Lettuce 命令生命周期外实现调用方 deadline：调用方按时收到失败/UNKNOWN，底层命令仍由连接协议栈跟踪到响应、异常出栈或物理连接关闭；另设连接级最大无响应时间，到期废弃物理连接，防止永久占用；
+- **低开销命令超时调度**：内部持有的 `ClientResources` 保留 Lettuce `TimeoutOptions` 与热更新，不以关闭底层超时换取性能；其 `eventExecutorGroup` 仅将延迟至少 1 秒的一次性 `Runnable` 定时任务适配到 100ms tick、512 格的 `HashedWheelTimer`，降低默认 5 秒超时的线程唤醒与调度成本，量化误差不超过一个 tick。短于 1 秒的任务保留 Netty 精确定时路径，普通任务、周期任务与 `Callable` 也不改变。适配 Future 保持取消、监听器和运行后不可取消语义，超时到期只负责完成对应 Lettuce 命令，不改变 §7.4 的底层终态与容量释放边界。该时间轮与执行线程随内部资源统一关闭，未执行任务在关闭时取消；外部传入的 `ClientResources` 不替换调度器，也不接管其生命周期。容器/NAT 地址解析通过受控的 owned 构造入口传入，不能为传 resolver 退回到 external 默认调度器；真实 Redis 性能对照的 easy-redis 侧必须走该内部持有路径，raw Lettuce 基线、测量时长与选轮规则保持不变；
 - **连接池的再定位**：Lettuce 下连接池不再像 Jedis 那样是必需品，但**事务（MULTI）与阻塞命令（BLPOP 等）必须独占连接**，因此仍需一个小的独占连接池（commons-pool2）。
 
 ### 7.2 四种模式的连接工厂

@@ -24,9 +24,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
+import io.github.easyredis.core.config.ClientResourcesSettings;
 import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 import io.github.easyredis.core.config.Credentials;
 import io.github.easyredis.core.config.MetricsSettings;
@@ -51,8 +51,6 @@ import io.github.easyredis.testsupport.redis.RedisTopology;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.lettuce.core.RedisURI;
-import io.lettuce.core.resource.ClientResources;
-import io.lettuce.core.resource.DefaultClientResources;
 import io.lettuce.core.resource.SocketAddressResolver;
 
 /** Real independently owned client resources for stress and soak workers. */
@@ -64,7 +62,7 @@ final class RealStressClient implements AutoCloseable {
 
 	private final LettuceConnectionFactory factory;
 
-	private final ClientResources resources;
+	private final EasyRedisClientResources resources;
 
 	private final MeterRegistry meterRegistry = new SimpleMeterRegistry();
 
@@ -78,8 +76,8 @@ final class RealStressClient implements AutoCloseable {
 			.commandTimeout(Duration.ofSeconds(2))
 			.keyPrefix(prefix)
 			.build();
-		this.resources = DefaultClientResources.create();
-		this.factory = new LettuceConnectionFactory(config, EasyRedisClientResources.external(this.resources));
+		this.resources = EasyRedisClientResources.owned(ClientResourcesSettings.defaults());
+		this.factory = new LettuceConnectionFactory(config, this.resources);
 		this.client = new DefaultEasyRedisClient(this.factory, config,
 				KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix()), Utf8StressSerializer.INSTANCE,
 				new WorkScopeManager(name), new BackpressureGuard(config.getCapacity(), name), RetrySettings.defaults(),
@@ -88,9 +86,9 @@ final class RealStressClient implements AutoCloseable {
 		this.factory.validate();
 	}
 
-	private RealStressClient(String name, EasyRedisInstanceConfig config, ClientResources resources) {
+	private RealStressClient(String name, EasyRedisInstanceConfig config, EasyRedisClientResources resources) {
 		this.resources = resources;
-		this.factory = new LettuceConnectionFactory(config, EasyRedisClientResources.external(resources));
+		this.factory = new LettuceConnectionFactory(config, resources);
 		this.client = new DefaultEasyRedisClient(this.factory, config,
 				KeyCodec.of(config.getKeyPrefix(), config.getChannelPrefix()), Utf8StressSerializer.INSTANCE,
 				new WorkScopeManager(name), new BackpressureGuard(config.getCapacity(), name), RetrySettings.defaults(),
@@ -117,9 +115,8 @@ final class RealStressClient implements AutoCloseable {
 		else {
 			builder.nodes(addresses(topology.getNodes(RedisNodeRole.MASTER)));
 		}
-		ClientResources resources = DefaultClientResources.builder()
-			.socketAddressResolver(new TopologySocketAddressResolver(topology.addressResolver()))
-			.build();
+		EasyRedisClientResources resources = EasyRedisClientResources.owned(ClientResourcesSettings.defaults(),
+				new TopologySocketAddressResolver(topology.addressResolver()));
 		return new RealStressClient(name, builder.build(), resources);
 	}
 
@@ -144,11 +141,14 @@ final class RealStressClient implements AutoCloseable {
 		return this.meterRegistry;
 	}
 
+	boolean usesOwnedResources() {
+		return !this.resources.isExternallyManaged();
+	}
+
 	@Override
 	public void close() {
 		this.client.close();
 		this.factory.close();
-		this.resources.shutdown(0, 5, TimeUnit.SECONDS);
 		this.meterRegistry.close();
 	}
 
