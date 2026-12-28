@@ -90,6 +90,9 @@ public final class PerformanceBenchmark {
 				RedisTopology topology = environmentUnderTest.getTopology();
 				String prefix = "perf:" + UUID.randomUUID().toString() + ":";
 				try (RealStressClient real = RealStressClient.topology(topology, prefix)) {
+					if (!real.usesOwnedResources()) {
+						throw new IllegalStateException("Performance client must use owned timeout resources");
+					}
 					if (mode == RedisDeploymentMode.STANDALONE) {
 						runStandaloneComparisons(real, topology, prefix, duration, warmup, output, summary);
 					}
