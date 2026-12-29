@@ -318,6 +318,15 @@ for required in 'upgrade_old_commit:' 'upgrade_new_commit:' 'upgrade-compatibili
   grep -qF -- "$required" "$ROOT_DIR/.github/workflows/release.yml" || \
     fail "release upgrade gate is not wired correctly: $required"
 done
+python - "$ROOT_DIR/.github/workflows/release.yml" <<'PY' || \
+  fail "release reproducibility evidence does not include its hidden directory"
+from pathlib import Path
+import sys
+steps = Path(sys.argv[1]).read_text(encoding="utf-8").split("\n      - name:")
+step = next((step for step in steps if step.startswith(" Upload reproducibility manifests, diffs and logs")), "")
+if "path: .reproducible-build" not in step or "include-hidden-files: true" not in step:
+    raise SystemExit(1)
+PY
 for required in '<goal>check</goal>' '<failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>' \
   '<failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>' \
   '${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}'; do
@@ -355,9 +364,19 @@ if grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG"; then
 fi
 FAKE_PROJECT_VERSION=2.0.0 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null || \
   fail "first 2.0.0 release bootstrap was rejected"
-if FAKE_PROJECT_VERSION=2.0.1 "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
-  fail "a later release reused the NONE bootstrap"
+: >"$API_MAVEN_LOG"
+FAKE_PROJECT_VERSION=2.0.0-RC12 "$api_root/scripts/verify-api-compatibility.sh" \
+  >"$WORK/api-bootstrap-rc.log" || fail "a later RC of the first 2.0.0 release was rejected"
+grep -q 'BOOTSTRAP: Revapi NOT RUN' "$WORK/api-bootstrap-rc.log" || \
+  fail "first-release RC did not explicitly report that Revapi was not run"
+if grep -q -- '-Papi-compatibility' "$API_MAVEN_LOG"; then
+  fail "first-release RC unexpectedly invoked Revapi"
 fi
+for invalid_version in 2.0.0-RC0 2.0.0-beta 2.0.1; do
+  if FAKE_PROJECT_VERSION="$invalid_version" "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
+    fail "an unrelated or invalid version reused the NONE bootstrap: $invalid_version"
+  fi
+done
 printf 'previousVersion=NONE\n' >"$api_baseline"
 if FAKE_PROJECT_VERSION=2.0.0-SNAPSHOT "$api_root/scripts/verify-api-compatibility.sh" >/dev/null 2>&1; then
   fail "an incomplete API baseline was accepted"
