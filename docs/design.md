@@ -779,6 +779,15 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 - 本地 JMH 仅作分组依据；合入前仍须 PR quality/兼容/安全与正式四场景全部 `<5%`，随后创建新 RC。旧 RC12 tag 与 RC13 失败 run 永不移动或改写。
 - 实现后本地证据：JDK 17 `mvn -Pquality -pl easy-redis-core -am clean verify` 通过，core **482 tests、0 failure/error/skip**，格式、Checkstyle 和依赖分析均通过；真实 Redis/Toxiproxy 同步与新增异步协议超时共 2 项通过。`scripts/verify-lettuce-compatibility.sh all` 通过：6.1.10/Netty 4.1.137 与 7.8.0/Netty 4.2.20 各 7 个真实四模式/故障套件、各 81 tests、0 failure/error/skip。临时 raw/sync-aware 直接诊断仍有大幅波动，因此不据此声称吞吐已达标，正式性能结果另行记录。
 
+### ER-534：异步命令完成状态合并（2026-12-29，已确认单变量候选实施）
+
+- 正式证据：PR #16 run `52492748002` 证明 ER-533 的 sync/64B 已降至 **1.678% / 1.534%**，但 async/64B 仍为 **5.701% / 6.162%**，因此未合入、未创建 RC14。async/64B 四轮吞吐开销为 6.862%、3.634%、5.701%、4.869%，upper-median 选择 round 3；不能将其中较低轮次当成通过。
+- 当前异步路径同时分配独立业务 `CompletableFuture` 和一个捕获 operation、mapper、permit、token、observation、start time 等状态的 `BiConsumer` lambda，再由 `stage.whenComplete` 创建内部 dependent stage。外部基准自身还有一次 `whenComplete`，因此不能把全部差值归因于 core。
+- 候选只合并 core 自己创建的“业务 future + 捕获完成 lambda”：使用 executor 内部私有的 `AsyncCommandCompletion<T,R> extends CompletableFuture<R> implements BiConsumer<T,Throwable>`，仍保留独立业务 future、唯一 source completion 回调、mapper 同事务边界和恰好一次 permit/token 释放。调用方 cancel 业务 future 不得取消 Lettuce command 或提前释放资源；dispatch/admission/mapper/observation 失败路径保持现有语义。
+- 不合并 source stage 与业务 future，不增加第二个 completion 回调，不删除异步协议超时、backpressure、scope、metrics 或慢命令记录，不改变公开 API。先单独测量该候选；若收益不足，撤回或另开可审计候选，不把 Permit updater、调度器重写等多个变量捆绑进同一性能结论。
+- 验收须覆盖 caller cancellation、source failure、mapper failure、dispatch `Error`、admission failure、并发释放、自定义/no-op observation，并用现有 async JMH 做改前/改后两轮分配与延迟复测；本地结果不替代正式四场景门禁。
+- 单变量实现已保留：`BackpressureRecoveryTests`、`LettuceCommandExecutorObservationTests`、`WorkScopeManagerTests`、`LettuceCommandExecutorResilienceTests` 共 29 项通过，并显式断言业务 future 与 source 不同、caller cancel 不取消 source。两轮 JMH 的 baseline/candidate 为：asyncMicrometer `154.822ns/160B → 142.716ns/136B`、`153.579ns/160B → 152.933ns/136B`；asyncNoop `115.285ns/160B → 112.287ns/136B`、`117.258ns/160B → 114.402ns/136B`；raw 保持约 3.1ns/24B。两轮分配均稳定减少 24B，延迟收益不作为正式门禁结论。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；

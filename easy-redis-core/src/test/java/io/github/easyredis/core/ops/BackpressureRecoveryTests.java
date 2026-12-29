@@ -128,6 +128,8 @@ class BackpressureRecoveryTests {
 
 		assertThat(inFlight.cancel(true)).isTrue();
 
+		assertThat(inFlight).isNotSameAs(gate);
+		assertThat(gate).isNotCancelled();
 		assertThat(scopeManager.activeReferences()).isEqualTo(1);
 		gate.complete("server-done");
 		assertThat(scopeManager.activeReferences()).isZero();
