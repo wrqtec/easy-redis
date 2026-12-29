@@ -36,8 +36,10 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
+import io.github.easyredis.core.transport.SyncCommandTimeoutSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Verifies that the optional decorator is on the real synchronous and asynchronous core
@@ -61,6 +63,28 @@ class LettuceCommandExecutorResilienceTests {
 					.join())
 			.isEqualTo("decorated:async");
 		assertThat(decorator.operations).containsExactly("string.get", "string.get");
+	}
+
+	@Test
+	void synchronousTimeoutMarkerDoesNotLeakToAsyncOrAfterFailure() {
+		SyncCommandTimeoutSource source = new SyncCommandTimeoutSource(Duration.ofSeconds(1));
+		LettuceCommandExecutor executor = new LettuceCommandExecutor(new StubFactory(), backpressure(),
+				new WorkScopeManager("timeouts"), RetrySettings.defaults(), Duration.ofSeconds(1), null, null, null);
+
+		assertThat(executor.<Long>execute("string.get", CommandCategory.PLAIN_READ, true, 1,
+				connection -> source.getTimeout(null)))
+			.isEqualTo(-1);
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(1).toNanos());
+		assertThat(executor
+			.executeAsync("string.get", true, 1,
+					connection -> CompletableFuture.completedFuture(source.getTimeout(null)))
+			.join()).isEqualTo(Duration.ofSeconds(1).toNanos());
+
+		assertThatThrownBy(() -> executor.execute("string.set", CommandCategory.PLAIN_WRITE, false, 1, connection -> {
+			throw new IllegalStateException("failure");
+		})).isInstanceOf(io.github.easyredis.core.exception.ResultUnknownException.class)
+			.hasCauseInstanceOf(IllegalStateException.class);
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(1).toNanos());
 	}
 
 	private static BackpressureGuard backpressure() {

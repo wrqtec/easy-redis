@@ -768,6 +768,26 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 
 **优缺点：** 优点是零外部依赖、排障与演示体验好、对中小团队吸引力强；缺点是前端与安全维护成本长期存在、与 Grafana 能力部分重叠、本地趋势存储有限。因此**后置到 v0.4**，先用 Grafana 模板（v0.2，低成本）验证指标价值，再做控制台。
 
+### ER-533：同步有界等待与异步协议超时职责分离（2026-12-29，已确认企业级实施）
+
+- 正式证据：RC13 `52483348634` 的 sync/64B 吞吐/P50 开销为 **5.898% / 13.218%**，四轮吞吐开销为 15.216%、5.898%、5.142%、1.468%；candidate result 未执行。PR #14 与 RC12 虽已通过，但 raw 基线从约 6481 ops/s、150μs P50 提升到约 15009 ops/s、47–67μs P50 后，固定同步成本重新越界。不能提高 5% 阈值或挑选性能重跑。
+- Lettuce 6.1.10 的 `FutureSyncInvocationHandler` 已通过 `Futures.awaitOrCancel` 对同步 facade 做有界等待，超时会取消命令并抛出 `RedisCommandTimeoutException`；同时 `CommandExpiryWriter` 又为同一命令创建 scheduled future 并在完成时取消。Lettuce 7.8 的 timer 实现不同，但仍存在同一协议超时职责。
+- 选定设计：内部 `TimeoutOptions.TimeoutSource` 仅在内建同步 facade 的 dispatch 区间返回 `-1`。6.1/7.8 的 expiry writer 因此不创建额外调度，而同步 proxy 对 `-1` 回退到连接超时并继续执行有界等待/取消。异步 dispatch 返回当前 command timeout 的纳秒值，保留协议超时，即调用方放弃 future 后命令仍有界。
+- 同步标记必须只覆盖内建同步调用，支持嵌套恢复并在正常、异常、重试路径 `finally` 清理；不得传播到异步线程。factory 创建和 `updateCommandTimeout` 必须安装同一 source，保证动态更新不偷偷退回固定双重超时。健康检查、拓扑、校验及其他异步调用不得被同步标记影响。
+- 不采用全局关闭 TimeoutOptions（会让异步/健康命令失去协议上界），不采用同步失败自动重试来代替 Lettuce 同步等待（会改变 RESULT_UNKNOWN 与重试矩阵），不删除 admission/permit/observation。实现类仅作内部实现，不增加受支持的公共业务 API。
+- 实现前验收设计：先证明同步 marker 下 6.1/7.8 不创建 expiry schedule，异步仍创建；验证同步超时异常/取消、异步 abandonment 超时、线程复用无泄漏、嵌套/异常恢复和动态 timeout 更新。现有 RESULT_UNKNOWN、retry、backpressure、observation、shutdown 和双 Lettuce 兼容矩阵必须保持通过。
+- 本地 JMH 仅作分组依据；合入前仍须 PR quality/兼容/安全与正式四场景全部 `<5%`，随后创建新 RC。旧 RC12 tag 与 RC13 失败 run 永不移动或改写。
+- 实现后本地证据：JDK 17 `mvn -Pquality -pl easy-redis-core -am clean verify` 通过，core **482 tests、0 failure/error/skip**，格式、Checkstyle 和依赖分析均通过；真实 Redis/Toxiproxy 同步与新增异步协议超时共 2 项通过。`scripts/verify-lettuce-compatibility.sh all` 通过：6.1.10/Netty 4.1.137 与 7.8.0/Netty 4.2.20 各 7 个真实四模式/故障套件、各 81 tests、0 failure/error/skip。临时 raw/sync-aware 直接诊断仍有大幅波动，因此不据此声称吞吐已达标，正式性能结果另行记录。
+
+### ER-534：异步命令完成状态合并（2026-12-29，已确认单变量候选实施）
+
+- 正式证据：PR #16 run `52492748002` 证明 ER-533 的 sync/64B 已降至 **1.678% / 1.534%**，但 async/64B 仍为 **5.701% / 6.162%**，因此未合入、未创建 RC14。async/64B 四轮吞吐开销为 6.862%、3.634%、5.701%、4.869%，upper-median 选择 round 3；不能将其中较低轮次当成通过。
+- 当前异步路径同时分配独立业务 `CompletableFuture` 和一个捕获 operation、mapper、permit、token、observation、start time 等状态的 `BiConsumer` lambda，再由 `stage.whenComplete` 创建内部 dependent stage。外部基准自身还有一次 `whenComplete`，因此不能把全部差值归因于 core。
+- 候选只合并 core 自己创建的“业务 future + 捕获完成 lambda”：使用 executor 内部私有的 `AsyncCommandCompletion<T,R> extends CompletableFuture<R> implements BiConsumer<T,Throwable>`，仍保留独立业务 future、唯一 source completion 回调、mapper 同事务边界和恰好一次 permit/token 释放。调用方 cancel 业务 future 不得取消 Lettuce command 或提前释放资源；dispatch/admission/mapper/observation 失败路径保持现有语义。
+- 不合并 source stage 与业务 future，不增加第二个 completion 回调，不删除异步协议超时、backpressure、scope、metrics 或慢命令记录，不改变公开 API。先单独测量该候选；若收益不足，撤回或另开可审计候选，不把 Permit updater、调度器重写等多个变量捆绑进同一性能结论。
+- 验收须覆盖 caller cancellation、source failure、mapper failure、dispatch `Error`、admission failure、并发释放、自定义/no-op observation，并用现有 async JMH 做改前/改后两轮分配与延迟复测；本地结果不替代正式四场景门禁。
+- 单变量实现已保留：`BackpressureRecoveryTests`、`LettuceCommandExecutorObservationTests`、`WorkScopeManagerTests`、`LettuceCommandExecutorResilienceTests` 共 29 项通过，并显式断言业务 future 与 source 不同、caller cancel 不取消 source。两轮 JMH 的 baseline/candidate 为：asyncMicrometer `154.822ns/160B → 142.716ns/136B`、`153.579ns/160B → 152.933ns/136B`；asyncNoop `115.285ns/160B → 112.287ns/136B`、`117.258ns/160B → 114.402ns/136B`；raw 保持约 3.1ns/24B。两轮分配均稳定减少 24B，延迟收益不作为正式门禁结论。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；

@@ -20,6 +20,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -46,6 +47,7 @@ import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.scope.WorkToken;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
+import io.github.easyredis.core.transport.SyncCommandTimeoutSource;
 
 /**
  * Internal execution engine behind every operations group. It applies implicit work-scope
@@ -57,8 +59,9 @@ import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
  * <p>
  * Async operations never auto-retry: a dispatched asynchronous command cannot be
  * distinguished from an executed one after the fact, so failures surface in the returned
- * future and the caller decides. The permit and scope admission are held until the future
- * completes — a caller-side timeout must never release server-side work early.
+ * future and the caller decides. The permit and scope admission are held until the source
+ * command completes — cancelling the returned future must never release server-side work
+ * early.
  *
  * @author Easy Redis contributors
  */
@@ -216,8 +219,16 @@ final class LettuceCommandExecutor {
 			try (BackpressureGuard.Permit permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes)) {
 				long startNanos = System.nanoTime();
 				try {
-					T result = this.retryExecutor.execute(operation, category, this.retrySettings,
-							() -> command.apply(acquire(readOnly, operation)));
+					T result = this.retryExecutor.execute(operation, category, this.retrySettings, () -> {
+						StatefulConnection<byte[], byte[]> connection = acquire(readOnly, operation);
+						boolean synchronous = SyncCommandTimeoutSource.enterSynchronous();
+						try {
+							return command.apply(connection);
+						}
+						finally {
+							SyncCommandTimeoutSource.exitSynchronous(synchronous);
+						}
+					});
 					record(operation, CommandOutcome.SUCCESS, startNanos, detail, logicalKeyDetail);
 					return result;
 				}
@@ -235,8 +246,9 @@ final class LettuceCommandExecutor {
 
 	/**
 	 * Run an asynchronous command. Admission (scope + permit) is synchronous and bounded;
-	 * the dispatch itself never blocks the caller. The permit is released when the
-	 * returned future completes, never earlier.
+	 * the dispatch itself never blocks the caller. The permit is released when the source
+	 * command completes; cancelling the returned future does not release server-side
+	 * work.
 	 * @param operation short constant label (no key material)
 	 * @param readOnly whether the read connection may serve this command
 	 * @param estimatedBytes estimated request size for the queued-bytes budget
@@ -300,8 +312,8 @@ final class LettuceCommandExecutor {
 	private <T, R> CompletableFuture<R> executeAsyncInternal(String operation, boolean readOnly, long estimatedBytes,
 			String detail, Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command,
 			Function<? super T, ? extends R> resultMapper) {
-		CompletableFuture<R> result = new CompletableFuture<>();
 		CommandObservation observed = this.noopObservation ? null : startObservation(operation);
+		AsyncCommandCompletion<T, R> result = new AsyncCommandCompletion<>(operation, detail, resultMapper, observed);
 		WorkToken admission = null;
 		BackpressureGuard.Permit permit;
 		Scope admissionScope = openObservationScope(observed);
@@ -321,36 +333,8 @@ final class LettuceCommandExecutor {
 		Scope dispatchScope = openObservationScope(observed);
 		try {
 			CompletionStage<T> stage = command.apply(acquire(readOnly, operation));
-			BackpressureGuard.Permit heldPermit = permit;
-			WorkToken heldAdmission = admission;
-			long startNanos = System.nanoTime();
-			stage.whenComplete((value, failure) -> {
-				Scope completionScope = openObservationScope(observed);
-				try {
-					heldPermit.close();
-					closeAdmission(heldAdmission);
-					if (failure != null) {
-						errorObservation(observed, failure);
-						record(operation, asyncOutcome(failure), startNanos, detail);
-						result.completeExceptionally(failure);
-					}
-					else {
-						record(operation, CommandOutcome.SUCCESS, startNanos, detail);
-						try {
-							result.complete(resultMapper.apply(value));
-						}
-						catch (RuntimeException | Error ex) {
-							// Mapping used to run after command observation had recorded
-							// success.
-							result.completeExceptionally(ex);
-						}
-					}
-				}
-				finally {
-					closeObservationScope(completionScope);
-					stopObservation(observed);
-				}
-			});
+			result.bind(permit, admission, System.nanoTime());
+			stage.whenComplete(result);
 		}
 		catch (RuntimeException | Error ex) {
 			permit.close();
@@ -489,6 +473,72 @@ final class LettuceCommandExecutor {
 		if (slowLogged) {
 			this.metrics.recordSlowCommand(operation);
 		}
+	}
+
+	/**
+	 * Independent business future and the single source-stage completion callback.
+	 * Keeping both roles in one internal object avoids a second capturing lambda per
+	 * command while preserving cancellation and resource-lifetime semantics.
+	 */
+	private final class AsyncCommandCompletion<T, R> extends CompletableFuture<R> implements BiConsumer<T, Throwable> {
+
+		private final String operation;
+
+		private final String detail;
+
+		private final Function<? super T, ? extends R> resultMapper;
+
+		private final CommandObservation observed;
+
+		private BackpressureGuard.Permit permit;
+
+		private WorkToken admission;
+
+		private long startNanos;
+
+		AsyncCommandCompletion(String operation, String detail, Function<? super T, ? extends R> resultMapper,
+				CommandObservation observed) {
+			this.operation = operation;
+			this.detail = detail;
+			this.resultMapper = resultMapper;
+			this.observed = observed;
+		}
+
+		void bind(BackpressureGuard.Permit permit, WorkToken admission, long startNanos) {
+			this.permit = permit;
+			this.admission = admission;
+			this.startNanos = startNanos;
+		}
+
+		@Override
+		public void accept(T value, Throwable failure) {
+			Scope completionScope = openObservationScope(this.observed);
+			try {
+				this.permit.close();
+				closeAdmission(this.admission);
+				if (failure != null) {
+					errorObservation(this.observed, failure);
+					record(this.operation, asyncOutcome(failure), this.startNanos, this.detail);
+					completeExceptionally(failure);
+				}
+				else {
+					record(this.operation, CommandOutcome.SUCCESS, this.startNanos, this.detail);
+					try {
+						complete(this.resultMapper.apply(value));
+					}
+					catch (RuntimeException | Error ex) {
+						// Mapping used to run after command observation had recorded
+						// success.
+						completeExceptionally(ex);
+					}
+				}
+			}
+			finally {
+				closeObservationScope(completionScope);
+				stopObservation(this.observed);
+			}
+		}
+
 	}
 
 	private static CommandOutcome asyncOutcome(Throwable failure) {
