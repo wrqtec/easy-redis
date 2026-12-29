@@ -901,6 +901,8 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 
 **ER-520 / ER-521 评审与发布草案纪律（2026-12-23）**：RC 评审和 Release Notes 可以先于外部发布参数准备，但文档草案不构成 RC 通过或发布授权。评审必须以唯一候选 Git commit 聚合安全、兼容、故障、性能、soak、文档和生产演练证据；任一硬门禁失败、未执行或只有本地替代证据时，候选状态保持 NO-GO。发布 workflow 要求两个完整 40 位 upgrade commit，new commit 必须等于不可变 release tag 指向的 commit；Boot 2 Standalone 三阶段和 Boot 3 三拓扑五阶段通过后才允许进入签名 staging，任一阶段失败均阻断，证据随 workflow 上传。发布说明必须醒目标注草案、当前 `SNAPSHOT` 坐标、未解决的漏洞与外部阻断，不生成虚假签名、校验值、下载链接或风险接受人。只有项目所有者明确执行发布指令、真实 owner/namespace 与签名凭据就位且 ER-520 通过后，才能运行签名、staging 或公开发布；发布后的仓库查询结果另行记录，不能由本地构建反推。
 
+**ER-532 RC12 发布门禁修复（2026-12-29）**：RC12 无签名候选和正式性能均通过，但 release run `52476521976` 暴露两个独立的发布工程缺陷，签名、升级和 Central staging 均未执行。第一，首个公开版本尚无 stable API 基线时，`previousVersion=NONE` 必须覆盖同一首版的 `2.0.0-SNAPSHOT`、严格正整数编号的 `2.0.0-RC<n>` 与 `2.0.0`，不能因为 RC 编号递增就把首个版本误判为后续版本；`2.0.1`、其他版本线、非 RC qualifier 和非法 RC 编号仍必须拒绝，真实 `previousVersion` 的 Revapi fail-closed 路径不变。第二，可复现双构建已成功不等于证据上传成功；`actions/upload-artifact` 对 `.reproducible-build` 必须显式 `include-hidden-files: true`，签名 job 继续下载同一命名 artifact 并校验 manifest，不得改为忽略缺失证据或把成功构建记作完整 PASS。两项修复必须有独立回归，随后通过新 PR 和 RC13 全量重跑；不得移动 RC12 tag、复用失败候选或仅重跑发布工作流挑选结果。
+
 **ADR-31 版本、分支与候选发布模型（2026-12-26）**：参考 Druid 的“同版本、多 Boot 模块、Git Tag 与 Maven 版本对应”公开实践，但不把 Druid 未公开的内部流程臆造为 GitFlow。本项目采用以下企业级规则：
 
 1. **分支职责**：功能分支（如 `feat/m2-v02`）通过 PR 合入受保护的 `master`，禁止把功能分支直接当发布分支。首个 2.0 候选冻结后，从目标 commit 创建 `release/2.0.x`；该 minor 的 RC、GA 与后续补丁均从这条 release 线产生。`master` 与 `release/*` 禁止直接推送、force push 和删除，外部 required checks 必须真实配置并留证。
