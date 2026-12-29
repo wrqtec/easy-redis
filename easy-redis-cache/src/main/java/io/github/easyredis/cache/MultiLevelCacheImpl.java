@@ -173,15 +173,13 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 			throw new EasyRedisCacheException(CacheErrorCode.STATE, "remote cache lookup failed", ex);
 		}
 		if (remote != null && remote.version >= options.getMinimumVersion()) {
-			cacheLocal(key, remote.version, remote.value, remote.nullValue);
-			return CacheGetResult.found(remote.value, remote.nullValue, remote.version, CacheSource.REMOTE, false,
-					null);
+			return cacheRemote(key, remote);
 		}
 		if (entry != null && entry.version >= options.getMinimumVersion() && options.isAllowStale()
 				&& withinStale(entry, Math.max(0, now - entry.createdNanos), options)) {
 			return found(entry, CacheSource.LOCAL, true, null);
 		}
-		return loadSingleFlight(key, 0);
+		return loadSingleFlight(key, 0, options.getMinimumVersion());
 	}
 
 	@Override
@@ -234,12 +232,12 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 		return entry == null ? remote : Math.max(remote, entry.version);
 	}
 
-	private CacheGetResult<V> loadSingleFlight(K key, long baseline) {
+	private CacheGetResult<V> loadSingleFlight(K key, long baseline, long minimumVersion) {
 		CompletableFuture<CacheGetResult<V>> future = new CompletableFuture<>();
 		CompletableFuture<CacheGetResult<V>> existing = this.flights.putIfAbsent(key, future);
 		if (existing == null) {
 			try {
-				future.complete(loadAndCache(key, baseline));
+				future.complete(loadAfterRemoteRecheck(key, baseline, minimumVersion));
 			}
 			catch (Throwable ex) {
 				future.completeExceptionally(ex);
@@ -264,6 +262,27 @@ final class MultiLevelCacheImpl<K, V> implements MultiLevelCache<K, V> {
 			}
 			throw new CacheLoaderException("cache loader failed", cause);
 		}
+	}
+
+	private CacheGetResult<V> loadAfterRemoteRecheck(K key, long baseline, long minimumVersion) {
+		// The first read may predate a flight that has already completed and been
+		// removed.
+		RemoteValue<V> remote;
+		try {
+			remote = readRemote(encode(key));
+		}
+		catch (RuntimeException ex) {
+			throw new EasyRedisCacheException(CacheErrorCode.STATE, "remote cache lookup failed", ex);
+		}
+		if (remote != null && remote.version >= minimumVersion) {
+			return cacheRemote(key, remote);
+		}
+		return loadAndCache(key, baseline);
+	}
+
+	private CacheGetResult<V> cacheRemote(K key, RemoteValue<V> remote) {
+		cacheLocal(key, remote.version, remote.value, remote.nullValue);
+		return CacheGetResult.found(remote.value, remote.nullValue, remote.version, CacheSource.REMOTE, false, null);
 	}
 
 	private CacheGetResult<V> loadAndCache(K key, long baseline) {
