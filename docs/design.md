@@ -614,6 +614,8 @@ public OrderResponse submit(OrderRequest request) { ... }
 
 **ER-320 实现注记：** 基础缓存使用独立 `MultiLevelCache` API，注解装配留待后续任务。Redis value/currentVersion/tombstone 使用同 slot 后缀，envelope 固定保存版本、serializerId 与 NULL 标记；命名 Lua 原子写入值与版本。loader 开始前读取基准版本，加载结束时仅在 currentVersion 未越过该基准时回填，防止旧 loader 覆盖并发新写。Caffeine 用可变 Expiry 保留“新鲜 TTL + stale 窗口”，读取不延长 TTL；refreshAfter 只异步刷新，single-flight 与加载 executor 均有界。Pub/Sub 消息携带 key/version，只淘汰更低版本的本地项，至多一次丢失由 TTL 收敛。stale 仅在显式允许、仍在窗口且 loader 失败时返回；put/invalidate 发布新版本并保留 tombstone。
 
+**ER-529 一致性注记：** 同 key 首次远端读取与 single-flight 注册之间必须按存在完成窗口处理：一个请求可能在旧 flight 完成前读到远端 miss，却在旧 flight 移除后才注册新 flight。新 flight 的创建者调用 loader 前必须二次读取远端并重新检查 `minimumVersion`；二次命中写回本地并返回 `REMOTE`，只有仍未命中时才执行 `loadAndCache`。不能靠延长本地 TTL、放宽 loader 次数断言或重复运行门禁掩盖重复加载。真实 Redis 回归必须确定性地暂停一个已经返回旧 miss 的读取，让另一请求完成加载后再放行，证明 loader 仍只执行一次。
+
 **ER-512 一致性注记：** encoded-key 反向映射在本地值发生 Caffeine `REPLACED` 时必须保留，因为替换后的新本地项仍需接收更高版本失效；只有显式失效、过期和容量淘汰等真正移除本地项的原因才注销映射。该约束由“warm → 同 key put 替换 → 更高版本失效 → REMOTE 新值”的确定性回归固定。已经包含旧缺陷的历史制品无法由新二进制 retroactively 修复，受影响制品的混部失败是滚动升级阻断，不得通过降低断言、依赖 TTL 到期或重新分类为预期结果来放行。双 revision 门禁必须显式接收两个不同的完整 commit hash，不提供 `HEAD^/HEAD` 默认值，避免分支移动或默认父提交把未经评审、甚至已知有缺陷的制品选入验证对；consumer 必须从 new 归档编译运行，不能使用可能包含未提交修改的工作树。
 
 **ER-321 实现注记：** `CacheInvalidationCoordinator.invalidateAfterCommit` 只注册数据库提交后的版本失效，不提前删除 Redis；没有隐式延迟二次失效。普通 cache-aside 竞态通过 afterCommit 回调和真实 Redis tombstone 测试；`CacheVersionReconciler` 先读当前版本，再执行非 stale 的新鲜读取，补偿丢失通知。版本写入失败、过期和 Redis 故障的专项降级属于 ER-322。
