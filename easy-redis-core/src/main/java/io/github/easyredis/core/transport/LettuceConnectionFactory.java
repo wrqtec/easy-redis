@@ -170,17 +170,22 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 		return ClientOptions.builder()
 			.socketOptions(io.lettuce.core.SocketOptions.builder().connectTimeout(config.getConnectTimeout()).build())
 			.disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
-			.timeoutOptions(TimeoutOptions.enabled(config.getCommandTimeout()))
+			.timeoutOptions(TimeoutOptions.builder()
+				.timeoutSource(new SyncCommandTimeoutSource(config.getCommandTimeout()))
+				.build())
 			.build();
 	}
 
 	static void updateCommandTimeout(RedisClient client, Duration timeout) {
-		client.setOptions(client.getOptions().mutate().timeoutOptions(TimeoutOptions.enabled(timeout)).build());
+		client.setOptions(client.getOptions()
+			.mutate()
+			.timeoutOptions(TimeoutOptions.builder().timeoutSource(new SyncCommandTimeoutSource(timeout)).build())
+			.build());
 	}
 
 	static void updateCommandTimeout(RedisClusterClient client, Duration timeout) {
 		client.setOptions(ClusterClientOptions.builder(client.getOptions())
-			.timeoutOptions(TimeoutOptions.enabled(timeout))
+			.timeoutOptions(TimeoutOptions.builder().timeoutSource(new SyncCommandTimeoutSource(timeout)).build())
 			.build());
 	}
 

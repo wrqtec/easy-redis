@@ -114,6 +114,7 @@ class LettuceConnectionFactoryTests {
 			.build();
 		ClientOptions options = LettuceConnectionFactory.baseOptions(config);
 		assertThat(options.getSocketOptions().getConnectTimeout()).isEqualTo(Duration.ofMillis(700));
+		assertThat(options.getTimeoutOptions().getSource()).isInstanceOf(SyncCommandTimeoutSource.class);
 	}
 
 	@Test
@@ -137,6 +138,8 @@ class LettuceConnectionFactoryTests {
 			factory.updateCommandTimeout(Duration.ofSeconds(7));
 
 			assertThat(factory.getClient()).isSameAs(client);
+			assertThat(client.getOptions().getTimeoutOptions().getSource())
+				.isInstanceOf(SyncCommandTimeoutSource.class);
 			assertThat(client.getOptions().getTimeoutOptions().getSource().getTimeout(null))
 				.isEqualTo(Duration.ofSeconds(7).toNanos());
 		}
@@ -155,6 +158,7 @@ class LettuceConnectionFactoryTests {
 
 			assertThat(factory.getClient()).isSameAs(client);
 			ClusterClientOptions after = (ClusterClientOptions) client.getOptions();
+			assertThat(after.getTimeoutOptions().getSource()).isInstanceOf(SyncCommandTimeoutSource.class);
 			assertThat(after.getTimeoutOptions().getSource().getTimeout(null))
 				.isEqualTo(Duration.ofSeconds(8).toNanos());
 			assertThat(after.getTopologyRefreshOptions()).isEqualTo(before.getTopologyRefreshOptions());

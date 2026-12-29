@@ -46,6 +46,7 @@ import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.scope.WorkToken;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
+import io.github.easyredis.core.transport.SyncCommandTimeoutSource;
 
 /**
  * Internal execution engine behind every operations group. It applies implicit work-scope
@@ -216,8 +217,16 @@ final class LettuceCommandExecutor {
 			try (BackpressureGuard.Permit permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes)) {
 				long startNanos = System.nanoTime();
 				try {
-					T result = this.retryExecutor.execute(operation, category, this.retrySettings,
-							() -> command.apply(acquire(readOnly, operation)));
+					T result = this.retryExecutor.execute(operation, category, this.retrySettings, () -> {
+						StatefulConnection<byte[], byte[]> connection = acquire(readOnly, operation);
+						boolean synchronous = SyncCommandTimeoutSource.enterSynchronous();
+						try {
+							return command.apply(connection);
+						}
+						finally {
+							SyncCommandTimeoutSource.exitSynchronous(synchronous);
+						}
+					});
 					record(operation, CommandOutcome.SUCCESS, startNanos, detail, logicalKeyDetail);
 					return result;
 				}

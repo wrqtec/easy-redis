@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -53,6 +54,7 @@ import io.github.easyredis.testsupport.redis.RedisDeploymentMode;
 import io.github.easyredis.testsupport.redis.RedisNode;
 import io.github.easyredis.testsupport.redis.RedisTestConfig;
 import io.github.easyredis.testsupport.redis.RedisTestEnvironment;
+import io.lettuce.core.RedisCommandTimeoutException;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.resource.DefaultClientResources;
 import io.micrometer.core.instrument.Counter;
@@ -188,6 +190,21 @@ class StandaloneFaultInjectionContractIT {
 		}
 		awaitRecovered(client, "latency-key", 1);
 		assertThat(commandCount("string.get", "unknown")).isEqualTo(unknownBefore + 1);
+	}
+
+	@Test
+	void injectedLatencyStillExpiresAsynchronousProtocolCommand() throws Exception {
+		client.string().set("async-latency-key", "value");
+		environment.faults().addLatency(masterId, Duration.ofSeconds(5));
+		try {
+			CompletableFuture<String> pending = client.async().string().get("async-latency-key", String.class);
+			assertThatThrownBy(() -> pending.get(4, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+				.hasCauseInstanceOf(RedisCommandTimeoutException.class);
+		}
+		finally {
+			recoverProxy();
+		}
+		awaitRecovered(client, "async-latency-key", 1);
 	}
 
 	@Test
