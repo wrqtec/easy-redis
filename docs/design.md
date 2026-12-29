@@ -788,6 +788,15 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 - 验收须覆盖 caller cancellation、source failure、mapper failure、dispatch `Error`、admission failure、并发释放、自定义/no-op observation，并用现有 async JMH 做改前/改后两轮分配与延迟复测；本地结果不替代正式四场景门禁。
 - 单变量实现已保留：`BackpressureRecoveryTests`、`LettuceCommandExecutorObservationTests`、`WorkScopeManagerTests`、`LettuceCommandExecutorResilienceTests` 共 29 项通过，并显式断言业务 future 与 source 不同、caller cancel 不取消 source。两轮 JMH 的 baseline/candidate 为：asyncMicrometer `154.822ns/160B → 142.716ns/136B`、`153.579ns/160B → 152.933ns/136B`；asyncNoop `115.285ns/160B → 112.287ns/136B`、`117.258ns/160B → 114.402ns/136B`；raw 保持约 3.1ns/24B。两轮分配均稳定减少 24B，延迟收益不作为正式门禁结论。
 
+### ER-535：带前缀 ASCII 键单次编码（2026-12-29，已确认单变量候选实施）
+
+- 正式证据：RC14 run `52507390575` 的 async/64B 为 **5.723% / 5.943%**，四轮吞吐开销依次为 7.096%、5.456%、5.282%、5.723%，仍全部超过 5%；原始工件为 artifact `18138979753`、SHA-256 `a9cba107d8f6d1541cdf7b10caf8554e18f8aa6f4d99f30dc483c43c32aced69`。该 run 未创建 tag 或 staging，禁止用重跑替代修复。
+- JFR 本地诊断显示 `KeyCodec.encode` 栈存在明显采样分配；当前实现先拼接 `prefix + logicalKey` 创建中间字符串，再做 UTF-8 编码。raw 基准只拼接完整物理键一次，easy 路径则先创建逻辑键、再拼接物理键，因此这是封装自身可消除的固定成本，而不是 Lettuce 或 Redis 波动。
+- 独立 JMH 原型在固定前缀、ASCII 逻辑键下由当前 `54.313ns/400B` 降至单数组 ASCII 快路径 `28.425ns/88B`（95% 置信半宽分别为 5.920ns、2.726ns）。该结果只用于选择候选，不宣称正式性能已通过。
+- 候选只修改 `KeyCodec.encode(String)`：prefix strategy 仍在调用线程恰好解析一次；prefix 和逻辑键均为 ASCII 时直接写入一个新分配的结果数组，不创建拼接字符串；任一侧出现非 ASCII 字符时回退到原有 `(prefix + logicalKey).getBytes(UTF_8)`，完整保留 Unicode、畸形代理项替换和动态前缀语义。公开 API、空键校验、channel/pattern 编码、异步完成与 timeout/backpressure/scope/metrics 均不变。
+- 验收须覆盖空/固定/动态前缀、纯 ASCII、中文/emoji、孤立高低代理项及混合前缀/键的逐字节等价，并确认每次返回独立数组；随后运行 core quality、Lettuce 双版本回归、PR 全部门禁和正式四场景。只有全部门禁通过后才合入并创建 RC15；本地 JMH/JFR 和临时诊断文件不进入发布提交。
+- 实现后本地证据：`KeyCodecTests` 9 项通过，覆盖上述 Unicode/畸形代理项矩阵、动态 strategy 每次恰好解析一次及返回数组独立。生产实现复测为 `28.355ns/88B`（置信半宽 1.757ns），与独立原型的 `28.273ns/88B` 一致；相对修改前的 `54.313ns/400B` 消除了中间分配，仍不替代正式四场景结论。JDK 17 `mvn -Pquality -pl easy-redis-core -am clean verify` 通过，core **483 tests、0 failure/error/skip**，格式、Checkstyle 和依赖分析均通过。`scripts/verify-lettuce-compatibility.sh all` 通过：6.1.10/Netty 4.1.137 与 7.8.0/Netty 4.2.20 各 7 个真实四模式/故障套件、各 81 tests、0 failure/error/skip。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；
