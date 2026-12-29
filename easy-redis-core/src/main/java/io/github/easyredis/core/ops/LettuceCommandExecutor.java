@@ -60,7 +60,8 @@ import io.github.easyredis.core.transport.SyncCommandTimeoutSource;
  * Async operations never auto-retry: a dispatched asynchronous command cannot be
  * distinguished from an executed one after the fact, so failures surface in the returned
  * future and the caller decides. The permit and scope admission are held until the source
- * command completes — cancelling the returned future must never release server-side work early.
+ * command completes — cancelling the returned future must never release server-side work
+ * early.
  *
  * @author Easy Redis contributors
  */
