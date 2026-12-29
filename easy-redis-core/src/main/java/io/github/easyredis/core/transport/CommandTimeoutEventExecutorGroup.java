@@ -40,9 +40,9 @@ import io.netty.util.concurrent.ScheduledFuture;
  * Event executors whose long-lived one-shot command-expiry tasks use deadline buckets
  * instead of an ordered scheduler queue. Cancellation removes a command from its bucket
  * on the completing thread, rather than sending every cancelled command through a single
- * timer-thread queue. Expired commands are dispatched back to their selected event executor;
- * the single timer thread never runs command callbacks. Short timeouts and other
- * scheduled-task shapes retain Netty's standard semantics.
+ * timer-thread queue. Expired commands are dispatched back to their selected event
+ * executor; the single timer thread never runs command callbacks. Short timeouts and
+ * other scheduled-task shapes retain Netty's standard semantics.
  *
  * @author Easy Redis contributors
  */
@@ -194,7 +194,8 @@ final class CommandTimeoutEventExecutorGroup extends DefaultEventExecutorGroup {
 
 	}
 
-	private static final class WheelScheduledFuture extends DefaultPromise<Void> implements ScheduledFuture<Void>, Runnable {
+	private static final class WheelScheduledFuture extends DefaultPromise<Void>
+			implements ScheduledFuture<Void>, Runnable {
 
 		private final Runnable command;
 

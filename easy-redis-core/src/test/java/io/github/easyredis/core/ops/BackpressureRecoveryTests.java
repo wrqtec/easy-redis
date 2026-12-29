@@ -145,8 +145,10 @@ class BackpressureRecoveryTests {
 
 		assertThatThrownBy(rejected::join).hasCause(failure);
 		assertThat(scopeManager.activeReferences()).isZero();
-		assertThat(executor.executeAsync("set", false, 1,
-				(connection) -> CompletableFuture.completedFuture("after-error")).join()).isEqualTo("after-error");
+		assertThat(
+				executor.executeAsync("set", false, 1, (connection) -> CompletableFuture.completedFuture("after-error"))
+					.join())
+			.isEqualTo("after-error");
 	}
 
 	/**
