@@ -78,7 +78,28 @@ public final class KeyCodec {
 	 */
 	public byte[] encode(String logicalKey) {
 		requireValidKey(logicalKey);
-		return (this.keyPrefixStrategy.resolvePrefix() + logicalKey).getBytes(StandardCharsets.UTF_8);
+		return encodeCurrentPrefix(this.keyPrefixStrategy.resolvePrefix(), logicalKey);
+	}
+
+	private static byte[] encodeCurrentPrefix(String prefix, String logicalKey) {
+		int prefixLength = prefix.length();
+		byte[] encoded = new byte[prefixLength + logicalKey.length()];
+		int offset = 0;
+		for (int index = 0; index < prefixLength; index++) {
+			char value = prefix.charAt(index);
+			if (value > 0x7f) {
+				return (prefix + logicalKey).getBytes(StandardCharsets.UTF_8);
+			}
+			encoded[offset++] = (byte) value;
+		}
+		for (int index = 0; index < logicalKey.length(); index++) {
+			char value = logicalKey.charAt(index);
+			if (value > 0x7f) {
+				return (prefix + logicalKey).getBytes(StandardCharsets.UTF_8);
+			}
+			encoded[offset++] = (byte) value;
+		}
+		return encoded;
 	}
 
 	/**
