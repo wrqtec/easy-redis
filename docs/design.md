@@ -329,7 +329,7 @@ EasyRedisAutoConfiguration
 
 - **单连接多路复用**：Netty Channel 上命令流水线化，响应按 FIFO 匹配。多线程共享一个 `StatefulConnection`，天然高吞吐；
 - **同步 API 是异步的包装**：`sync()` 内部等待 Future；Lettuce 命令超时通常只让 Future 失败而不证明服务端未执行。core 不让用户超时直接取消底层命令，而是在 Lettuce 命令生命周期外实现调用方 deadline：调用方按时收到失败/UNKNOWN，底层命令仍由连接协议栈跟踪到响应、异常出栈或物理连接关闭；另设连接级最大无响应时间，到期废弃物理连接，防止永久占用；
-- **低开销命令超时调度**：内部持有的 `ClientResources` 保留 Lettuce `TimeoutOptions` 与热更新，不以关闭底层超时换取性能；其 `eventExecutorGroup` 仅将延迟至少 1 秒的一次性 `Runnable` 定时任务适配到 100ms tick、512 格的 `HashedWheelTimer`，降低默认 5 秒超时的线程唤醒与调度成本，量化误差不超过一个 tick。短于 1 秒的任务保留 Netty 精确定时路径，普通任务、周期任务与 `Callable` 也不改变。适配 Future 保持取消、监听器和运行后不可取消语义，超时到期只负责完成对应 Lettuce 命令，不改变 §7.4 的底层终态与容量释放边界。该时间轮与执行线程随内部资源统一关闭，未执行任务在关闭时取消；外部传入的 `ClientResources` 不替换调度器，也不接管其生命周期。容器/NAT 地址解析通过受控的 owned 构造入口传入，不能为传 resolver 退回到 external 默认调度器；真实 Redis 性能对照的 easy-redis 侧必须走该内部持有路径，raw Lettuce 基线、测量时长与选轮规则保持不变；
+- **低开销命令超时调度（ER-520/ER-530）**：内部持有的 `ClientResources` 保留 Lettuce `TimeoutOptions` 与热更新，不以关闭底层超时换取性能；其 `eventExecutorGroup` 仅将延迟至少 1 秒的一次性 `Runnable` 定时任务适配到 100ms tick、512 格的 deadline 分桶调度器，量化误差不超过一个 tick。短于 1 秒的任务保留 Netty 精确定时路径，普通任务、周期任务与 `Callable` 也不改变。ER-530 针对 JFR 已定位的 `HashedWheelTimer.Worker.processCancelledTasks` 集中清理开销，取消 `Timeout.cancel()` 的 MPSC 回传：每个 deadline 落入固定分桶，命令完成后的 Future 取消在调用线程持有对应分桶锁时直接移除，定时线程只扫描到期分桶，不再逐条处理全量取消队列。分桶内仍以原子 Future 状态保证取消与到期只执行一次；错过本轮分桶的迟到注册交由定时线程立即执行，关闭与注册竞争通过 stopped 后检查和分桶清理双重收束，不能丢失未取消任务。适配 Future 保持取消、监听器和运行后不可取消语义，超时到期只负责完成对应 Lettuce 命令，不改变 §7.4 的底层终态与容量释放边界。该调度器与执行线程随内部资源统一关闭，未执行任务在关闭时取消；外部传入的 `ClientResources` 不替换调度器，也不接管其生命周期。容器/NAT 地址解析通过受控的 owned 构造入口传入，不能为传 resolver 退回到 external 默认调度器；真实 Redis 性能对照的 easy-redis 侧必须走该内部持有路径，raw Lettuce 基线、测量时长与选轮规则保持不变；
 - **连接池的再定位**：Lettuce 下连接池不再像 Jedis 那样是必需品，但**事务（MULTI）与阻塞命令（BLPOP 等）必须独占连接**，因此仍需一个小的独占连接池（commons-pool2）。
 
 ### 7.2 四种模式的连接工厂
@@ -905,7 +905,7 @@ soak 分为工具冒烟与真实 24h 两种报告，二者文件名和结论严�
 4. **正式发布**：只有同一 RC commit 的性能、兼容、故障、soak、安全、签名/staging、生产 GO 和双人复核全部通过，才能在该 commit 创建 `v2.0.0`。最终 GA 必须重新运行 `release.yml`，其中性能是与签名 staging 并行的硬前置门禁，不能只引用本地或历史通过记录。任何源码变化都回到新 RC；不能为了省去复验而把正式 Tag 打到未认证 commit。
 5. **补丁与 hotfix**：严重修复从对应 GA Tag 创建 `hotfix/<version>`，通过同一 RC 流程后发布 `2.0.1` 等 patch，并回合 `release/2.0.x` 与 `master`。普通补丁不更改 Boot 支持线、公共 API 或数据格式；确需破坏性变化必须进入新 major。
 6. **坐标与发布边界**：候选 owner 为 `wrqtec`、groupId 为 `io.github.wrqtec`，但在 Central namespace 所有权真实验证前仍是候选值，不得写成已验证。RC 与 GA 的 staging 都保持 `autoPublish=false`；Central Portal 手工发布只允许明确版本 `2.0.0`，不得发布 RC。发布分支、RC Tag 或一次绿色 CI 均不等于上线完成，最终以 Central 可查询制品、签名、校验值和归档证据为准。
-7. **性能门禁复验纪律**：干净 Linux CI runner 使用 JDK 17、真实 Docker Redis，通过 `./scripts/verify-performance.sh PT10S PT2S` 执行正式矩阵；对四组 raw/wrapped 场景任一吞吐或 p50 开销 `>=5%` 均失败；三次本地失败记录保留。失败修复后生成新候选并全量重跑，不通过反复重跑挑选一次绿色样本，也不调整阈值或忽略非 PASS 报告。
+7. **性能门禁复验纪律**：干净 Linux CI runner 使用 JDK 17、真实 Docker Redis，通过 `./scripts/verify-performance.sh PT10S PT2S` 执行正式矩阵；对四组 raw/wrapped 场景任一吞吐或 p50 开销 `>=5%` 均失败；三次本地失败记录保留。性能敏感的 core 执行器/传输代码、正式基准或脚本变更在向 `release/2.0.x` 提交 PR 时，必须通过同一脚本的预合并门禁并上传完整 artifact，避免把可在 PR 阶段发现的回归留到不可变候选编号上。预合并 PASS 不替代候选同 commit 复验。失败修复后生成新候选并全量重跑，不通过反复重跑挑选一次绿色样本，也不调整阈值或忽略非 PASS 报告。
 
 ### 外部待定参数（不阻塞设计与编码）
 
