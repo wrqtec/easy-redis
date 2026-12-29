@@ -18,6 +18,7 @@ package io.github.easyredis.core.scope;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 
 import io.github.easyredis.core.exception.ScopeInvalidatedException;
 
@@ -145,9 +146,12 @@ final class DefaultWorkScope implements EasyRedisWorkScope {
 	 */
 	private static final class DefaultWorkToken implements WorkToken {
 
+		private static final AtomicIntegerFieldUpdater<DefaultWorkToken> CONSUMED = AtomicIntegerFieldUpdater
+			.newUpdater(DefaultWorkToken.class, "consumed");
+
 		private final DefaultWorkScope scope;
 
-		private final AtomicBoolean consumed = new AtomicBoolean();
+		private volatile int consumed;
 
 		private DefaultWorkToken(DefaultWorkScope scope) {
 			this.scope = scope;
@@ -182,7 +186,7 @@ final class DefaultWorkScope implements EasyRedisWorkScope {
 		}
 
 		private void begin() {
-			if (!this.consumed.compareAndSet(false, true)) {
+			if (!CONSUMED.compareAndSet(this, 0, 1)) {
 				throw new IllegalStateException("work token already completed; a token is single-use");
 			}
 			try {
@@ -198,12 +202,12 @@ final class DefaultWorkScope implements EasyRedisWorkScope {
 
 		@Override
 		public boolean isValid() {
-			return !this.consumed.get() && !this.scope.isInvalidated();
+			return this.consumed == 0 && !this.scope.isInvalidated();
 		}
 
 		@Override
 		public void close() {
-			if (this.consumed.compareAndSet(false, true)) {
+			if (CONSUMED.compareAndSet(this, 0, 1)) {
 				this.scope.releaseReference();
 			}
 		}

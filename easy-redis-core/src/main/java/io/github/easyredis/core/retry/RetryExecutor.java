@@ -70,11 +70,18 @@ public final class RetryExecutor {
 	public <T> T execute(String operation, CommandCategory category, RetrySettings settings, Supplier<T> attempt,
 			boolean dedupeRecordExists) {
 		int maxAttempts = settings.getMaxAttempts();
-		boolean retryPossible = maxAttempts > 1;
-		long deadlineNanos = retryPossible ? System.nanoTime() + settings.getTotalDeadline().toNanos() : 0L;
-		long backoffNanos = retryPossible ? settings.getInitialBackoff().toNanos() : 0L;
-		long maxBackoffNanos = retryPossible ? settings.getMaxBackoff().toNanos() : 0L;
-		double multiplier = retryPossible ? settings.getBackoffMultiplier() : 1.0d;
+		if (maxAttempts == 1) {
+			try {
+				return attempt.get();
+			}
+			catch (RuntimeException failure) {
+				throw singleAttemptFailure(operation, failure);
+			}
+		}
+		long deadlineNanos = System.nanoTime() + settings.getTotalDeadline().toNanos();
+		long backoffNanos = settings.getInitialBackoff().toNanos();
+		long maxBackoffNanos = settings.getMaxBackoff().toNanos();
+		double multiplier = settings.getBackoffMultiplier();
 		for (int attemptNumber = 1;; attemptNumber++) {
 			try {
 				return attempt.get();
@@ -103,6 +110,17 @@ public final class RetryExecutor {
 				backoffNanos = nextBackoff(backoffNanos, maxBackoffNanos, multiplier);
 			}
 		}
+	}
+
+	private RuntimeException singleAttemptFailure(String operation, RuntimeException failure) {
+		if (failure instanceof ResultUnknownException) {
+			return failure;
+		}
+		if (FailureClassifier.classify(failure) == FailureClassification.RESULT_UNKNOWN) {
+			return new ResultUnknownException(this.instanceName,
+					operation + " failed after dispatch; the result is unknown and it was not replayed", failure);
+		}
+		return failure;
 	}
 
 	private static long jitter(long backoffNanos) {

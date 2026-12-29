@@ -40,8 +40,9 @@ import io.netty.util.concurrent.ScheduledFuture;
  * Event executors whose long-lived one-shot command-expiry tasks use deadline buckets
  * instead of an ordered scheduler queue. Cancellation removes a command from its bucket
  * on the completing thread, rather than sending every cancelled command through a single
- * timer-thread queue. Short timeouts and other scheduled-task shapes retain Netty's
- * standard semantics.
+ * timer-thread queue. Expired commands are dispatched back to their selected event executor;
+ * the single timer thread never runs command callbacks. Short timeouts and other
+ * scheduled-task shapes retain Netty's standard semantics.
  *
  * @author Easy Redis contributors
  */
@@ -178,7 +179,7 @@ final class CommandTimeoutEventExecutorGroup extends DefaultEventExecutorGroup {
 		}
 		if (expired != null) {
 			for (WheelScheduledFuture future : expired) {
-				future.runCommand();
+				future.dispatch();
 			}
 		}
 	}
@@ -193,7 +194,7 @@ final class CommandTimeoutEventExecutorGroup extends DefaultEventExecutorGroup {
 
 	}
 
-	private static final class WheelScheduledFuture extends DefaultPromise<Void> implements ScheduledFuture<Void> {
+	private static final class WheelScheduledFuture extends DefaultPromise<Void> implements ScheduledFuture<Void>, Runnable {
 
 		private final Runnable command;
 
@@ -212,7 +213,16 @@ final class CommandTimeoutEventExecutorGroup extends DefaultEventExecutorGroup {
 
 		private void expire() {
 			if (beginExpiration()) {
-				runCommand();
+				dispatch();
+			}
+		}
+
+		private void dispatch() {
+			try {
+				executor().execute(this);
+			}
+			catch (Throwable ex) {
+				tryFailure(ex);
 			}
 		}
 
@@ -220,7 +230,8 @@ final class CommandTimeoutEventExecutorGroup extends DefaultEventExecutorGroup {
 			return setUncancellable();
 		}
 
-		private void runCommand() {
+		@Override
+		public void run() {
 			try {
 				this.command.run();
 				trySuccess(null);

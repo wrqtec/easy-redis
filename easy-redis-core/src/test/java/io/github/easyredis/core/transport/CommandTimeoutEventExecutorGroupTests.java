@@ -110,6 +110,27 @@ class CommandTimeoutEventExecutorGroupTests {
 	}
 
 	@Test
+	void wheelRunnableRunsOnSelectedEventExecutor() throws Exception {
+		AtomicReference<Thread> commandThread = new AtomicReference<>();
+		ScheduledFuture<?> future = this.group.schedule(() -> commandThread.set(Thread.currentThread()), 1,
+				TimeUnit.SECONDS);
+
+		future.get(2, TimeUnit.SECONDS);
+
+		assertThat(commandThread.get().getName()).startsWith("easy-redis-computation");
+	}
+
+	@Test
+	void dispatchRejectionFailsFuture() {
+		ScheduledFuture<?> future = this.group.schedule(() -> {
+		}, 1, TimeUnit.SECONDS);
+		this.group.next().shutdownGracefully(0, 1, TimeUnit.SECONDS);
+
+		assertThatThrownBy(() -> future.get(3, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+			.hasCauseInstanceOf(RejectedExecutionException.class);
+	}
+
+	@Test
 	void listenersRetainEventExecutorSemantics() throws Exception {
 		CountDownLatch notified = new CountDownLatch(1);
 		AtomicReference<Thread> listenerThread = new AtomicReference<>();

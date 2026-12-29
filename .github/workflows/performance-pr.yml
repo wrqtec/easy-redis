@@ -5,8 +5,7 @@ on:
     branches:
       - release/2.0.x
     paths:
-      - 'easy-redis-core/src/main/java/io/github/easyredis/core/ops/**'
-      - 'easy-redis-core/src/main/java/io/github/easyredis/core/transport/**'
+      - 'easy-redis-core/src/main/java/**'
       - 'easy-redis-build-tests/src/test/java/io/github/easyredis/buildtests/stress/**'
       - 'scripts/verify-performance.sh'
       - '.github/workflows/performance-pr.yml'
