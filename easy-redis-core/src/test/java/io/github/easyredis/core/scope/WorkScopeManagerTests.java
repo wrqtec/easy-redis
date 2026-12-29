@@ -111,6 +111,42 @@ class WorkScopeManagerTests {
 	}
 
 	@Test
+	void concurrentTokenCloseReleasesExactlyOnce() throws InterruptedException {
+		EasyRedisWorkScope scope = this.manager.openScope();
+		WorkToken token = scope.capture();
+		int threadCount = 16;
+		CountDownLatch ready = new CountDownLatch(threadCount);
+		CountDownLatch start = new CountDownLatch(1);
+		AtomicReference<Throwable> failure = new AtomicReference<>();
+		Thread[] threads = new Thread[threadCount];
+		for (int i = 0; i < threadCount; i++) {
+			threads[i] = new Thread(() -> {
+				ready.countDown();
+				try {
+					if (!start.await(5, TimeUnit.SECONDS)) {
+						throw new IllegalStateException("timed out waiting to close token");
+					}
+					token.close();
+				}
+				catch (Throwable ex) {
+					failure.compareAndSet(null, ex);
+				}
+			});
+			threads[i].start();
+		}
+		assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+		start.countDown();
+		for (Thread thread : threads) {
+			thread.join(5000);
+			assertThat(thread.isAlive()).isFalse();
+		}
+		assertThat(failure.get()).isNull();
+		assertThat(token.isValid()).isFalse();
+		assertThat(this.manager.activeReferences()).isZero();
+		scope.close();
+	}
+
+	@Test
 	void taskFailureStillReleasesTheReference() {
 		EasyRedisWorkScope scope = this.manager.openScope();
 		WorkToken token = scope.capture();

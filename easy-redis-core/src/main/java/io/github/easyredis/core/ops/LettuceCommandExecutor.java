@@ -44,6 +44,7 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.CommandContext;
 import io.github.easyredis.core.scope.EasyRedisWorkScope;
 import io.github.easyredis.core.scope.WorkScopeManager;
+import io.github.easyredis.core.scope.WorkToken;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
 
 /**
@@ -300,34 +301,36 @@ final class LettuceCommandExecutor {
 			String detail, Function<StatefulConnection<byte[], byte[]>, CompletionStage<T>> command,
 			Function<? super T, ? extends R> resultMapper) {
 		CompletableFuture<R> result = new CompletableFuture<>();
-		CommandObservation observed = startObservation(operation);
-		Admission admission;
+		CommandObservation observed = this.noopObservation ? null : startObservation(operation);
+		WorkToken admission = null;
 		BackpressureGuard.Permit permit;
-		Scope admissionScope = observed.openScope();
+		Scope admissionScope = openObservationScope(observed);
 		try {
 			admission = admit();
 			permit = this.backpressure.acquire(this.commandTimeout, estimatedBytes);
 		}
-		catch (RuntimeException ex) {
-			admissionScope.close();
-			observed.error(ex);
-			observed.stop();
+		catch (RuntimeException | Error ex) {
+			closeObservationScope(admissionScope);
+			closeAdmission(admission);
+			errorObservation(observed, ex);
+			stopObservation(observed);
 			result.completeExceptionally(ex);
 			return result;
 		}
-		admissionScope.close();
-		Scope dispatchScope = observed.openScope();
+		closeObservationScope(admissionScope);
+		Scope dispatchScope = openObservationScope(observed);
 		try {
 			CompletionStage<T> stage = command.apply(acquire(readOnly, operation));
 			BackpressureGuard.Permit heldPermit = permit;
+			WorkToken heldAdmission = admission;
 			long startNanos = System.nanoTime();
 			stage.whenComplete((value, failure) -> {
-				Scope completionScope = observed.openScope();
+				Scope completionScope = openObservationScope(observed);
 				try {
 					heldPermit.close();
-					admission.release();
+					closeAdmission(heldAdmission);
 					if (failure != null) {
-						observed.error(failure);
+						errorObservation(observed, failure);
 						record(operation, asyncOutcome(failure), startNanos, detail);
 						result.completeExceptionally(failure);
 					}
@@ -344,21 +347,21 @@ final class LettuceCommandExecutor {
 					}
 				}
 				finally {
-					completionScope.close();
-					observed.stop();
+					closeObservationScope(completionScope);
+					stopObservation(observed);
 				}
 			});
 		}
-		catch (RuntimeException ex) {
+		catch (RuntimeException | Error ex) {
 			permit.close();
-			admission.release();
-			dispatchScope.close();
-			observed.error(ex);
-			observed.stop();
+			closeAdmission(admission);
+			closeObservationScope(dispatchScope);
+			errorObservation(observed, ex);
+			stopObservation(observed);
 			result.completeExceptionally(ex);
 			return result;
 		}
-		dispatchScope.close();
+		closeObservationScope(dispatchScope);
 		return result;
 	}
 
@@ -523,21 +526,40 @@ final class LettuceCommandExecutor {
 		}
 	}
 
-	private Admission admit() {
+	private WorkToken admit() {
 		if (CommandContext.current() != null) {
 			// The caller already holds a work token; join without owning one.
-			return Admission.NONE;
+			return null;
 		}
-		return this.commandScope.capture()::close;
+		return this.commandScope.capture();
 	}
 
-	private interface Admission {
+	private static void closeAdmission(WorkToken admission) {
+		if (admission != null) {
+			admission.close();
+		}
+	}
 
-		Admission NONE = () -> {
-		};
+	private static Scope openObservationScope(CommandObservation observed) {
+		return (observed != null) ? observed.openScope() : null;
+	}
 
-		void release();
+	private static void closeObservationScope(Scope scope) {
+		if (scope != null) {
+			scope.close();
+		}
+	}
 
+	private static void errorObservation(CommandObservation observed, Throwable failure) {
+		if (observed != null) {
+			observed.error(failure);
+		}
+	}
+
+	private static void stopObservation(CommandObservation observed) {
+		if (observed != null) {
+			observed.stop();
+		}
 	}
 
 }

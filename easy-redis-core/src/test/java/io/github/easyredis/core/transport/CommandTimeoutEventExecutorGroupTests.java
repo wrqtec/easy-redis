@@ -15,6 +15,8 @@
  */
 package io.github.easyredis.core.transport;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
@@ -108,6 +110,27 @@ class CommandTimeoutEventExecutorGroupTests {
 	}
 
 	@Test
+	void wheelRunnableRunsOnSelectedEventExecutor() throws Exception {
+		AtomicReference<Thread> commandThread = new AtomicReference<>();
+		ScheduledFuture<?> future = this.group.schedule(() -> commandThread.set(Thread.currentThread()), 1,
+				TimeUnit.SECONDS);
+
+		future.get(2, TimeUnit.SECONDS);
+
+		assertThat(commandThread.get().getName()).startsWith("easy-redis-computation");
+	}
+
+	@Test
+	void dispatchRejectionFailsFuture() {
+		ScheduledFuture<?> future = this.group.schedule(() -> {
+		}, 1, TimeUnit.SECONDS);
+		this.group.next().shutdownGracefully(0, 1, TimeUnit.SECONDS);
+
+		assertThatThrownBy(() -> future.get(3, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+			.hasCauseInstanceOf(RejectedExecutionException.class);
+	}
+
+	@Test
 	void listenersRetainEventExecutorSemantics() throws Exception {
 		CountDownLatch notified = new CountDownLatch(1);
 		AtomicReference<Thread> listenerThread = new AtomicReference<>();
@@ -144,6 +167,32 @@ class CommandTimeoutEventExecutorGroupTests {
 		assertThat(future.isCancelled()).isTrue();
 		assertThatThrownBy(() -> this.group.schedule(() -> {
 		}, 1, TimeUnit.MILLISECONDS)).isInstanceOf(RejectedExecutionException.class);
+	}
+
+	@Test
+	void callerCancellationDoesNotDisturbLiveExpiries() throws Exception {
+		int taskCount = 200;
+		CountDownLatch liveTasks = new CountDownLatch(taskCount / 2);
+		List<ScheduledFuture<?>> futures = new ArrayList<>(taskCount);
+		for (int index = 0; index < taskCount; index++) {
+			futures.add(this.group.schedule(liveTasks::countDown, 1, TimeUnit.SECONDS));
+		}
+
+		for (int index = 0; index < taskCount; index += 2) {
+			assertThat(futures.get(index).cancel(false)).isTrue();
+		}
+
+		assertThat(liveTasks.await(3, TimeUnit.SECONDS)).isTrue();
+		for (int index = 0; index < taskCount; index++) {
+			ScheduledFuture<?> future = futures.get(index);
+			if (index % 2 == 0) {
+				assertThat(future.isCancelled()).isTrue();
+			}
+			else {
+				future.get(1, TimeUnit.SECONDS);
+				assertThat(future.isSuccess()).isTrue();
+			}
+		}
 	}
 
 	@Test

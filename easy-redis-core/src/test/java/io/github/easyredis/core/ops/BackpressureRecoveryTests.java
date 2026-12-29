@@ -102,6 +102,55 @@ class BackpressureRecoveryTests {
 			.isEqualTo("recovered");
 	}
 
+	@Test
+	void rejectedAsyncAdmissionReleasesItsScopeReference() {
+		WorkScopeManager scopeManager = new WorkScopeManager("backpressure-recovery");
+		LettuceCommandExecutor executor = newExecutor(scopeManager);
+		CompletableFuture<String> gate = new CompletableFuture<>();
+		CompletableFuture<String> inFlight = executor.executeAsync("set", false, 1, (connection) -> gate);
+		assertThat(scopeManager.activeReferences()).isEqualTo(1);
+
+		CompletableFuture<String> rejected = executor.executeAsync("set", false, 1, (connection) -> gate);
+
+		assertThatThrownBy(rejected::join).hasCauseInstanceOf(BackpressureTimeoutException.class);
+		assertThat(scopeManager.activeReferences()).isEqualTo(1);
+		gate.complete("done");
+		assertThat(inFlight.join()).isEqualTo("done");
+		assertThat(scopeManager.activeReferences()).isZero();
+	}
+
+	@Test
+	void callerCancellationDoesNotReleaseAsyncScopeReference() {
+		WorkScopeManager scopeManager = new WorkScopeManager("backpressure-recovery");
+		LettuceCommandExecutor executor = newExecutor(scopeManager);
+		CompletableFuture<String> gate = new CompletableFuture<>();
+		CompletableFuture<String> inFlight = executor.executeAsync("set", false, 1, (connection) -> gate);
+
+		assertThat(inFlight.cancel(true)).isTrue();
+
+		assertThat(scopeManager.activeReferences()).isEqualTo(1);
+		gate.complete("server-done");
+		assertThat(scopeManager.activeReferences()).isZero();
+	}
+
+	@Test
+	void dispatchErrorReleasesAsyncPermitAndScopeReference() {
+		WorkScopeManager scopeManager = new WorkScopeManager("backpressure-recovery");
+		LettuceCommandExecutor executor = newExecutor(scopeManager);
+		AssertionError failure = new AssertionError("dispatch failed");
+
+		CompletableFuture<String> rejected = executor.executeAsync("set", false, 1, (connection) -> {
+			throw failure;
+		});
+
+		assertThatThrownBy(rejected::join).hasCause(failure);
+		assertThat(scopeManager.activeReferences()).isZero();
+		assertThat(
+				executor.executeAsync("set", false, 1, (connection) -> CompletableFuture.completedFuture("after-error"))
+					.join())
+			.isEqualTo("after-error");
+	}
+
 	/**
 	 * Wait on a latch, restoring the interrupt flag instead of throwing.
 	 * @param latch the latch to await
@@ -121,11 +170,15 @@ class BackpressureRecoveryTests {
 	 * @return the executor under test
 	 */
 	private static LettuceCommandExecutor newExecutor() {
+		return newExecutor(new WorkScopeManager("backpressure-recovery"));
+	}
+
+	private static LettuceCommandExecutor newExecutor(WorkScopeManager scopeManager) {
 		BackpressureGuard backpressure = new BackpressureGuard(
 				CapacitySettings.builder().maxInFlight(1).maxWaitingCallers(1).maxQueuedBytes(1L << 20).build(),
 				"backpressure-recovery");
-		return new LettuceCommandExecutor(new StubFactory(), backpressure,
-				new WorkScopeManager("backpressure-recovery"), RetrySettings.defaults(), Duration.ofMillis(150));
+		return new LettuceCommandExecutor(new StubFactory(), backpressure, scopeManager, RetrySettings.defaults(),
+				Duration.ofMillis(150));
 	}
 
 	/**
