@@ -633,5 +633,22 @@ if cfg is None or cfg.findtext("m:skipNotDeployed", namespaces=ns) != "false":
 excluded = [e.text for e in cfg.findall("m:excludeArtifactId/*", ns)]
 if excluded != ["easy-redis-test-support"]:
     raise SystemExit("release-signed must exclude exactly easy-redis-test-support from the aggregate SBOM")
+
+# ER-543: Central Portal rejects any bundled file without a matching .asc. Attached
+# module SBOMs are renamed by central-publishing to <artifactId>-<version>-cyclonedx.json
+# with no companion .asc, so CycloneDX files must be written but never attached.
+skip_attach = unsigned_ex.findtext("m:configuration/m:skipAttach", namespaces=ns)
+if skip_attach != "true":
+    raise SystemExit("cyclonedx make-aggregate-bom must set skipAttach=true to keep unsigned cyclonedx.json out of Central bundles")
+if signed_ex.find("m:configuration/m:skipAttach", ns) is not None:
+    raise SystemExit("release-signed must inherit skipAttach=true from release-artifacts without overriding it")
+
+# Central Portal requires non-empty developers metadata in every flattened POM.
+developers = root.findall("m:developers/m:developer", ns)
+if not developers:
+    raise SystemExit("root POM must declare developers so every flattened POM passes Central metadata validation")
+for dev in developers:
+    if not (dev.findtext("m:id", namespaces=ns) and dev.findtext("m:name", namespaces=ns)):
+        raise SystemExit("each developer entry must provide id and name for Central metadata validation")
 PY
 printf 'PASS: release orchestration, signatures, Trivy, license policy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'
