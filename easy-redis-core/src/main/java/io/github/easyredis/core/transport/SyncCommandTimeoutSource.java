@@ -23,16 +23,21 @@ import io.lettuce.core.TimeoutOptions.TimeoutSource;
 import io.lettuce.core.protocol.RedisCommand;
 
 /**
- * Internal Lettuce timeout source that avoids scheduling a second expiry for a
- * synchronous facade. Lettuce's synchronous facade already performs a bounded wait and
- * cancels the command on timeout. Asynchronous commands retain protocol-level expiry.
- * This class is transport implementation, not a supported application extension point.
+ * Internal Lettuce timeout source that skips Lettuce protocol timeout scheduling for
+ * built-in synchronous and managed asynchronous dispatches (ER-533, ER-536). Synchronous
+ * commands are bounded by the outer future timeout and built-in asynchronous commands by
+ * easy-redis's own caller-side timeout wheel. Unmarked calls such as health, topology,
+ * validation, pipeline, transaction and direct Lettuce asynchronous usage keep
+ * protocol-level expiry. This class is transport implementation, not a supported
+ * application extension point.
  *
  * @author Easy Redis contributors
  */
 public final class SyncCommandTimeoutSource extends TimeoutSource {
 
 	private static final ThreadLocal<Boolean> SYNCHRONOUS = new ThreadLocal<>();
+
+	private static final ThreadLocal<Boolean> MANAGED_ASYNC = new ThreadLocal<>();
 
 	private final long timeoutNanos;
 
@@ -63,9 +68,30 @@ public final class SyncCommandTimeoutSource extends TimeoutSource {
 		}
 	}
 
+	/**
+	 * Mark the current thread while dispatching a built-in managed asynchronous command.
+	 * Exit stores {@code false} instead of removing the thread-local entry so hot-path
+	 * dispatches reuse one entry per thread.
+	 * @return whether an outer managed asynchronous dispatch already owned the marker
+	 */
+	public static boolean enterManagedAsync() {
+		boolean previous = Boolean.TRUE.equals(MANAGED_ASYNC.get());
+		MANAGED_ASYNC.set(Boolean.TRUE);
+		return previous;
+	}
+
+	/**
+	 * Restore the previous managed asynchronous marker value after dispatch.
+	 * @param previous value returned by {@link #enterManagedAsync()}
+	 */
+	public static void exitManagedAsync(boolean previous) {
+		MANAGED_ASYNC.set(previous ? Boolean.TRUE : Boolean.FALSE);
+	}
+
 	@Override
 	public long getTimeout(RedisCommand<?, ?, ?> command) {
-		return Boolean.TRUE.equals(SYNCHRONOUS.get()) ? -1 : this.timeoutNanos;
+		return (Boolean.TRUE.equals(SYNCHRONOUS.get()) || Boolean.TRUE.equals(MANAGED_ASYNC.get())) ? -1
+				: this.timeoutNanos;
 	}
 
 	@Override

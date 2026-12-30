@@ -16,14 +16,24 @@
 package io.github.easyredis.core.ops;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import io.lettuce.core.RedisCommandTimeoutException;
 import io.lettuce.core.api.StatefulConnection;
 
 import io.github.easyredis.core.backpressure.BackpressureGuard;
@@ -78,6 +88,8 @@ final class LettuceCommandExecutor {
 	private final RetrySettings retrySettings;
 
 	private volatile Duration commandTimeout;
+
+	private final AsyncTimeoutWheel asyncTimeoutWheel = new AsyncTimeoutWheel();
 
 	private final EasyRedisMetrics metrics;
 
@@ -332,9 +344,20 @@ final class LettuceCommandExecutor {
 		closeObservationScope(admissionScope);
 		Scope dispatchScope = openObservationScope(observed);
 		try {
-			CompletionStage<T> stage = command.apply(acquire(readOnly, operation));
-			result.bind(permit, admission, System.nanoTime());
+			Duration timeout = this.commandTimeout;
+			CompletionStage<T> stage;
+			boolean previousManaged = SyncCommandTimeoutSource.enterManagedAsync();
+			try {
+				stage = command.apply(acquire(readOnly, operation));
+			}
+			finally {
+				SyncCommandTimeoutSource.exitManagedAsync(previousManaged);
+			}
+			result.bind(permit, admission, System.nanoTime(), timeout);
 			stage.whenComplete(result);
+			if (!result.isDone()) {
+				this.asyncTimeoutWheel.schedule(result, timeout.toNanos());
+			}
 		}
 		catch (RuntimeException | Error ex) {
 			permit.close();
@@ -480,7 +503,8 @@ final class LettuceCommandExecutor {
 	 * Keeping both roles in one internal object avoids a second capturing lambda per
 	 * command while preserving cancellation and resource-lifetime semantics.
 	 */
-	private final class AsyncCommandCompletion<T, R> extends CompletableFuture<R> implements BiConsumer<T, Throwable> {
+	private final class AsyncCommandCompletion<T, R> extends CompletableFuture<R>
+			implements BiConsumer<T, Throwable>, Runnable {
 
 		private final String operation;
 
@@ -496,6 +520,14 @@ final class LettuceCommandExecutor {
 
 		private long startNanos;
 
+		private long timeoutNanos;
+
+		private volatile boolean settled;
+
+		private volatile AsyncTimeoutWheel.Bucket timeoutBucket;
+
+		private long timeoutDeadlineTick;
+
 		AsyncCommandCompletion(String operation, String detail, Function<? super T, ? extends R> resultMapper,
 				CommandObservation observed) {
 			this.operation = operation;
@@ -504,14 +536,32 @@ final class LettuceCommandExecutor {
 			this.observed = observed;
 		}
 
-		void bind(BackpressureGuard.Permit permit, WorkToken admission, long startNanos) {
+		void bind(BackpressureGuard.Permit permit, WorkToken admission, long startNanos, Duration timeout) {
 			this.permit = permit;
 			this.admission = admission;
 			this.startNanos = startNanos;
+			this.timeoutNanos = timeout.toNanos();
 		}
 
 		@Override
 		public void accept(T value, Throwable failure) {
+			settle(value, failure);
+		}
+
+		@Override
+		public void run() {
+			settle(null, new RedisCommandTimeoutException(
+					this.operation + " timed out after " + this.timeoutNanos / 1_000_000 + " ms"));
+		}
+
+		private void settle(T value, Throwable failure) {
+			synchronized (this) {
+				if (this.settled) {
+					return;
+				}
+				this.settled = true;
+			}
+			LettuceCommandExecutor.this.asyncTimeoutWheel.remove(this);
 			Scope completionScope = openObservationScope(this.observed);
 			try {
 				this.permit.close();
@@ -537,6 +587,146 @@ final class LettuceCommandExecutor {
 				closeObservationScope(completionScope);
 				stopObservation(this.observed);
 			}
+		}
+
+	}
+
+	/**
+	 * Lightweight caller-side timeout wheel for managed asynchronous commands (ER-536).
+	 * It stores {@link AsyncCommandCompletion} references directly in bucket deques (no
+	 * Promise/Node/lambda allocation on schedule) and expires entries by business future
+	 * settlement without cancelling the Lettuce command. The daemon thread is started
+	 * lazily on first pending timeout and exits one tick after the buckets drain, so idle
+	 * or closed executors leave no timer thread behind.
+	 */
+	private static final class AsyncTimeoutWheel {
+
+		private static final long TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
+
+		private static final int BUCKET_COUNT = 512;
+
+		private static final int BUCKET_MASK = BUCKET_COUNT - 1;
+
+		private static final long MAX_SCAN_TICKS_PER_LOOP = 64;
+
+		private static final String THREAD_NAME = "easy-redis-async-timeout";
+
+		private final List<Bucket> buckets = new ArrayList<>(BUCKET_COUNT);
+
+		private final AtomicInteger pending = new AtomicInteger();
+
+		private final Object startLock = new Object();
+
+		/** Guarded by startLock. */
+		private Thread worker;
+
+		AsyncTimeoutWheel() {
+			for (int i = 0; i < BUCKET_COUNT; i++) {
+				this.buckets.add(new Bucket());
+			}
+		}
+
+		void schedule(AsyncCommandCompletion<?, ?> entry, long timeoutNanos) {
+			long nowTick = System.nanoTime() / TICK_NANOS;
+			long delayTicks = timeoutNanos / TICK_NANOS + ((timeoutNanos % TICK_NANOS == 0) ? 0L : 1L);
+			long deadlineTick = nowTick + delayTicks + 1L;
+			Bucket bucket = this.buckets.get((int) (deadlineTick & BUCKET_MASK));
+			synchronized (bucket) {
+				synchronized (entry) {
+					if (entry.settled) {
+						return;
+					}
+				}
+				entry.timeoutDeadlineTick = deadlineTick;
+				entry.timeoutBucket = bucket;
+				bucket.entries.addLast(entry);
+			}
+			this.pending.incrementAndGet();
+			synchronized (this.startLock) {
+				if (this.worker == null) {
+					Thread thread = new Thread(this::runLoop, THREAD_NAME);
+					thread.setDaemon(true);
+					this.worker = thread;
+					thread.start();
+				}
+			}
+		}
+
+		void remove(AsyncCommandCompletion<?, ?> entry) {
+			Bucket bucket = entry.timeoutBucket;
+			if (bucket != null) {
+				synchronized (bucket) {
+					if (entry.timeoutBucket == bucket) {
+						bucket.entries.removeFirstOccurrence(entry);
+						entry.timeoutBucket = null;
+						this.pending.decrementAndGet();
+					}
+				}
+			}
+		}
+
+		private void runLoop() {
+			long lastScanned = System.nanoTime() / TICK_NANOS;
+			List<AsyncCommandCompletion<?, ?>> due = new ArrayList<>();
+			while (!Thread.currentThread().isInterrupted()) {
+				long now = System.nanoTime();
+				long sleepNanos = Math.min((now / TICK_NANOS + 1L) * TICK_NANOS - now, TICK_NANOS);
+				if (sleepNanos > 0L) {
+					LockSupport.parkNanos(sleepNanos);
+				}
+				if (Thread.currentThread().isInterrupted()) {
+					return;
+				}
+				long currentTick = System.nanoTime() / TICK_NANOS;
+				long toScan = Math.min(currentTick, lastScanned + MAX_SCAN_TICKS_PER_LOOP);
+				while (lastScanned < toScan) {
+					lastScanned++;
+					scanBucket(lastScanned, due);
+				}
+				if (this.pending.get() == 0) {
+					synchronized (this.startLock) {
+						if (this.pending.get() == 0) {
+							this.worker = null;
+							return;
+						}
+					}
+				}
+			}
+		}
+
+		private void scanBucket(long tick, List<AsyncCommandCompletion<?, ?>> due) {
+			Bucket bucket = this.buckets.get((int) (tick & BUCKET_MASK));
+			int removed = 0;
+			due.clear();
+			synchronized (bucket) {
+				Iterator<AsyncCommandCompletion<?, ?>> iterator = bucket.entries.iterator();
+				while (iterator.hasNext()) {
+					AsyncCommandCompletion<?, ?> entry = iterator.next();
+					if (entry.timeoutDeadlineTick <= tick) {
+						iterator.remove();
+						entry.timeoutBucket = null;
+						due.add(entry);
+						removed++;
+					}
+				}
+			}
+			if (removed > 0) {
+				this.pending.addAndGet(-removed);
+				for (AsyncCommandCompletion<?, ?> entry : due) {
+					try {
+						ForkJoinPool.commonPool().execute(entry);
+					}
+					catch (RejectedExecutionException ex) {
+						entry.run();
+					}
+				}
+			}
+		}
+
+		private static final class Bucket {
+
+			private final ArrayDeque<AsyncCommandCompletion<?, ?>> entries = new ArrayDeque<>();
+
 		}
 
 	}

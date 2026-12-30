@@ -38,8 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Verifies the internal timeout-source contract used by both supported Lettuce lines. A
- * synchronous facade retains its own bounded wait; asynchronous commands retain the
- * protocol expiry schedule.
+ * synchronous facade and built-in managed asynchronous dispatch skip Lettuce protocol
+ * scheduling; unmarked commands retain the protocol expiry schedule.
  *
  * @author Easy Redis contributors
  */
@@ -71,6 +71,79 @@ class SyncCommandTimeoutSourceTests {
 		}
 
 		assertThat(source.getTimeout(null)).isEqualTo(1234);
+	}
+
+	@Test
+	void managedAsyncMarkerIsNestedRestoredAndIndependentOfSyncMarker() {
+		SyncCommandTimeoutSource source = new SyncCommandTimeoutSource(Duration.ofSeconds(5));
+
+		boolean managed = SyncCommandTimeoutSource.enterManagedAsync();
+		try {
+			assertThat(managed).isFalse();
+			assertThat(source.getTimeout(null)).isEqualTo(-1);
+			boolean nestedManaged = SyncCommandTimeoutSource.enterManagedAsync();
+			try {
+				assertThat(nestedManaged).isTrue();
+				boolean sync = SyncCommandTimeoutSource.enterSynchronous();
+				try {
+					assertThat(source.getTimeout(null)).isEqualTo(-1);
+				}
+				finally {
+					SyncCommandTimeoutSource.exitSynchronous(sync);
+				}
+				// Managed async marker still active after leaving nested sync marker.
+				assertThat(source.getTimeout(null)).isEqualTo(-1);
+			}
+			finally {
+				SyncCommandTimeoutSource.exitManagedAsync(nestedManaged);
+			}
+			assertThat(source.getTimeout(null)).isEqualTo(-1);
+		}
+		finally {
+			SyncCommandTimeoutSource.exitManagedAsync(managed);
+		}
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(5).toNanos());
+
+		// Sync marker also composes with an outer managed marker without cross-clearing.
+		managed = SyncCommandTimeoutSource.enterManagedAsync();
+		boolean sync = SyncCommandTimeoutSource.enterSynchronous();
+		SyncCommandTimeoutSource.exitManagedAsync(managed);
+		try {
+			// Leaving managed while still in sync: sync marker keeps timeout suppressed.
+			assertThat(source.getTimeout(null)).isEqualTo(-1);
+		}
+		finally {
+			SyncCommandTimeoutSource.exitSynchronous(sync);
+		}
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(5).toNanos());
+	}
+
+	@Test
+	void expiryWriterDoesNotScheduleManagedAsyncCommands() {
+		AtomicInteger schedules = new AtomicInteger();
+		SyncCommandTimeoutSource source = new SyncCommandTimeoutSource(Duration.ofSeconds(1));
+		ClientOptions options = ClientOptions.builder()
+			.timeoutOptions(TimeoutOptions.builder().timeoutSource(source).build())
+			.build();
+		CommandExpiryWriter writer = new CommandExpiryWriter(channelWriter(), options, clientResources(schedules));
+
+		Command<String, String, String> managed = command();
+		boolean marker = SyncCommandTimeoutSource.enterManagedAsync();
+		try {
+			writer.write(managed);
+		}
+		finally {
+			SyncCommandTimeoutSource.exitManagedAsync(marker);
+		}
+		assertThat(schedules).hasValue(0);
+		managed.complete();
+
+		Command<String, String, String> unmarkedAsync = command();
+		writer.write(unmarkedAsync);
+		assertThat(schedules).hasValue(1);
+		unmarkedAsync.complete();
+		writer.close();
+		assertThat(schedules).hasValue(1);
 	}
 
 	@Test
