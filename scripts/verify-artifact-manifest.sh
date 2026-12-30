@@ -37,7 +37,7 @@ command -v sha256sum >/dev/null 2>&1 || {
 while IFS= read -r line; do
   # sha256sum prints '<hash> <mode><path>' where mode is ' ' (text, GNU/Linux)
   # or '*' (binary, e.g. Git Bash on Windows). Accept both, nothing else.
-  [[ "$line" =~ ^[0-9a-f]{64}\ [\ *]\./([^/]+/target/[^/]+|target/easy-redis-sbom.json)$ ]] || {
+  [[ "$line" =~ ^[0-9a-f]{64}\ [\ *]\./([^/]+/target/[^/]+|target/(easy-redis-sbom.json|flattened-pom.xml))$ ]] || {
     printf 'Unsafe or unsupported manifest entry: %s\n' "$line" >&2
     exit 1
   }

@@ -466,7 +466,8 @@ jobs:
             **/target/*.jar
             **/target/*.jar.asc
             **/target/flattened-pom.xml
-            **/target/flattened-pom.xml.asc
+            **/target/*.pom
+            **/target/*.pom.asc
             target/easy-redis-sbom.json
             target/easy-redis-sbom.json.asc
           if-no-files-found: error
