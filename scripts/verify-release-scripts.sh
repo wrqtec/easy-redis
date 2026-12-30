@@ -327,6 +327,38 @@ step = next((step for step in steps if step.startswith(" Upload reproducibility 
 if "path: .reproducible-build" not in step or "include-hidden-files: true" not in step:
     raise SystemExit(1)
 PY
+python - "$ROOT_DIR/.github/workflows/release.yml" <<'PY' || \
+  fail "release-signed manifest download must stay outside the Git worktree before prepare-release.sh"
+from pathlib import Path
+import sys
+workflow = Path(sys.argv[1]).read_text(encoding="utf-8")
+signed_block = workflow.split("\n  release-signed:\n", 1)[1]
+steps = signed_block.split("\n      - name:")
+
+
+def named(prefix):
+    return next((step for step in steps if step.startswith(" " + prefix)), "")
+
+
+def index_of(prefix):
+    return next(i for i, step in enumerate(steps) if step.startswith(" " + prefix))
+
+
+download = named("Download the attested reproducibility manifest")
+if "path: ${{ runner.temp }}/release-reproducibility" not in download:
+    raise SystemExit(1)
+if index_of("Download the attested reproducibility manifest") >= index_of("Set the real groupId in all project and BOM references"):
+    raise SystemExit(1)
+for prefix in ("Match the signed build to the attested unsigned bytes",
+               "Prove the deployed lifecycle reproduced the attested bytes"):
+    body = named(prefix)
+    attested = '"${{ runner.temp }}/release-reproducibility/first.sha256"'
+    if attested not in body or ".reproducibility/first.sha256" in body.replace(attested, ""):
+        raise SystemExit(1)
+reports = named("Upload signed-build test reports")
+if "if: always()" not in reports or "if-no-files-found: warn" not in reports:
+    raise SystemExit(1)
+PY
 for required in '<goal>check</goal>' '<failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>' \
   '<failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>' \
   '${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}'; do
@@ -466,4 +498,44 @@ run_lettuce_version_block() {
   fail "revision-property RC POM must still use isolated lettuce-compat revision"
 [[ "$(run_lettuce_version_block '2.0.0-RC16' 0)" == '2.0.0-RC16|2.0.0-RC16' ]] || \
   fail "literal release POM must install and consume the same literal version after versions:set"
+
+# Hermetic test of prepare-release.sh Git cleanliness guard (ER-538): guard stays strict.
+guard_root="$WORK/git-guard"
+guard_script="$WORK/git-guard-block.sh"
+mkdir -p "$guard_root"
+sed -n '/^if git rev-parse --is-inside-work-tree/,/^fi$/p' \
+  "$ROOT_DIR/scripts/prepare-release.sh" > "$guard_script"
+grep -q 'git status --short' "$guard_script" || fail "prepare-release.sh dirty worktree guard missing"
+grep -q 'Refusing to rewrite coordinates in a dirty Git worktree.' "$ROOT_DIR/scripts/prepare-release.sh" || \
+  fail "prepare-release.sh dirty worktree fail-closed message missing"
+(
+  cd "$guard_root"
+  git init -q
+  git config core.autocrlf false
+  git config user.email release-guard@example.invalid
+  git config user.name release-guard
+  git config commit.gpgsign false
+  printf 'clean\n' > tracked.txt
+  git add tracked.txt
+  git commit -qm init
+  git tag -a v9.9.9-RC99 -m test
+  run_guard() {
+    RELEASE_VERSION=9.9.9-RC99 bash -e "$guard_script"
+  }
+  run_guard >/dev/null 2>&1 || fail "clean tag checkout was rejected by dirty worktree guard"
+  mkdir -p .reproducibility
+  printf 'manifest\n' > .reproducibility/first.sha256
+  if run_guard > "$WORK/guard-untracked.log" 2>&1; then
+    fail "untracked .reproducibility in worktree must fail closed"
+  fi
+  grep -q 'Refusing to rewrite coordinates in a dirty Git worktree.' "$WORK/guard-untracked.log" || \
+    fail "untracked manifest failure did not come from dirty worktree guard"
+  rm -rf .reproducibility
+  printf 'modified\n' >> tracked.txt
+  if run_guard >/dev/null 2>&1; then
+    fail "modified tracked file must fail closed in dirty worktree guard"
+  fi
+  git checkout -- tracked.txt
+  run_guard >/dev/null 2>&1 || fail "restored clean tag checkout was rejected by dirty worktree guard"
+)
 printf 'PASS: release orchestration, signatures, Trivy, license policy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'
