@@ -638,6 +638,25 @@
                         </executions>
                     </plugin>
                     <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <version>${cyclonedx-maven-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>make-aggregate-bom</id>
+                                <configuration>
+                                    <!-- Central Publishing's lifecycle extension sets maven-deploy-plugin skip=true
+                                         on every module; decide BOM membership from the explicit artifact set
+                                         instead of that plugin flag so verify/deploy emit the unsigned SBOM. -->
+                                    <skipNotDeployed>false</skipNotDeployed>
+                                    <excludeArtifactId>
+                                        <exclude>easy-redis-test-support</exclude>
+                                    </excludeArtifactId>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
                         <version>${central-publishing-plugin.version}</version>

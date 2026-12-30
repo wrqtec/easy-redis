@@ -87,24 +87,83 @@ cat >"$WORK/bin/gpg" <<'SH'
 exit 0
 SH
 chmod +x "$WORK/bin/gpg"
-for artifact in "$WORK/module/target/app.jar" "$WORK/module/target/flattened-pom.xml" \
+for artifact in "$WORK/module/target/app.jar" "$WORK/module/target/app-1.0.0.pom" \
   "$WORK/target/easy-redis-sbom.json"; do
   printf 'test artifact\n' >"$artifact"
   printf 'test signature\n' >"$artifact.asc"
 done
+cp "$WORK/module/target/app-1.0.0.pom" "$WORK/module/target/flattened-pom.xml"
 PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-signatures.sh" >"$WORK/verify.log" || \
   fail "complete signed fixture was rejected"
 grep -q '3 OpenPGP signatures (1 JARs, 1 POMs, one aggregate SBOM)' "$WORK/verify.log" || \
   fail "JAR/POM/SBOM were not all verified"
-rm "$WORK/module/target/flattened-pom.xml.asc"
+rm "$WORK/module/target/app-1.0.0.pom.asc"
 if PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-signatures.sh" >/dev/null 2>&1; then
-  fail "missing POM signature was accepted"
+  fail "missing canonical POM signature was accepted"
 fi
-printf 'test signature\n' >"$WORK/module/target/flattened-pom.xml.asc"
+printf 'test signature\n' >"$WORK/module/target/app-1.0.0.pom.asc"
+printf 'divergent flattened bytes\n' >"$WORK/module/target/flattened-pom.xml"
+if PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-signatures.sh" >/dev/null 2>&1; then
+  fail "divergent flattened POM bytes were accepted"
+fi
+cp "$WORK/module/target/app-1.0.0.pom" "$WORK/module/target/flattened-pom.xml"
+rm "$WORK/module/target/app-1.0.0.pom"
+if PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-signatures.sh" >/dev/null 2>&1; then
+  fail "missing canonical POM artifact was accepted"
+fi
+printf 'test artifact\n' >"$WORK/module/target/app-1.0.0.pom"
 rm "$WORK/target/easy-redis-sbom.json.asc"
 if PATH="$WORK/bin:$PATH" "$WORK/scripts/verify-signatures.sh" >/dev/null 2>&1; then
   fail "missing SBOM signature was accepted"
 fi
+python - "$ROOT_DIR/.github/workflows/release.yml" <<'PY'
+import sys
+
+workflow = open(sys.argv[1], encoding="utf-8").read()
+signed = workflow.split("\n  release-signed:\n", 1)[1]
+upload = signed.split("- name: Upload signed staging evidence", 1)[1].split("- name:", 1)[0]
+assert "**/target/*.pom.asc" in upload, "signed staging evidence must upload canonical POM signatures"
+assert "**/target/flattened-pom.xml.asc" not in upload, "maven-gpg-plugin does not produce flattened-pom.xml.asc"
+PY
+
+mkdir -p "$WORK/manifest-fixture/scripts" "$WORK/manifest-fixture/module-a/target" "$WORK/manifest-fixture/target"
+cp "$ROOT_DIR/scripts/verify-artifact-manifest.sh" "$WORK/manifest-fixture/scripts/"
+printf 'jar bytes\n' >"$WORK/manifest-fixture/module-a/target/a-1.0.0.jar"
+printf 'module pom\n' >"$WORK/manifest-fixture/module-a/target/flattened-pom.xml"
+printf 'root pom\n' >"$WORK/manifest-fixture/target/flattened-pom.xml"
+printf '{"bomFormat":"CycloneDX"}\n' >"$WORK/manifest-fixture/target/easy-redis-sbom.json"
+(
+  cd "$WORK/manifest-fixture"
+  sha256sum ./module-a/target/a-1.0.0.jar ./module-a/target/flattened-pom.xml \
+    ./target/flattened-pom.xml ./target/easy-redis-sbom.json > good-manifest.sha256
+  ./scripts/verify-artifact-manifest.sh good-manifest.sha256 > manifest-bin.log
+  grep -q 'PASS: signed build matches' manifest-bin.log || fail "binary-mode manifest rejected"
+  sed 's/ \*\.\//  .\//' good-manifest.sha256 > good-manifest-text.sha256
+  ./scripts/verify-artifact-manifest.sh good-manifest-text.sha256 > manifest-text.log || \
+    fail "text-mode manifest with root flattened-pom.xml rejected"
+  grep -q 'PASS: signed build matches' manifest-text.log || fail "text-mode manifest check failed"
+  printf '%s\n' "$(sed -n '3p' good-manifest.sha256)" > single-root.sha256
+  ./scripts/verify-artifact-manifest.sh single-root.sha256 >/dev/null || \
+    fail "single root flattened-pom.xml manifest entry was rejected"
+  printf 'x\n' > traversal.txt
+  (sha256sum traversal.txt | sed 's|traversal.txt|./../outside/target/evil.jar|') > traversal.sha256
+  if ./scripts/verify-artifact-manifest.sh traversal.sha256 >/dev/null 2>&1; then
+    fail "path traversal manifest entry was accepted"
+  fi
+  printf '%s  ./target/other.json\n' "0000000000000000000000000000000000000000000000000000000000000000" > root-other.sha256
+  if ./scripts/verify-artifact-manifest.sh root-other.sha256 >/dev/null 2>&1; then
+    fail "unexpected root target file in manifest was accepted"
+  fi
+  python -c '
+import sys
+line = open("good-manifest.sha256").readline()
+ch = "0" if line[0] != "0" else "1"
+open("tampered.sha256", "w").write(ch + line[1:])
+'
+  if ./scripts/verify-artifact-manifest.sh tampered.sha256 >/dev/null 2>&1; then
+    fail "tampered sha256 entry was accepted"
+  fi
+)
 
 cp "$ROOT_DIR/scripts/verify-trivy.sh" "$ROOT_DIR/scripts/verify-vex.py" "$WORK/scripts/"
 mkdir -p "$WORK/docs/security"
@@ -538,4 +597,41 @@ grep -q 'Refusing to rewrite coordinates in a dirty Git worktree.' "$ROOT_DIR/sc
   git checkout -- tracked.txt
   run_guard >/dev/null 2>&1 || fail "restored clean tag checkout was rejected by dirty worktree guard"
 )
+# ER-539: release-signed must still emit the exact unsigned aggregate SBOM despite
+# Central Publishing's DeployLifecycleParticipant marking maven-deploy-plugin skip=true.
+python - "$ROOT_DIR/pom.xml" <<'PY' || fail "release-signed aggregate SBOM configuration is incomplete"
+import sys
+import xml.etree.ElementTree as ET
+
+ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+root = ET.parse(sys.argv[1]).getroot()
+profiles = root.findall("m:profiles/m:profile", ns)
+
+def execution(profile_id):
+    profile = next((p for p in profiles if p.findtext("m:id", namespaces=ns) == profile_id), None)
+    if profile is None:
+        raise SystemExit("missing profile " + profile_id)
+    for plugin in profile.findall("m:build/m:plugins/m:plugin", ns):
+        if plugin.findtext("m:artifactId", namespaces=ns) == "cyclonedx-maven-plugin":
+            for ex in plugin.findall("m:executions/m:execution", ns):
+                if ex.findtext("m:id", namespaces=ns) == "make-aggregate-bom":
+                    return ex
+    raise SystemExit("missing make-aggregate-bom in " + profile_id)
+
+unsigned_ex = execution("release-artifacts")
+if unsigned_ex.findtext("m:phase", namespaces=ns) != "verify":
+    raise SystemExit("unsigned aggregate BOM must bind to verify")
+if unsigned_ex.find("m:configuration/m:skipNotDeployed", ns) is not None:
+    raise SystemExit("unsigned SBOM skipNotDeployed must keep its default so non-deployed modules stay excluded")
+
+signed_ex = execution("release-signed")
+if signed_ex.find("m:phase", ns) is not None or signed_ex.find("m:goals", ns) is not None:
+    raise SystemExit("release-signed must merge into the release-artifacts execution instead of redefining it")
+cfg = signed_ex.find("m:configuration", ns)
+if cfg is None or cfg.findtext("m:skipNotDeployed", namespaces=ns) != "false":
+    raise SystemExit("release-signed must set skipNotDeployed=false against Central Publishing deploy skip")
+excluded = [e.text for e in cfg.findall("m:excludeArtifactId/*", ns)]
+if excluded != ["easy-redis-test-support"]:
+    raise SystemExit("release-signed must exclude exactly easy-redis-test-support from the aggregate SBOM")
+PY
 printf 'PASS: release orchestration, signatures, Trivy, license policy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'

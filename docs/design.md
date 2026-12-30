@@ -831,6 +831,35 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
   3. 脚本位于 tag 内，绝不移动或复用 `v2.0.0-RC17` tag，也不把失败 tag 的局部 rerun 当作新版本流程；通过新 PR 全绿合入后递增 `2.0.0-RC18` 执行完整无符号候选门禁、新不可变 tag 与 `release.yml`。
 - 本地证据：`bash scripts/verify-release-scripts.sh` 新增 `release-signed` 作用域静态断言（下载位于 `runner.temp` 且在 `prepare-release.sh` 之前、两处 manifest 路径一致、测试报告上传为 `warn`）及 hermetic Git 守卫测试（干净 tag 工作区通过；工作区内未跟踪 `.reproducibility` 与已跟踪文件修改均被 `Refusing to rewrite coordinates in a dirty Git worktree.` 拒绝；恢复干净后再次通过），执行通过（`logs/er538-verify-release-scripts.log`）。签名与 staging 本身未在本地执行，仍须以 RC18 真实 CI 结果为准。
 
+### ER-539：Central Publishing 生命周期扩展导致签名构建聚合 SBOM 被跳过
+
+- 触发证据：`2.0.0-RC18` 无符号候选 run `52702814016` 在 commit `2ba2ccc0b8f8754765c81933220f2b71a9e4e024` 首次 `attempt=1` 全绿（`status=PASS_UNSIGNED_CANDIDATE_GATES`；四场景正式性能吞吐/P50 为 `0.914%/0.902%`、`1.486%/1.645%`、`1.742%/1.866%`、`1.835%/0.330%`），不可变 tag `v2.0.0-RC18` 绑定该 commit。真实 `release.yml` run `52704817312` attempt 1 中，`release-artifacts`、双隔离可复现构建、Boot 2/3/4 consumer、正式性能门禁（`0.779%/0.689%`、`2.970%/2.526%`、`2.488%/2.435%`、`3.448%/2.335%`）和 `Boot 2/3 upgrade and rollback gate` 全部通过，ER-538 修复也生效（`prepare-release.sh` 顺利通过）。但 `release-signed`（job `163118899120`）在 `Sign aggregate SBOM` 失败：`target/easy-redis-sbom.json does not exist`（`logs/rc18-release-signed-attempt1.log`）。签名验证、字节清单比对与 Central deploy staging 上传全部 skipped，无任何上传。
+- 根因：`central-publishing-maven-plugin`（`release-signed` profile 中以 `<extensions>true</extensions>` 激活）携带 `DeployLifecycleParticipant`（`AbstractMavenLifecycleParticipant`），在 `afterProjectsRead` 把所有模块 `maven-deploy-plugin` 执行配置的 `<skip>` 改写为 `true`（由 Central Publishing 的 `publish` 目标接管部署）。CycloneDX 2.9.1 `makeAggregateBom` 默认 `skipNotDeployed=true`，据此把全部 20 个 reactor 模块判定为不部署而输出 `Skipping CycloneDX goal, because module skips deploy`（`release-artifacts` 未激活 `release-signed` 故无此扩展，只跳过自身声明 `maven.deploy.skip=true` 的 `easy-redis-test-support` 并正常生成根聚合 SBOM）。无符号可复现清单 `first.sha256` 明确包含 `./target/easy-redis-sbom.json`（78 条记录），且后续 `verify` 与 `deploy` 之后都要通过 `verify-artifact-manifest.sh` 与 `verify-signatures.sh` 校验根 SBOM 字节与 `.asc`。
+- 最小决策（已确认）：
+  1. 在 `pom.xml` `release-signed` profile 内为同一 `make-aggregate-bom` execution 覆盖配置 `<skipNotDeployed>false</skipNotDeployed>`，并用 `<excludeArtifactId><exclude>easy-redis-test-support</exclude></excludeArtifactId>` 显式排除非部署的测试支撑模块，不重复声明 phase/goals。无签名 `release-artifacts` 构建因 `maven.deploy.skip=true` 本就排除 `easy-redis-test-support`，因此不改变无签名聚合 SBOM 的成员与字节，同时使 `release-signed` 的 `clean verify` 和 `deploy` 两个 Maven 调用都产出与 `first.sha256` 完全一致的根 SBOM。
+  2. 保留 CycloneDX 默认 `skipNotDeployed=true` 给其余 profile，保留 Central Publishing 的 deploy 跳过和 `waitUntil=validated`/`autoPublish=false` staging 语义；不使用 `-Dgpg.skip` 或放宽任何签名/字节/验签门禁。
+  3. 脚本与 POM 位于 tag 内，绝不移动或复用 `v2.0.0-RC18` tag；通过新 PR 全绿合入后递增 `2.0.0-RC19` 重新执行完整无符号候选门禁、新不可变 tag 与 `release.yml`。
+- 本地证据：隔离副本执行 `prepare-release.sh`（`io.github.wrqtec:2.0.0-RC18`）后复现默认 signed profile 20 处 `Skipping CycloneDX goal`、根 SBOM 缺失；应用 POM 修复后在全新隔离副本先后执行无签名 `clean verify` 与 signed `clean verify`（`logs/er539-gpg-sign-test2.log` 及清单 `logs/er539-fresh-unsigned.sha256`、`logs/er539-fresh-signed.sha256`），78 条发布物（含根 `target/easy-redis-sbom.json`）哈希 **100% 一致**（根 SBOM 哈希 `ab296a1da008ccd96e004019633785d1a15aa37c3f20a2615e24df497f6cdc79`，165 组件且不含 `easy-redis-test-support`）。`verify-release-scripts.sh` 新增 `pom.xml` XML 断言并 PASS。Central 真实 staging 仍以 RC19 CI 为准。
+
+### ER-540：`maven-gpg-plugin` 规范命名 POM 签名导致 `flattened-pom.xml.asc` 缺失
+
+- 触发证据：ER-539 本地端到端预演在 SBOM 已生成并签名后继续执行 `verify-signatures.sh`，发现全部 JAR 与根 SBOM `.asc` 验证通过后报 `missing signature .../target/flattened-pom.xml.asc`（`maven-gpg-plugin` 3.2.8 对 POM 文件规范化复制为 `target/<artifactId>-<version>.pom` 后签名，产出的是 `<artifactId>-<version>.pom.asc`，并不生成 `flattened-pom.xml.asc`）。由于仓库从未有 RC 走到 `Verify signatures`（Maven Central `io.github.wrqtec` 当前 404，`release.yml` 此前 7 次 run 均未越过前置失败），该缺陷属于预演拦截的下一环确定性失败；若不一并修复，RC19 会在 ER-539 修复后立即卡在 `Verify signatures`。
+- 根因：测试脚本 `verify-release-scripts.sh` 既有 fixture 人为构造了 `flattened-pom.xml.asc` 文件，未对齐 `maven-gpg-plugin` `GpgSignAttachedMojo` 真实产物布局，导致脚本与 `release.yml` 上传清单（`**/target/flattened-pom.xml.asc`）一直按不存在的文件名设计。
+- 最小决策：
+  1. `scripts/verify-signatures.sh` 遍历 `*/target/flattened-pom.xml` 时，改为验证同目录唯一规范 `*.pom`（`target/<artifactId>-<version>.pom`）的 `.asc` 签名，并强制 `cmp -s` 校验规范 `.pom` 与 `flattened-pom.xml` 字节完全一致、目录内规范 `.pom` 数量恰好为 1（fail-closed，避免漏验或错验）。规范 `.pom` 与 `.pom.asc` 正是 Maven 上传 Central 的真实文件与签名（已实测 20/20 模块规范 `.pom` 与 `flattened-pom.xml` 字节一致）。
+  2. `release.yml` `Upload signed staging evidence` 上传路径改收 `**/target/*.pom` 与 `**/target/*.pom.asc`（保留 `**/target/flattened-pom.xml`），移除 `**/target/flattened-pom.xml.asc`。
+  3. `verify-release-scripts.sh` 更新 fixture 为真实规范 `.pom`/`.pom.asc` 布局，并补充缺 `.pom.asc`、`.pom` 与 `flattened-pom.xml` 字节不一致、缺规范 `.pom`、缺 SBOM `.asc` 及 workflow 上传清单静态断言。
+- 本地验证结果：`verify-release-scripts.sh`（更新后的 POM 验签 fixture 与负向用例、workflow 上传路径静态断言）PASS（`logs/er539-540-verify-release-scripts.log`）。随后在同一隔离副本用真实临时 GPG 密钥执行 CI 原样 signed 命令（`clean verify` 含测试）并跑 `sign-sbom.sh` 与修复后的 `verify-signatures.sh`，全部通过：`PASS: signed and verified the aggregate CycloneDX SBOM`、`PASS: verified 78 OpenPGP signatures (57 JARs, 20 POMs, one aggregate SBOM)`（临时密钥已安全清理）。
+
+### ER-541：根模块 `flattened-pom.xml` 被字节清单校验正则拒绝
+
+- 触发证据：完成 ER-539/ER-540 本地预演并通过第 11 步全部签名验证后，继续执行 `release.yml` 第 12/16 步共用的 `./scripts/verify-artifact-manifest.sh` 校验 `first.sha256`，报 `Unsafe or unsupported manifest entry: <sha256> ./target/flattened-pom.xml`。对照 CI `Reproduce the exact tagged release twice` 实际产出的 `first.sha256`（run `52704817312` artifact `release-reproducibility-2.0.0-RC18`，共 78 行）确认其中真实包含根模块 `./target/flattened-pom.xml` 与 `./target/easy-redis-sbom.json`（`verify-reproducible.sh` 的 `write_manifest` 按 `*/target/flattened-pom.xml` 收集，自然包含根模块 `target/flattened-pom.xml`）。若不在本地预演拦截，RC19 即使通过 SBOM 生成和全部 GPG 验签，也会在 `Match the signed build to the attested unsigned bytes` 确定性失败。
+- 根因：`verify-artifact-manifest.sh` 防路径穿越白名单正则 `^([0-9a-f]{64})\ [\ *]\./([^/]+/target/[^/]+|target/easy-redis-sbom.json)$` 只允许模块级 `<dir>/target/<file>` 或根 `target/easy-redis-sbom.json`，漏掉根聚合工程的 `./target/flattened-pom.xml`。既有 `verify-release-scripts.sh` 未覆盖 manifest 路径白名单的完整 78 行真实样本。
+- 最小决策：
+  1. 正则允许根 `target/flattened-pom.xml`，即 `target/(easy-redis-sbom.json|flattened-pom.xml)` 作为模块级路径之外的两个合法根级条目；保留原有 `..` 穿越检查、`sha256sum --check --strict` 与 64 位小写十六进制哈希约束，不放宽为任意 `target/*`。
+  2. `verify-release-scripts.sh` 新增 hermetic manifest 测试：同时覆盖 Git Bash 二进制模式 `*./` 与 GNU/Linux 文本模式 `  ./` 格式、根 `flattened-pom.xml` 单条通过、`..` 路径穿越拒绝、非法根 `target/other.json` 拒绝与哈希篡改拒绝。
+- 本地验证结果：`verify-release-scripts.sh` PASS（`logs/er539-540-541-verify-release-scripts.log`）；将 CI 真实 `first.sha256` 的 78 条路径原样重建对应文件后运行修复后的 `verify-artifact-manifest.sh`，78/78 全部 `OK` 并输出 `PASS: signed build matches every byte`，含 `./target/flattened-pom.xml: OK`。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；
