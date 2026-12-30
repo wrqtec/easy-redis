@@ -883,6 +883,8 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
   4. 不放宽 Portal 签名或元数据要求，不移动/复用 `v2.0.0-RC20` tag；合入后递增 `2.0.0-RC21` 重走候选门禁、新不可变 tag 与完整 `release.yml`。已在 Portal 产生验证失败的 deployment `0bdc4e6f-…` 不会被发布（保持 `autoPublish=false`）。
 - 本地验证结果：`bash scripts/verify-release-scripts.sh` 在加入新断言后 PASS；`./mvnw -pl easy-redis-core -am -Pquality,release-artifacts clean install -DskipTests` 日志中 SBOM/CycloneDX 附加构件安装数为 0（修复前为每模块 `easy-redis-<mod>-...-cyclonedx.json`），根与模块 `target/easy-redis-sbom.json` 均正常生成；根与模块 `flattened-pom.xml` XML 解析确认 `<developers>` 为 `('wrqtec', 'L.David')`。真实 Portal 验证仍留待 CI `release.yml` 执行，不在本地模拟结论。
 
+CI 复核结论（2026-12-30，`2.0.0-RC21` run `52742221001`，attempt 3 整体 `completed success`）：`release-signed` job `163261211759` 第 1–18 步全部通过，第 15 步 Central Portal deployment `d7444be7-eeae-4fca-a947-2e3ddd9c80a4` 达到 validated 状态（保持手工发布，`autoPublish=false`，RC 未公开发布），Portal 不再报 SBOM 签名或 `developers` 缺失；第 16 步 deploy 后 78 项字节清单与签名复验通过。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；
