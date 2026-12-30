@@ -46,10 +46,11 @@ import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
 
 /**
  * Lettuce-backed pipeline batch on an exclusively borrowed connection with auto-flush
- * disabled. Owned by {@link EasyRedisClient#pipeline(PipelineCallback)}: the callback
- * receives a constrained {@link PipelineCommands} view, the batch is flushed once with a
- * total deadline, every command resolves to an individual {@link PipelineOutcome}, and
- * the connection returns to the pool only when every command resolved cleanly.
+ * disabled. Owned by {@link EasyRedisClient#pipeline(PipelineCallback) pipeline}: the
+ * callback receives a constrained {@link PipelineCommands} view, the batch is flushed
+ * once with a total deadline, every command resolves to an individual
+ * {@link PipelineOutcome}, and the connection returns to the pool only when every command
+ * resolved cleanly.
  *
  * @author Easy Redis contributors
  */
@@ -186,8 +187,8 @@ final class LettuceRedisPipeline {
 
 	/**
 	 * Abort the batch without flushing: every buffered entry resolves
-	 * {@link PipelineOutcome#NOT_SENT} (provably never sent, safe to replay) and the
-	 * connection is released — reused only when nothing was ever buffered.
+	 * {@link PipelineOutcome#NOT_SENT NOT_SENT} (provably never sent, safe to replay) and
+	 * the connection is released — reused only when nothing was ever buffered.
 	 */
 	synchronized void close() {
 		if (this.state != State.OPEN) {
@@ -206,7 +207,7 @@ final class LettuceRedisPipeline {
 	/**
 	 * Best-effort routing label for one entry: the cluster node id owning the first key's
 	 * hash slot, otherwise the instance-level node label (the standalone/sentinel
-	 * target), otherwise {@link #UNKNOWN_NODE}.
+	 * target), otherwise {@link #UNKNOWN_NODE UNKNOWN_NODE}.
 	 * @param keys the encoded keys of the command, may be empty
 	 * @return the routing label, never {@code null}
 	 */
@@ -235,9 +236,9 @@ final class LettuceRedisPipeline {
 
 	/**
 	 * Map the per-entry outcomes to one batch-level outcome:
-	 * {@link CommandOutcome#UNKNOWN} when any entry is unknown,
-	 * {@link CommandOutcome#FAILURE} when any entry failed or was never sent, otherwise
-	 * {@link CommandOutcome#SUCCESS}.
+	 * {@link CommandOutcome#UNKNOWN UNKNOWN} when any entry is unknown,
+	 * {@link CommandOutcome#FAILURE FAILURE} when any entry failed or was never sent,
+	 * otherwise {@link CommandOutcome#SUCCESS SUCCESS}.
 	 * @return the batch outcome
 	 */
 	private CommandOutcome batchOutcome() {

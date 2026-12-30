@@ -34,14 +34,14 @@ import io.github.easyredis.core.key.KeyMasker;
  * Bounded shared watchdog (design section 11.1): a single-thread scheduler manages the
  * lease lifecycle of every session of one lock manager — watchdog-mode sessions are
  * renewed at their interval (design default lease/3), fixed-lease sessions are declared
- * {@link LockState#LOST} when their local monotonic deadline passes. No thread is ever
- * created per lock or per session.
+ * {@link LockState#LOST LOST} when their local monotonic deadline passes. No thread is
+ * ever created per lock or per session.
  *
  * <p>
- * Thread semantics: {@link #track(LockSession)} is called from acquiring threads,
+ * Thread semantics: {@link #track(LockSession) track} is called from acquiring threads,
  * everything else runs on the single scheduler thread. Cancellation removes the session;
  * a renewal that reports lost ownership or fails moves the session to
- * {@link LockState#LOST} immediately.
+ * {@link LockState#LOST LOST} immediately.
  *
  * @author Easy Redis contributors
  */

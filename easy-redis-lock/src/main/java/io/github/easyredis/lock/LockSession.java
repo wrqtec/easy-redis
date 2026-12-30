@@ -69,9 +69,9 @@ final class LockSession {
 		 * Release one reentry level on the server.
 		 * @param session the session
 		 * @param expectedCount the count the server must currently hold
-		 * @return the release script status ({@link LockScripts#RELEASED_DELETED},
-		 * {@link LockScripts#RELEASED_STILL_HELD}, or
-		 * {@link LockScripts#RESULT_NOT_HELD})
+		 * @return the release script status ({@link LockScripts#RELEASED_DELETED
+		 * RELEASED_DELETED}, {@link LockScripts#RELEASED_STILL_HELD RELEASED_STILL_HELD},
+		 * or {@link LockScripts#RESULT_NOT_HELD RESULT_NOT_HELD})
 		 */
 		int release(LockSession session, int expectedCount);
 

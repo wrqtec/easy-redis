@@ -25,8 +25,8 @@ import java.lang.annotation.Target;
  * Redis-scoped rate limiting on a Spring bean method. The Boot2/Boot3 aspect runs at
  * default order {@code -400}, outside {@code @EasyLock (-300)}, idempotency, cache and
  * user transactions. Self-invocation bypasses the proxy. A definitive rejection invokes
- * {@link RateLimitRejectHandler}; {@link #failurePolicy()} applies only to operational
- * Redis/script failures, never to a valid rejection decision.
+ * {@link RateLimitRejectHandler}; {@link #failurePolicy() failurePolicy} applies only to
+ * operational Redis/script failures, never to a valid rejection decision.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
@@ -45,7 +45,7 @@ public @interface RateLimiter {
 	long capacity();
 
 	/**
-	 * @return tokens refilled per {@link #per()}; ignored by sliding-window rules
+	 * @return tokens refilled per {@link #per() per}; ignored by sliding-window rules
 	 */
 	long rate() default 1L;
 

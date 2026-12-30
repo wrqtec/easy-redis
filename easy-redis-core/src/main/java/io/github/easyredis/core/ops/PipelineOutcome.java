@@ -16,10 +16,11 @@
 package io.github.easyredis.core.ops;
 
 /**
- * Per-command outcome of a pipeline batch. The distinction between {@link #NOT_SENT} and
- * {@link #UNKNOWN} is the retry contract: {@code NOT_SENT} commands provably never left
- * the client and may be replayed; {@code UNKNOWN} commands were flushed and may or may
- * not have executed — replaying them blindly can duplicate effects.
+ * Per-command outcome of a pipeline batch. The distinction between {@link #NOT_SENT
+ * NOT_SENT} and {@link #UNKNOWN UNKNOWN} is the retry contract: {@code NOT_SENT} commands
+ * provably never left the client and may be replayed; {@code UNKNOWN} commands were
+ * flushed and may or may not have executed — replaying them blindly can duplicate
+ * effects.
  *
  * @author Easy Redis contributors
  */

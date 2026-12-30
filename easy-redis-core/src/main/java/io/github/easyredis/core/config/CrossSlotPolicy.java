@@ -51,7 +51,7 @@ public enum CrossSlotPolicy {
 	}
 
 	/**
-	 * Resolve a property value, {@code null} or blank means {@link #STRICT}.
+	 * Resolve a property value, {@code null} or blank means {@link #STRICT STRICT}.
 	 * @param value the configured value
 	 * @return the policy
 	 */

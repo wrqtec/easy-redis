@@ -192,7 +192,7 @@ public final class BackpressureGuard {
 	}
 
 	/**
-	 * An admitted slot. {@link #close()} returns the in-flight permit and the byte
+	 * An admitted slot. {@link #close() close} returns the in-flight permit and the byte
 	 * reservation exactly once; further closes are ignored so async error paths cannot
 	 * corrupt the accounting.
 	 */

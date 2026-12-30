@@ -98,7 +98,7 @@ public final class ClusterSettings {
 
 	/**
 	 * Return the cross-slot policy for multi-key commands. Defaults to
-	 * {@link CrossSlotPolicy#STRICT}: fan-out is opt-in.
+	 * {@link CrossSlotPolicy#STRICT STRICT}: fan-out is opt-in.
 	 * @return the cross-slot policy
 	 */
 	public CrossSlotPolicy getCrossSlotPolicy() {
@@ -154,7 +154,7 @@ public final class ClusterSettings {
 		/**
 		 * Set the cross-slot policy for multi-key commands.
 		 * @param crossSlotPolicy the policy, {@code null} means
-		 * {@link CrossSlotPolicy#STRICT}
+		 * {@link CrossSlotPolicy#STRICT STRICT}
 		 * @return this builder
 		 */
 		public Builder crossSlotPolicy(CrossSlotPolicy crossSlotPolicy) {

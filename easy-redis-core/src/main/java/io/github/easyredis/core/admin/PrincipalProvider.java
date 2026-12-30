@@ -37,7 +37,7 @@ public interface PrincipalProvider {
 	String currentPrincipal();
 
 	/**
-	 * A provider that always reports {@link #UNSPECIFIED}.
+	 * A provider that always reports {@link #UNSPECIFIED UNSPECIFIED}.
 	 * @return the default provider
 	 */
 	static PrincipalProvider unspecified() {

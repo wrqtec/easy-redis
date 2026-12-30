@@ -37,7 +37,7 @@ import io.github.easyredis.core.serializer.Serializers;
  * package-prefix whitelist.
  *
  * <p>
- * Instances are immutable and thread-safe. Configure via {@link #builder()}.
+ * Instances are immutable and thread-safe. Configure via {@link #builder() builder}.
  *
  * @author Easy Redis contributors
  */
@@ -219,9 +219,9 @@ public final class Fastjson2EasyRedisSerializer implements SelfDescribingRedisSe
 
 		/**
 		 * Set the format-migration policy for a migration window: the read whitelist may
-		 * accept legacy versions while writes keep using {@link #FORMAT_VERSION}. The
-		 * policy's write version must equal {@link #FORMAT_VERSION} — this implementation
-		 * never writes a different format.
+		 * accept legacy versions while writes keep using {@link #FORMAT_VERSION
+		 * FORMAT_VERSION}. The policy's write version must equal {@link #FORMAT_VERSION
+		 * FORMAT_VERSION} — this implementation never writes a different format.
 		 * @param migrationPolicy the policy, must not be null
 		 * @return this builder
 		 */

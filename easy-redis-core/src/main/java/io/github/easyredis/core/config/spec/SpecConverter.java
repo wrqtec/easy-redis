@@ -61,8 +61,8 @@ import io.github.easyredis.core.policy.TtlPolicy;
  * <li>{@code null} fields fall back to the corresponding {@code *Settings.defaults()} —
  * no default is ever hard-coded here or in the DTOs.</li>
  * <li>String enums are matched case-insensitively ({@code '-'} and {@code '_'} are
- * equivalent); unknown values fail with {@link EasyRedisErrorCode#CFG_INVALID_VALUE} and
- * list the valid values.</li>
+ * equivalent); unknown values fail with {@link EasyRedisErrorCode#CFG_INVALID_VALUE
+ * CFG_INVALID_VALUE} and list the valid values.</li>
  * <li>The implicit {@code default} instance is created only when top-level connection
  * properties (mode, nodes or sentinel) are present; named instances never inherit
  * top-level values.</li>

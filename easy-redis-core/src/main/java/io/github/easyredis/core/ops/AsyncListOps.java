@@ -73,7 +73,7 @@ public interface AsyncListOps {
 	<T> CompletableFuture<List<T>> range(String key, long start, long end, Class<T> type);
 
 	/**
-	 * Async variant of {@link ListOps#size(String)}.
+	 * Async variant of {@link ListOps#size(String) size}.
 	 * @param key the logical key
 	 * @return a future of the length
 	 */

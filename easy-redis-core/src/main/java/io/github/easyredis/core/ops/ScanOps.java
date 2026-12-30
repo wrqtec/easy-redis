@@ -29,10 +29,11 @@ import io.github.easyredis.core.scan.ScanSession;
  * {@link CompositeScanCursor}: duplicates are possible when keys migrate between nodes,
  * and replicas are never scanned. A session expires after the idle (default 30 seconds)
  * or absolute (default 10 minutes) lifetime and must be restarted from the last
- * {@link ScanSession#cursor()} snapshot through {@link #resume(CompositeScanCursor)}; a
- * session never silently restarts over partial keyspace. When the cluster topology
- * changes, open sessions of the superseded epoch are invalidated through
- * {@link #invalidateEpoch(long)} and fail fast.
+ * {@link ScanSession#cursor() cursor} snapshot through
+ * {@link #resume(CompositeScanCursor) resume}; a session never silently restarts over
+ * partial keyspace. When the cluster topology changes, open sessions of the superseded
+ * epoch are invalidated through {@link #invalidateEpoch(long) invalidateEpoch} and fail
+ * fast.
  *
  * @author Easy Redis contributors
  */
@@ -50,7 +51,7 @@ public interface ScanOps {
 	 * pins the topology epoch; resuming across a topology change fails fast with
 	 * {@link io.github.easyredis.core.exception.StaleScanCursorException} instead of
 	 * skipping keyspace.
-	 * @param cursor the snapshot from {@link ScanSession#cursor()}
+	 * @param cursor the snapshot from {@link ScanSession#cursor() cursor}
 	 * @return the resumed session
 	 */
 	ScanSession resume(CompositeScanCursor cursor);

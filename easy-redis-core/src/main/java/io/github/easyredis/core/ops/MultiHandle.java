@@ -17,8 +17,8 @@ package io.github.easyredis.core.ops;
 
 /**
  * Handle for one command queued inside a transaction (see
- * {@link EasyRedisClient#transaction(TransactionCallback)}); identifies the slot in the
- * {@link MultiResult}.
+ * {@link EasyRedisClient#transaction(TransactionCallback) transaction}); identifies the
+ * slot in the {@link MultiResult}.
  *
  * @since 1.0.0
  */

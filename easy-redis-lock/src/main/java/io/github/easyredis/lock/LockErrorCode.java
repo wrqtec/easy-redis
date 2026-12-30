@@ -51,8 +51,8 @@ public enum LockErrorCode {
 
 	/**
 	 * Convenience signal for the {@code orElseThrow} idiom when
-	 * {@link EasyRedisLock#tryAcquire} returns empty after the server definitively
-	 * reported the lock is held by someone else.
+	 * {@link EasyRedisLock#tryAcquire tryAcquire} returns empty after the server
+	 * definitively reported the lock is held by someone else.
 	 */
 	LOCK_NOT_ACQUIRED("ER-LOCK-005"),
 

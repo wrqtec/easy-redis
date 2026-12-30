@@ -60,7 +60,7 @@ public interface AsyncSetOps {
 	CompletableFuture<Boolean> isMember(String key, Object value);
 
 	/**
-	 * Async variant of {@link SetOps#size(String)}.
+	 * Async variant of {@link SetOps#size(String) size}.
 	 * @param key the logical key
 	 * @return a future of the member count
 	 */

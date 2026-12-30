@@ -18,12 +18,12 @@ package io.github.easyredis.core.observability;
 /**
  * Dependency-free observation facade for Redis commands. The Boot 3 adapter binds this
  * facade to Micrometer Observation and the Boot 2 adapter binds it to Brave. With neither
- * optional integration present, {@link #noop()} keeps the command path unchanged.
+ * optional integration present, {@link #noop() noop} keeps the command path unchanged.
  *
  * <p>
  * Implementations must be thread-safe. A {@link CommandObservation} is created on the
  * calling thread and may be completed on a different thread;
- * {@link CommandObservation#openScope()} is used around synchronous dispatch,
+ * {@link CommandObservation#openScope() openScope} is used around synchronous dispatch,
  * asynchronous dispatch and asynchronous completion so tracing context follows the
  * command without inheritable thread-local state.
  *
@@ -49,8 +49,9 @@ public interface EasyRedisObservation {
 	}
 
 	/**
-	 * Lifecycle of one command observation. Implementations must allow {@link #stop()} on
-	 * a different thread from {@link EasyRedisObservation#start(String, String)}.
+	 * Lifecycle of one command observation. Implementations must allow {@link #stop()
+	 * stop} on a different thread from
+	 * {@link EasyRedisObservation#start(String, String)}.
 	 */
 	interface CommandObservation {
 

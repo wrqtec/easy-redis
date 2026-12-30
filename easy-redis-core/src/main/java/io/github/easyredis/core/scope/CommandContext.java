@@ -22,8 +22,8 @@ package io.github.easyredis.core.scope;
  * afterCommit hooks) is still recognized as admitted work of the same scope.
  *
  * <p>
- * Propagation is explicit only: {@link WorkToken#run(Runnable)} activates the context for
- * the duration of the task. There is deliberately no {@code InheritableThreadLocal} —
+ * Propagation is explicit only: {@link WorkToken#run(Runnable) run} activates the context
+ * for the duration of the task. There is deliberately no {@code InheritableThreadLocal} —
  * thread pools would leak admissions silently (design §14, WorkScope lifecycle).
  *
  * @author Easy Redis contributors

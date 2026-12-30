@@ -23,7 +23,7 @@ import java.time.Duration;
  * TIME drift tolerance (design section 11.1).
  *
  * <p>
- * Instances are immutable and thread-safe; use {@link #builder()} to customize.
+ * Instances are immutable and thread-safe; use {@link #builder() builder} to customize.
  *
  * @author Easy Redis contributors
  */

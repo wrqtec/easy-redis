@@ -22,8 +22,8 @@ import java.time.Duration;
 
 /**
  * Immutable algorithm parameters. Changing any parameter, or explicitly changing
- * {@link #getGeneration()}, selects a fresh server-side state key; old state expires by
- * TTL and is never interpreted under new arithmetic.
+ * {@link #getGeneration() getGeneration}, selects a fresh server-side state key; old
+ * state expires by TTL and is never interpreted under new arithmetic.
  */
 public final class RateLimitRule {
 

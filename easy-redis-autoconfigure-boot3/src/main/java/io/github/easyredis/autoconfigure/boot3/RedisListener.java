@@ -64,7 +64,7 @@ import org.springframework.core.annotation.AliasFor;
 public @interface RedisListener {
 
 	/**
-	 * Alias for {@link #channels()}.
+	 * Alias for {@link #channels() channels}.
 	 * @return the logical channel names
 	 */
 	@AliasFor("channels")

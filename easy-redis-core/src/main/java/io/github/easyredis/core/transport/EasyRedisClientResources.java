@@ -31,9 +31,9 @@ import io.github.easyredis.core.exception.EasyRedisException;
  * Reference-counted lifecycle manager for Lettuce {@link ClientResources}. One shared
  * instance typically serves every connection factory in the registry; dedicated instances
  * serve instances that must not share event loops. Resources are created on first
- * {@link #acquire()} and shut down exactly when the last {@link #release()} returns —
- * reconnect storms or instance rebuilds can never leak event loops, because creation and
- * shutdown are both owned here.
+ * {@link #acquire() acquire} and shut down exactly when the last {@link #release()
+ * release} returns — reconnect storms or instance rebuilds can never leak event loops,
+ * because creation and shutdown are both owned here.
  *
  * <p>
  * Externally supplied resources are <em>never</em> shut down by this class: the owner
@@ -118,7 +118,8 @@ public final class EasyRedisClientResources {
 	}
 
 	/**
-	 * Wrap externally managed resources. {@link #release()} never shuts them down.
+	 * Wrap externally managed resources. {@link #release() release} never shuts them
+	 * down.
 	 * @param resources the external resources
 	 * @return an externally managed holder
 	 */
@@ -142,7 +143,7 @@ public final class EasyRedisClientResources {
 
 	/**
 	 * Acquire the resources, creating them on first use. Every call must be matched by
-	 * exactly one {@link #release()}.
+	 * exactly one {@link #release() release}.
 	 * @return the live resources
 	 * @throws EasyRedisException when the holder is already shut down
 	 */

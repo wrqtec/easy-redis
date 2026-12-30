@@ -73,7 +73,7 @@ public interface EasyRedisConnectionFactory extends AutoCloseable {
 	/**
 	 * Return the read connection honoring the configured read preference, creating it on
 	 * first use. In standalone mode this is the same connection as
-	 * {@link #getConnection()}.
+	 * {@link #getConnection() getConnection}.
 	 * @return the read connection
 	 */
 	StatefulConnection<byte[], byte[]> getReadConnection();

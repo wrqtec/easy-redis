@@ -57,7 +57,7 @@ public final class SyncCommandTimeoutSource extends TimeoutSource {
 
 	/**
 	 * Restore the previous marker after a synchronous command, including failures.
-	 * @param previous value returned by {@link #enterSynchronous()}
+	 * @param previous value returned by {@link #enterSynchronous() enterSynchronous}
 	 */
 	public static void exitSynchronous(boolean previous) {
 		if (previous) {
@@ -82,7 +82,7 @@ public final class SyncCommandTimeoutSource extends TimeoutSource {
 
 	/**
 	 * Restore the previous managed asynchronous marker value after dispatch.
-	 * @param previous value returned by {@link #enterManagedAsync()}
+	 * @param previous value returned by {@link #enterManagedAsync() enterManagedAsync}
 	 */
 	public static void exitManagedAsync(boolean previous) {
 		MANAGED_ASYNC.set(previous ? Boolean.TRUE : Boolean.FALSE);

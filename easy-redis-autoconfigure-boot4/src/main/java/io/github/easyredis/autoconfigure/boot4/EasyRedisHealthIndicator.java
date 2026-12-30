@@ -38,12 +38,12 @@ import org.springframework.boot.health.contributor.Status;
  * per-instance {@link RedisHealth} of every configured instance through the core
  * {@link RedisHealthAggregator}:
  * <ul>
- * <li>any critical instance {@code DOWN} or {@code UNKNOWN} → {@link Status#DOWN}
+ * <li>any critical instance {@code DOWN} or {@code UNKNOWN} → {@link Status#DOWN DOWN}
  * (readiness group → 503)</li>
  * <li>a {@code DEGRADED} critical instance, or failures limited to non-critical instances
  * → {@value #DEGRADED_STATUS_CODE} (maps to HTTP 200 through Boot's default status
  * mapping and never fails the readiness group)</li>
- * <li>otherwise → {@link Status#UP}</li>
+ * <li>otherwise → {@link Status#UP UP}</li>
  * </ul>
  * Details keep the native {@link RedisHealthStatus} enum values (never stringified), so
  * programmatic consumers see the core types while JSON rendering prints the enum name.

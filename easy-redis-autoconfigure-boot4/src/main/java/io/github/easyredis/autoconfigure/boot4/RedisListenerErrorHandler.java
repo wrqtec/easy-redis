@@ -36,8 +36,8 @@ package io.github.easyredis.autoconfigure.boot4;
  * fail startup with {@code ER-CFG-011}.
  *
  * <p>
- * An implementation throwing from {@link #onError} does not break isolation; the error is
- * logged as a last resort.
+ * An implementation throwing from {@link #onError onError} does not break isolation; the
+ * error is logged as a last resort.
  *
  * @author Easy Redis contributors
  * @see RedisListener

@@ -17,11 +17,11 @@ package io.github.easyredis.core.policy;
 
 /**
  * Policy for the TTL of an already existing key when it is overwritten
- * ({@code easy.redis.ttl.existing-ttl}). {@link #PRESERVE} keeps the remaining TTL (SET
- * uses {@code KEEPTTL}); {@link #REFRESH} lets the write reset the TTL like a plain Redis
- * SET. Collection TTL adjustments must be applied atomically (same-slot Lua or an
- * exclusive transaction) — never as a write-then-EXPIRE sequence, which would leak a
- * permanent key on crash.
+ * ({@code easy.redis.ttl.existing-ttl}). {@link #PRESERVE PRESERVE} keeps the remaining
+ * TTL (SET uses {@code KEEPTTL}); {@link #REFRESH REFRESH} lets the write reset the TTL
+ * like a plain Redis SET. Collection TTL adjustments must be applied atomically
+ * (same-slot Lua or an exclusive transaction) — never as a write-then-EXPIRE sequence,
+ * which would leak a permanent key on crash.
  *
  * @author Easy Redis contributors
  */

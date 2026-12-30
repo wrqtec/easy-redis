@@ -263,9 +263,9 @@ public final class JacksonEasyRedisSerializer implements SelfDescribingRedisSeri
 
 		/**
 		 * Open an explicit format-migration window ("old format read-only + new format
-		 * write"). The policy write version must equal {@link #FORMAT_VERSION} — this
-		 * build always writes its own format; widening reads beyond that is the
-		 * documented migration, never a silent guess.
+		 * write"). The policy write version must equal {@link #FORMAT_VERSION
+		 * FORMAT_VERSION} — this build always writes its own format; widening reads
+		 * beyond that is the documented migration, never a silent guess.
 		 * @param migrationPolicy the policy, must not be null
 		 * @return this builder
 		 */

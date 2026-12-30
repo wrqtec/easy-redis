@@ -18,9 +18,9 @@ package io.github.easyredis.core.lifecycle;
 /**
  * A named, ordered shutdown action registered with the
  * {@link EasyRedisShutdownCoordinator}. The name identifies the hook in logs and in the
- * {@link ShutdownReport#getFailures()} list; {@link #close()} performs the actual stop or
- * release. Implementations must not throw away interruptions silently and must never
- * block unbounded — the coordinator cannot bound arbitrary hook code.
+ * {@link ShutdownReport#getFailures() getFailures} list; {@link #close() close} performs
+ * the actual stop or release. Implementations must not throw away interruptions silently
+ * and must never block unbounded — the coordinator cannot bound arbitrary hook code.
  *
  * @author Easy Redis contributors
  */

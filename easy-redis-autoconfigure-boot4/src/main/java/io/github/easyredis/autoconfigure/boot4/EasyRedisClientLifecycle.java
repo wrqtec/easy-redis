@@ -40,18 +40,18 @@ import org.springframework.context.SmartLifecycle;
 /**
  * Bridges Spring container shutdown into the ER-133 graceful shutdown of every
  * materialized {@code EasyRedisClient}. Spring stops lifecycle beans in descending phase
- * order, so {@link #PHASE} is deliberately lower than
+ * order, so {@link #PHASE PHASE} is deliberately lower than
  * {@link WebServerGracefulShutdownLifecycle}: web ingress stops accepting and drains
  * in-flight requests first, and only then do Redis clients reject new commands
  * ({@code STOP_ACCEPTING}), drain their work scopes and release connections. Requests
  * still being processed by the web tier never lose Redis mid-flight.
  * <p>
- * Closing is delegated to {@link EasyRedisClientFactoryBean#closeIfCreated()}, which is
- * idempotent and overlaps safely with the later {@code DisposableBean.destroy()} of the
- * factory beans. Each instance close is bounded by its configured
- * {@code easy.redis.shutdown.drain-timeout} plus a fixed margin; on timeout the container
- * shutdown proceeds and the close keeps running in the background (a WARN is logged).
- * Clients that were never materialized are not created here.
+ * Closing is delegated to {@link EasyRedisClientFactoryBean#closeIfCreated()
+ * closeIfCreated}, which is idempotent and overlaps safely with the later
+ * {@code DisposableBean.destroy()} of the factory beans. Each instance close is bounded
+ * by its configured {@code easy.redis.shutdown.drain-timeout} plus a fixed margin; on
+ * timeout the container shutdown proceeds and the close keeps running in the background
+ * (a WARN is logged). Clients that were never materialized are not created here.
  *
  * @author Easy Redis contributors
  */
@@ -59,9 +59,9 @@ public final class EasyRedisClientLifecycle implements SmartLifecycle, BeanFacto
 
 	/**
 	 * Lifecycle phase of the Redis client shutdown: strictly below
-	 * {@link SmartLifecycle#DEFAULT_PHASE}. The fixed offset keeps Redis shutdown
-	 * strictly below the Boot 4 web graceful-shutdown lifecycle without depending on a
-	 * web-layer constant at runtime.
+	 * {@link SmartLifecycle#DEFAULT_PHASE DEFAULT_PHASE}. The fixed offset keeps Redis
+	 * shutdown strictly below the Boot 4 web graceful-shutdown lifecycle without
+	 * depending on a web-layer constant at runtime.
 	 */
 	public static final int PHASE = SmartLifecycle.DEFAULT_PHASE - 2048;
 

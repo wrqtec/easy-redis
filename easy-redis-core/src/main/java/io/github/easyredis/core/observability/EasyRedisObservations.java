@@ -42,7 +42,7 @@ public final class EasyRedisObservations {
 
 	/**
 	 * OpenTelemetry-compatible database system attribute. Its value is always
-	 * {@link #DB_SYSTEM_REDIS}.
+	 * {@link #DB_SYSTEM_REDIS DB_SYSTEM_REDIS}.
 	 */
 	public static final String TAG_DB_SYSTEM = "db.system";
 
@@ -53,13 +53,14 @@ public final class EasyRedisObservations {
 
 	/**
 	 * Attribute for the bounded command label. It intentionally has the same value as
-	 * {@link #TAG_OPERATION}; the two names serve the operation and command conventions
-	 * without deriving a misleading Redis wire command from a compound operation label.
+	 * {@link #TAG_OPERATION TAG_OPERATION}; the two names serve the operation and command
+	 * conventions without deriving a misleading Redis wire command from a compound
+	 * operation label.
 	 */
 	public static final String TAG_COMMAND = "command";
 
 	/**
-	 * The only value of {@link #TAG_DB_SYSTEM}.
+	 * The only value of {@link #TAG_DB_SYSTEM TAG_DB_SYSTEM}.
 	 */
 	public static final String DB_SYSTEM_REDIS = "redis";
 
@@ -69,7 +70,7 @@ public final class EasyRedisObservations {
 	 * handlers, without a cause, original stack trace or potentially sensitive message.
 	 * @param error original command failure
 	 * @return sanitized error for
-	 * {@link EasyRedisObservation.CommandObservation#error(Throwable)}
+	 * {@link EasyRedisObservation.CommandObservation#error(Throwable) error}
 	 */
 	public static Throwable sanitizeError(Throwable error) {
 		if (error == null) {

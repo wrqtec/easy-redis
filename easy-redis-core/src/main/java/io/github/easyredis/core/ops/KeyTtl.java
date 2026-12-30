@@ -19,11 +19,11 @@ import java.time.Duration;
 import java.util.Objects;
 
 /**
- * Result of {@link KeyOps#timeToLive(String)}. Distinguishes the three cases Redis
- * reports through {@code PTTL}: the key does not exist ({@code -2}), the key exists but
- * has no expiration ({@code -1}), and the key expires after a known remaining duration.
- * The two negative sentinels must never be conflated: treating "persistent" as "missing"
- * (or vice versa) leads callers to delete live data or to leak permanent keys.
+ * Result of {@link KeyOps#timeToLive(String) timeToLive}. Distinguishes the three cases
+ * Redis reports through {@code PTTL}: the key does not exist ({@code -2}), the key exists
+ * but has no expiration ({@code -1}), and the key expires after a known remaining
+ * duration. The two negative sentinels must never be conflated: treating "persistent" as
+ * "missing" (or vice versa) leads callers to delete live data or to leak permanent keys.
  *
  * <p>
  * Instances are immutable and created through the static factories only.
@@ -52,7 +52,7 @@ public final class KeyTtl {
 		PERSISTENT,
 
 		/**
-		 * The key exists and expires after {@link KeyTtl#getTtl()}.
+		 * The key exists and expires after {@link KeyTtl#getTtl() getTtl}.
 		 */
 		EXPIRING
 
@@ -121,7 +121,7 @@ public final class KeyTtl {
 	}
 
 	/**
-	 * @return the remaining time to live when {@link #isExpiring()}, otherwise
+	 * @return the remaining time to live when {@link #isExpiring() isExpiring}, otherwise
 	 * {@code null}
 	 */
 	public Duration getTtl() {

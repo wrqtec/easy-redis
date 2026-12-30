@@ -451,7 +451,7 @@ final class LettuceCommandExecutor {
 	 * @param operation short constant label, e.g. {@code "pipeline"} or
 	 * {@code "transaction"}
 	 * @param outcome the batch-level outcome
-	 * @param startNanos {@link System#nanoTime()} taken when the flush started
+	 * @param startNanos {@link System#nanoTime() nanoTime} taken when the flush started
 	 */
 	void recordBatch(String operation, CommandOutcome outcome, long startNanos) {
 		recordBatch(operation, outcome, startNanos, null);
@@ -462,7 +462,7 @@ final class LettuceCommandExecutor {
 	 * @param operation short constant label, e.g. {@code "pipeline"} or
 	 * {@code "transaction"}
 	 * @param outcome the batch-level outcome
-	 * @param startNanos {@link System#nanoTime()} taken when the flush started
+	 * @param startNanos {@link System#nanoTime() nanoTime} taken when the flush started
 	 * @param detail opaque slow-log detail, {@code null} for none
 	 */
 	void recordBatch(String operation, CommandOutcome outcome, long startNanos, String detail) {

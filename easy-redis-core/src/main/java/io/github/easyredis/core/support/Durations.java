@@ -44,7 +44,8 @@ public final class Durations {
 	 * @param value the configured value
 	 * @return the parsed duration
 	 * @throws EasyRedisConfigurationException with
-	 * {@link EasyRedisErrorCode#CFG_INVALID_DURATION} when the value cannot be parsed
+	 * {@link EasyRedisErrorCode#CFG_INVALID_DURATION CFG_INVALID_DURATION} when the value
+	 * cannot be parsed
 	 */
 	public static Duration parse(String value) {
 		if (value == null || value.trim().isEmpty()) {

@@ -40,18 +40,19 @@ import org.springframework.context.SmartLifecycle;
 /**
  * Bridges Spring container shutdown into the ER-133 graceful shutdown of every
  * materialized {@code EasyRedisClient}. Spring stops lifecycle beans in descending phase
- * order, so {@link #PHASE} is deliberately lower than
- * {@link WebServerGracefulShutdownLifecycle#SMART_LIFECYCLE_PHASE}: web ingress stops
- * accepting and drains in-flight requests first, and only then do Redis clients reject
- * new commands ({@code STOP_ACCEPTING}), drain their work scopes and release connections.
- * Requests still being processed by the web tier never lose Redis mid-flight.
+ * order, so {@link #PHASE PHASE} is deliberately lower than
+ * {@link WebServerGracefulShutdownLifecycle#SMART_LIFECYCLE_PHASE SMART_LIFECYCLE_PHASE}:
+ * web ingress stops accepting and drains in-flight requests first, and only then do Redis
+ * clients reject new commands ({@code STOP_ACCEPTING}), drain their work scopes and
+ * release connections. Requests still being processed by the web tier never lose Redis
+ * mid-flight.
  * <p>
- * Closing is delegated to {@link EasyRedisClientFactoryBean#closeIfCreated()}, which is
- * idempotent and overlaps safely with the later {@code DisposableBean.destroy()} of the
- * factory beans. Each instance close is bounded by its configured
- * {@code easy.redis.shutdown.drain-timeout} plus a fixed margin; on timeout the container
- * shutdown proceeds and the close keeps running in the background (a WARN is logged).
- * Clients that were never materialized are not created here.
+ * Closing is delegated to {@link EasyRedisClientFactoryBean#closeIfCreated()
+ * closeIfCreated}, which is idempotent and overlaps safely with the later
+ * {@code DisposableBean.destroy()} of the factory beans. Each instance close is bounded
+ * by its configured {@code easy.redis.shutdown.drain-timeout} plus a fixed margin; on
+ * timeout the container shutdown proceeds and the close keeps running in the background
+ * (a WARN is logged). Clients that were never materialized are not created here.
  *
  * @author Easy Redis contributors
  */
@@ -59,12 +60,13 @@ public final class EasyRedisClientLifecycle implements SmartLifecycle, BeanFacto
 
 	/**
 	 * Lifecycle phase of the Redis client shutdown: strictly below
-	 * {@link WebServerGracefulShutdownLifecycle#SMART_LIFECYCLE_PHASE}. Boot 2.7 sets the
-	 * web graceful-shutdown phase to {@code SmartLifecycle.DEFAULT_PHASE}
-	 * ({@code Integer.MAX_VALUE}), so this resolves to {@code Integer.MAX_VALUE - 1024};
-	 * Boot 3.5 sets it to {@code DEFAULT_PHASE - 1024}, so there it resolves to
-	 * {@code DEFAULT_PHASE - 2048}. Referencing the Boot constant keeps the alignment
-	 * explicit and compile-time inlined (no runtime dependency on the web layer).
+	 * {@link WebServerGracefulShutdownLifecycle#SMART_LIFECYCLE_PHASE
+	 * SMART_LIFECYCLE_PHASE}. Boot 2.7 sets the web graceful-shutdown phase to
+	 * {@code SmartLifecycle.DEFAULT_PHASE} ({@code Integer.MAX_VALUE}), so this resolves
+	 * to {@code Integer.MAX_VALUE - 1024}; Boot 3.5 sets it to
+	 * {@code DEFAULT_PHASE - 1024}, so there it resolves to {@code DEFAULT_PHASE - 2048}.
+	 * Referencing the Boot constant keeps the alignment explicit and compile-time inlined
+	 * (no runtime dependency on the web layer).
 	 */
 	public static final int PHASE = WebServerGracefulShutdownLifecycle.SMART_LIFECYCLE_PHASE - 1024;
 

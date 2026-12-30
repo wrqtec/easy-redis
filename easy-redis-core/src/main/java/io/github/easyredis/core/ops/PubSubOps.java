@@ -37,8 +37,8 @@ public interface PubSubOps {
 	long publish(String channel, Object value);
 
 	/**
-	 * Subscribe to a channel with the default {@link PubSubOverflowPolicy#DROP_NEWEST}
-	 * policy.
+	 * Subscribe to a channel with the default {@link PubSubOverflowPolicy#DROP_NEWEST
+	 * DROP_NEWEST} policy.
 	 * @param channel the logical channel name
 	 * @param listener the listener
 	 * @return the subscription handle
@@ -55,7 +55,8 @@ public interface PubSubOps {
 	PubSubSubscription subscribe(String channel, PubSubMessageListener listener, PubSubOverflowPolicy overflowPolicy);
 
 	/**
-	 * Subscribe to a channel with the {@link PubSubOverflowPolicy#CALLBACK} policy.
+	 * Subscribe to a channel with the {@link PubSubOverflowPolicy#CALLBACK CALLBACK}
+	 * policy.
 	 * @param channel the logical channel name
 	 * @param listener the listener
 	 * @param overflowHandler invoked when the bounded queue overflows (e.g. clear the
@@ -66,7 +67,7 @@ public interface PubSubOps {
 
 	/**
 	 * Subscribe to a channel pattern with the default
-	 * {@link PubSubOverflowPolicy#DROP_NEWEST} policy.
+	 * {@link PubSubOverflowPolicy#DROP_NEWEST DROP_NEWEST} policy.
 	 * @param pattern the logical channel pattern (glob style)
 	 * @param listener the listener
 	 * @return the subscription handle
@@ -83,8 +84,8 @@ public interface PubSubOps {
 	PubSubSubscription psubscribe(String pattern, PubSubMessageListener listener, PubSubOverflowPolicy overflowPolicy);
 
 	/**
-	 * Subscribe to a channel pattern with the {@link PubSubOverflowPolicy#CALLBACK}
-	 * policy.
+	 * Subscribe to a channel pattern with the {@link PubSubOverflowPolicy#CALLBACK
+	 * CALLBACK} policy.
 	 * @param pattern the logical channel pattern (glob style)
 	 * @param listener the listener
 	 * @param overflowHandler invoked when the bounded queue overflows

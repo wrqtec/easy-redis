@@ -18,8 +18,8 @@ package io.github.easyredis.core.resilience;
 /**
  * Immutable description of a Redis command presented to resilience decorators. The
  * optional business key is an application-defined correlation value, not necessarily a
- * Redis key; it is never included in {@link #toString()} so applications can use it for
- * fallback selection without the framework logging sensitive key material.
+ * Redis key; it is never included in {@link #toString() toString} so applications can use
+ * it for fallback selection without the framework logging sensitive key material.
  *
  * @author Easy Redis contributors
  */

@@ -37,16 +37,17 @@ import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
  * asynchronous PING bounded by the configured probe timeout — no unbounded synchronous
  * call is ever made from a health check. Results are cached for the configured TTL and
  * probes are single-flight: while one thread probes, concurrent callers receive the last
- * known result (or {@link RedisHealthStatus#UNKNOWN} when nothing was ever observed)
- * instead of piling onto Redis.
+ * known result (or {@link RedisHealthStatus#UNKNOWN UNKNOWN} when nothing was ever
+ * observed) instead of piling onto Redis.
  *
  * <p>
- * Standalone, master-replica and sentinel instances are {@link RedisHealthStatus#UP} when
- * PING succeeds. For Cluster, PING is only a prerequisite: the partition table must
+ * Standalone, master-replica and sentinel instances are {@link RedisHealthStatus#UP UP}
+ * when PING succeeds. For Cluster, PING is only a prerequisite: the partition table must
  * additionally show at least one master and full coverage of all 16384 hash slots,
- * otherwise the instance is {@link RedisHealthStatus#DEGRADED} (or
- * {@link RedisHealthStatus#DOWN} when the topology holds no node at all). A partition
- * table that cannot be read yields {@link RedisHealthStatus#UNKNOWN} rather than a guess.
+ * otherwise the instance is {@link RedisHealthStatus#DEGRADED DEGRADED} (or
+ * {@link RedisHealthStatus#DOWN DOWN} when the topology holds no node at all). A
+ * partition table that cannot be read yields {@link RedisHealthStatus#UNKNOWN UNKNOWN}
+ * rather than a guess.
  *
  * @author Easy Redis contributors
  */
