@@ -428,4 +428,42 @@ for required in 'dependency-review:' 'github.event.pull_request.base.sha' \
   grep -qF -- "$required" "$ROOT_DIR/.github/workflows/pr.yml" || \
     fail "PR dependency review is not wired correctly: $required"
 done
+# Hermetic behavioral tests of compatibility revision selection after versions:set.
+lettuce_version_root="$WORK/lettuce-version"
+mkdir -p "$lettuce_version_root"
+sed -n '/# BEGIN RELEASE_LETTUCE_VERSION_SELECTION/,/# END RELEASE_LETTUCE_VERSION_SELECTION/p' \
+  "$ROOT_DIR/scripts/verify-lettuce-compatibility.sh" > "$lettuce_version_root/block.sh"
+grep -q 'resolved_compat_revision' "$lettuce_version_root/block.sh" || \
+  fail "lettuce compatibility version selection block is missing"
+grep -q '"-Drevision=$compat_revision" -DskipTests clean install' \
+  "$ROOT_DIR/scripts/verify-lettuce-compatibility.sh" || \
+  fail "producer install must use the resolved compatibility revision"
+cat > "$lettuce_version_root/mvnw" <<'MOCK'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+    -Drevision=*)
+      if [[ "${MOCK_REVISION_HONORED:-0}" == "1" ]]; then
+        printf '%s' "${arg#-Drevision=}"
+      else
+        printf '%s' "$MOCK_PROJECT_VERSION"
+      fi
+      exit 0 ;;
+  esac
+done
+printf '%s' "$MOCK_PROJECT_VERSION"
+MOCK
+chmod +x "$lettuce_version_root/mvnw"
+run_lettuce_version_block() {
+  local version=$1 honored=$2
+  (cd "$lettuce_version_root" && \
+    MOCK_PROJECT_VERSION="$version" MOCK_REVISION_HONORED="$honored" \
+    bash -c 'project_version="$MOCK_PROJECT_VERSION"; source ./block.sh; printf "%s|%s" "$project_version" "$compat_revision"')
+}
+[[ "$(run_lettuce_version_block '2.0.0-SNAPSHOT' 1)" == '2.0.0-SNAPSHOT|2.0.0-lettuce-compat-SNAPSHOT' ]] || \
+  fail "SNAPSHOT POM compatibility version must use an isolated lettuce-compat revision"
+[[ "$(run_lettuce_version_block '2.0.0-RC16' 1)" == '2.0.0-RC16|2.0.0-RC16-lettuce-compat-SNAPSHOT' ]] || \
+  fail "revision-property RC POM must still use isolated lettuce-compat revision"
+[[ "$(run_lettuce_version_block '2.0.0-RC16' 0)" == '2.0.0-RC16|2.0.0-RC16' ]] || \
+  fail "literal release POM must install and consume the same literal version after versions:set"
 printf 'PASS: release orchestration, signatures, Trivy, license policy, API compatibility, dependency review and Lettuce workflow wiring are fail-closed.\n'

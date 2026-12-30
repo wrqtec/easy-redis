@@ -60,8 +60,21 @@ mkdir -p "$output"
 
 project_version=$(./mvnw --batch-mode --no-transfer-progress -q -DforceStdout \
   -Dexpression=project.version help:evaluate)
+# BEGIN RELEASE_LETTUCE_VERSION_SELECTION
+project_version="${project_version//$'\r'/}"
 base_version=${project_version%-SNAPSHOT}
-compat_revision="${base_version}-lettuce-compat-SNAPSHOT"
+requested_compat_revision="${base_version}-lettuce-compat-SNAPSHOT"
+# prepare-release.sh runs versions:set to a literal release version, after which
+# -Drevision cannot change module versions. Probe the version producer install
+# will actually publish and pass that exact version to the external consumer.
+resolved_compat_revision=$(./mvnw --batch-mode --no-transfer-progress -q -DforceStdout \
+  -Dexpression=project.version "-Drevision=$requested_compat_revision" help:evaluate)
+resolved_compat_revision="${resolved_compat_revision//$'\r'/}"
+compat_revision="$requested_compat_revision"
+if [[ "$resolved_compat_revision" != "$requested_compat_revision" ]]; then
+  compat_revision="$project_version"
+fi
+# END RELEASE_LETTUCE_VERSION_SELECTION
 printf 'projectVersion=%s\ncompatibilityRevision=%s\n' "$project_version" "$compat_revision" \
   > "$output/artifact-coordinates.properties"
 
