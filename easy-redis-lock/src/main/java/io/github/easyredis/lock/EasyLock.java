@@ -37,13 +37,15 @@ import java.lang.annotation.Target;
  * ({@code this.lockedMethod()}) does <b>not</b> go through the proxy and therefore does
  * <b>not</b> acquire any lock.</li>
  * <li>An empty acquisition result (the server definitively reported the lock held by
- * someone else for the whole wait window) is governed by {@link #failurePolicy()}:
- * {@link LockFailurePolicy#FAIL_CLOSED} delegates to the {@link LockFailureHandler} bean
- * (default: throw {@link LockNotAcquiredException}); {@link LockFailurePolicy#FAIL_OPEN}
- * executes the method without holding the lock.</li>
+ * someone else for the whole wait window) is governed by {@link #failurePolicy()
+ * failurePolicy}: {@link LockFailurePolicy#FAIL_CLOSED FAIL_CLOSED} delegates to the
+ * {@link LockFailureHandler} bean (default: throw {@link LockNotAcquiredException});
+ * {@link LockFailurePolicy#FAIL_OPEN FAIL_OPEN} executes the method without holding the
+ * lock.</li>
  * <li>Redis errors, interrupted waits and result-unknown acquisitions always fail closed
  * and propagate {@code EasyRedisLockException} / {@code LockInterruptedException} /
- * {@code LockResultUnknownException} regardless of {@link #failurePolicy()}.</li>
+ * {@code LockResultUnknownException} regardless of {@link #failurePolicy()
+ * failurePolicy}.</li>
  * <li>A lock lost while held (renewal failure, fixed-lease expiry, shutdown invalidation)
  * transitions the session to {@code LOST} and alarms through the
  * {@code LockEventListener}; the release at the end of the method then surfaces
@@ -100,18 +102,18 @@ public @interface EasyLock {
 	String instance() default "";
 
 	/**
-	 * Request a fencing token (see {@link LockOptions#fencing()}). The token is exposed
-	 * through {@code LockHandle#getFencingToken()} on the programmatic API; the protected
-	 * resource must atomically reject generations at or below the maximum token it has
-	 * already seen — the lock component only generates the token, it cannot validate the
-	 * resource layer on its behalf.
+	 * Request a fencing token (see {@link LockOptions#fencing() fencing}). The token is
+	 * exposed through {@code LockHandle#getFencingToken()} on the programmatic API; the
+	 * protected resource must atomically reject generations at or below the maximum token
+	 * it has already seen — the lock component only generates the token, it cannot
+	 * validate the resource layer on its behalf.
 	 * @return whether fencing is requested
 	 */
 	boolean fencing() default false;
 
 	/**
 	 * Failure policy for the definitive not-acquired outcome. Defaults to
-	 * {@link LockFailurePolicy#FAIL_CLOSED}.
+	 * {@link LockFailurePolicy#FAIL_CLOSED FAIL_CLOSED}.
 	 * @return the failure policy
 	 */
 	LockFailurePolicy failurePolicy() default LockFailurePolicy.FAIL_CLOSED;

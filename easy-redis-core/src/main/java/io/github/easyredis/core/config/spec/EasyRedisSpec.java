@@ -21,8 +21,9 @@ import java.util.Map;
  * Root binding DTO of the {@code easy.redis} property tree. This is a binding DTO, not
  * the runtime model: the inherited single-instance fields describe the implicit
  * {@code default} instance (created only when top-level connection properties — mode,
- * nodes or sentinel — are present, per design §5.3), {@link #instances} holds the named
- * instances, and {@link #primaryInstance} explicitly selects the primary.
+ * nodes or sentinel — are present, per design §5.3), {@link #instances instances} holds
+ * the named instances, and {@link #primaryInstance primaryInstance} explicitly selects
+ * the primary.
  *
  * <p>
  * Named instances never inherit the top-level single-instance values: every instance is

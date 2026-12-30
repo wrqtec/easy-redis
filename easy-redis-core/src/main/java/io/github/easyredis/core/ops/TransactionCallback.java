@@ -17,11 +17,12 @@ package io.github.easyredis.core.ops;
 
 /**
  * Callback that fills one {@code MULTI}/{@code EXEC} transaction. Invoked synchronously
- * by {@link EasyRedisClient#transaction(TransactionCallback)} with a constrained command
- * view; when the callback returns, {@code EXEC} runs and the dedicated connection is
- * guaranteed to be returned to the pool. If the callback throws, the transaction is
- * discarded — every queued command resolves {@link PipelineOutcome#NOT_SENT}, provably
- * never executed — and the exception propagates.
+ * by {@link EasyRedisClient#transaction(TransactionCallback) transaction} with a
+ * constrained command view; when the callback returns, {@code EXEC} runs and the
+ * dedicated connection is guaranteed to be returned to the pool. If the callback throws,
+ * the transaction is discarded — every queued command resolves
+ * {@link PipelineOutcome#NOT_SENT NOT_SENT}, provably never executed — and the exception
+ * propagates.
  *
  * @since 1.0.0
  */

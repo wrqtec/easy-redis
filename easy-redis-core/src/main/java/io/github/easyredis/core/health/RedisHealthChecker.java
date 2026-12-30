@@ -18,8 +18,8 @@ package io.github.easyredis.core.health;
 /**
  * Probes one Redis instance and reports its layered health (design §12). Implementations
  * bound every probe to a short timeout, cache the result briefly to rate-limit probing,
- * and never probe the same instance concurrently (single-flight). {@link #check()} never
- * throws: probe failures are reported as {@link RedisHealthStatus#DOWN}.
+ * and never probe the same instance concurrently (single-flight). {@link #check() check}
+ * never throws: probe failures are reported as {@link RedisHealthStatus#DOWN DOWN}.
  *
  * @author Easy Redis contributors
  */

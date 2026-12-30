@@ -112,7 +112,7 @@ public interface AsyncZSetOps {
 	CompletableFuture<Long> remove(String key, Object... members);
 
 	/**
-	 * Async variant of {@link ZSetOps#size(String)}.
+	 * Async variant of {@link ZSetOps#size(String) size}.
 	 * @param key the logical key
 	 * @return a future of the member count
 	 */

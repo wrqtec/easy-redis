@@ -16,9 +16,9 @@
 package io.github.easyredis.core.ops;
 
 /**
- * Handle of one active subscription. {@link #close()} unsubscribes (idempotent); queued
- * but undelivered messages are dropped at that point. Redis Pub/Sub is at-most-once:
- * during reconnect windows messages are lost regardless of this handle.
+ * Handle of one active subscription. {@link #close() close} unsubscribes (idempotent);
+ * queued but undelivered messages are dropped at that point. Redis Pub/Sub is
+ * at-most-once: during reconnect windows messages are lost regardless of this handle.
  */
 public interface PubSubSubscription extends AutoCloseable {
 

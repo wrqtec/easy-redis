@@ -22,7 +22,8 @@ package io.github.easyredis.lock;
  * this exception is thrown.
  *
  * <p>
- * Error code: {@link LockErrorCode#LOCK_INTERRUPTED} ({@code ER-LOCK-004}).
+ * Error code: {@link LockErrorCode#LOCK_INTERRUPTED LOCK_INTERRUPTED}
+ * ({@code ER-LOCK-004}).
  *
  * @author Easy Redis contributors
  */

@@ -28,8 +28,8 @@ import io.github.easyredis.core.exception.EasyRedisErrorCode;
 /**
  * Registry of all instance contexts. Lookups never return {@code null} for a configured
  * name and never fall back to an implicit instance: an unknown name fails fast with
- * {@link EasyRedisErrorCode#CFG_UNKNOWN_INSTANCE}. The primary instance is resolved
- * exactly once from {@link EasyRedisRegistryConfig}.
+ * {@link EasyRedisErrorCode#CFG_UNKNOWN_INSTANCE CFG_UNKNOWN_INSTANCE}. The primary
+ * instance is resolved exactly once from {@link EasyRedisRegistryConfig}.
  *
  * @author Easy Redis contributors
  */

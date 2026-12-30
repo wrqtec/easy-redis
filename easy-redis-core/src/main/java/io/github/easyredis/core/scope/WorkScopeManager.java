@@ -26,8 +26,8 @@ import io.github.easyredis.core.exception.ScopeInvalidatedException;
 
 /**
  * Owns the work scopes of one logical instance and drives the shutdown lifecycle (design
- * §14): {@link #stopAccepting()} closes admission of new root scopes only,
- * {@link #drain(Duration)} waits for every captured reference to complete and — on
+ * §14): {@link #stopAccepting() stopAccepting} closes admission of new root scopes only,
+ * {@link #drain(Duration) drain} waits for every captured reference to complete and — on
  * timeout — invalidates all remaining scopes so later internal commands fail fast instead
  * of blocking shutdown forever.
  *

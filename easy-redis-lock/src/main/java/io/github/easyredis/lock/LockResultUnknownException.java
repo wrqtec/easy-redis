@@ -22,7 +22,7 @@ import io.github.easyredis.core.exception.ResultUnknownException;
  * server answer. Carries the lock name and the owner token so operators can locate and
  * reconcile the possibly created lock entry; the lock component additionally attempts a
  * best-effort same-token cleanup (only when the reentry count is exactly one) and raises
- * an alarm through {@link LockEventListener#onCleanupAmbiguous}.
+ * an alarm through {@link LockEventListener#onCleanupAmbiguous onCleanupAmbiguous}.
  *
  * <p>
  * Error code: {@code ER-CMD-002} ({@code RESULT_UNKNOWN}, inherited from

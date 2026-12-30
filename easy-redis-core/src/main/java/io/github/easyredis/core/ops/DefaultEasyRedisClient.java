@@ -56,7 +56,7 @@ import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
 /**
  * Default {@link EasyRedisClient} implementation. It owns no connections: the shared
  * {@link EasyRedisConnectionFactory} lifecycle belongs to the instance registry, and
- * {@link #close()} only stops this facade from admitting new work.
+ * {@link #close() close} only stops this facade from admitting new work.
  *
  * @author Easy Redis contributors
  */
@@ -160,7 +160,8 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	 * @param retrySettings the retry defaults for retryable categories
 	 * @param bigKeyWarningListener listener for big-key warnings, never {@code null} (use
 	 * the interface default methods for a no-op)
-	 * @param metrics the metrics facade, {@code null} for {@link EasyRedisMetrics#noop()}
+	 * @param metrics the metrics facade, {@code null} for {@link EasyRedisMetrics#noop()
+	 * noop}
 	 * @param slowCommandListener optional slow command SPI listener, {@code null} for
 	 * none
 	 */
@@ -210,7 +211,7 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	 * @param commandExecutor optional resilience decorator, {@code null} for direct
 	 * execution
 	 * @param observation command observation facade, {@code null} for
-	 * {@link EasyRedisObservation#noop()}
+	 * {@link EasyRedisObservation#noop() noop}
 	 */
 	public DefaultEasyRedisClient(EasyRedisConnectionFactory factory, EasyRedisInstanceConfig config, KeyCodec keyCodec,
 			EasyRedisSerializer serializer, WorkScopeManager scopeManager, BackpressureGuard backpressure,
@@ -438,9 +439,10 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	}
 
 	/**
-	 * Resolve the cross-slot policy. {@link EasyRedisInstanceConfig#getCluster()} is
-	 * {@code null} unless the mode is {@link RedisMode#CLUSTER}; non-cluster deployments
-	 * fall back to the strict default, which only matters in cluster mode anyway.
+	 * Resolve the cross-slot policy. {@link EasyRedisInstanceConfig#getCluster()
+	 * getCluster} is {@code null} unless the mode is {@link RedisMode#CLUSTER CLUSTER};
+	 * non-cluster deployments fall back to the strict default, which only matters in
+	 * cluster mode anyway.
 	 * @param config the instance config
 	 * @return the cross-slot policy, never {@code null}
 	 */
@@ -469,7 +471,7 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	}
 
 	/**
-	 * Return the report of the graceful shutdown performed by {@link #close()}, or
+	 * Return the report of the graceful shutdown performed by {@link #close() close}, or
 	 * {@code null} while the client is still running. The report records every phase,
 	 * per-hook failures and the references force-completed on drain timeout.
 	 * @return the shutdown report, {@code null} before close
@@ -479,8 +481,8 @@ public final class DefaultEasyRedisClient implements EasyRedisClient, EasyRedisI
 	}
 
 	/**
-	 * Whether {@link #close()} was called. Closed facades stop admitting new work through
-	 * their own scopes; the shared connection factory is unaffected.
+	 * Whether {@link #close() close} was called. Closed facades stop admitting new work
+	 * through their own scopes; the shared connection factory is unaffected.
 	 * @return {@code true} when closed
 	 */
 	public boolean isClosed() {

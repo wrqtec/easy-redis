@@ -25,7 +25,7 @@ import io.github.easyredis.core.retry.RetryMatrix.CommandCategory;
  * Executes an operation under the retry matrix. Every attempt shares one absolute
  * deadline computed up front; waits between attempts use capped exponential backoff with
  * full jitter and are bounded by the remaining deadline. A
- * {@link FailureClassification#RESULT_UNKNOWN} failure is wrapped in
+ * {@link FailureClassification#RESULT_UNKNOWN RESULT_UNKNOWN} failure is wrapped in
  * {@link ResultUnknownException} and never replayed.
  *
  * @author Easy Redis contributors
@@ -58,7 +58,7 @@ public final class RetryExecutor {
 
 	/**
 	 * Run an operation, declaring whether a server-side dedupe record exists (only
-	 * consulted for {@link CommandCategory#DEDUP_WRITE}).
+	 * consulted for {@link CommandCategory#DEDUP_WRITE DEDUP_WRITE}).
 	 * @param operation a short operation label for exception messages
 	 * @param category the operation category for the retry matrix
 	 * @param settings the effective retry settings

@@ -17,11 +17,11 @@ package io.github.easyredis.core.ops;
 
 /**
  * Callback that fills one pipeline batch. Invoked synchronously by
- * {@link EasyRedisClient#pipeline(PipelineCallback)} with a constrained command view;
- * when the callback returns, the batch is flushed and the borrowed connection is
+ * {@link EasyRedisClient#pipeline(PipelineCallback) pipeline} with a constrained command
+ * view; when the callback returns, the batch is flushed and the borrowed connection is
  * guaranteed to be returned to the pool (design §8.2). If the callback throws, the batch
  * is closed without flushing — every buffered command resolves
- * {@link PipelineOutcome#NOT_SENT} — and the exception propagates.
+ * {@link PipelineOutcome#NOT_SENT NOT_SENT} — and the exception propagates.
  *
  * @author Easy Redis contributors
  */

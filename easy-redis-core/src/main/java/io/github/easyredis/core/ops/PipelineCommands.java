@@ -36,9 +36,9 @@ import io.github.easyredis.core.serializer.TypeRef;
  * The view is valid only inside the callback. Each method buffers one command on the
  * exclusively borrowed connection (auto-flush disabled); nothing is sent until the
  * callback returns and the batch is flushed with one deadline. The batch is bounded
- * ({@link CapacitySettings#getMaxPipelineCommands()} commands,
- * {@link CapacitySettings#getMaxPipelineBytes()} estimated payload bytes) and overflow
- * fails fast with {@link QueueFullException}.
+ * ({@link CapacitySettings#getMaxPipelineCommands() getMaxPipelineCommands} commands,
+ * {@link CapacitySettings#getMaxPipelineBytes() getMaxPipelineBytes} estimated payload
+ * bytes) and overflow fails fast with {@link QueueFullException}.
  *
  * @author Easy Redis contributors
  */

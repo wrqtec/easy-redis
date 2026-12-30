@@ -249,7 +249,7 @@ final class LettucePubSubOps implements PubSubOps, AutoCloseable {
 	}
 
 	/**
-	 * Messages rejected under {@link PubSubOverflowPolicy#DROP_NEWEST}.
+	 * Messages rejected under {@link PubSubOverflowPolicy#DROP_NEWEST DROP_NEWEST}.
 	 * @return dropped count
 	 */
 	long getDroppedNewestCount() {
@@ -257,7 +257,7 @@ final class LettucePubSubOps implements PubSubOps, AutoCloseable {
 	}
 
 	/**
-	 * Messages evicted under {@link PubSubOverflowPolicy#DROP_OLDEST}.
+	 * Messages evicted under {@link PubSubOverflowPolicy#DROP_OLDEST DROP_OLDEST}.
 	 * @return evicted count
 	 */
 	long getDroppedOldestCount() {
@@ -265,7 +265,7 @@ final class LettucePubSubOps implements PubSubOps, AutoCloseable {
 	}
 
 	/**
-	 * Overflow handler invocations under {@link PubSubOverflowPolicy#CALLBACK}.
+	 * Overflow handler invocations under {@link PubSubOverflowPolicy#CALLBACK CALLBACK}.
 	 * @return callback count
 	 */
 	long getOverflowCallbackCount() {

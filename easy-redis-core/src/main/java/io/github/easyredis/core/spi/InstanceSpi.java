@@ -27,8 +27,8 @@ import io.github.easyredis.core.exception.EasyRedisErrorCode;
  * Resolution of instance-scoped SPI candidates, implementing the design §13 rule:
  * instance-specific candidates win, global candidates are the fallback, and more than one
  * candidate at the winning layer is a startup failure
- * ({@link EasyRedisErrorCode#CFG_AMBIGUOUS_SPI}). Collection SPIs instead gather every
- * candidate that applies to the instance, ordered by the caller.
+ * ({@link EasyRedisErrorCode#CFG_AMBIGUOUS_SPI CFG_AMBIGUOUS_SPI}). Collection SPIs
+ * instead gather every candidate that applies to the instance, ordered by the caller.
  *
  * <p>
  * This class is Spring-free: the Boot adapters collect beans (unqualified beans as
@@ -49,7 +49,7 @@ public final class InstanceSpi {
 	 * @param instanceName the instance being resolved
 	 * @param globalCandidates unqualified candidates
 	 * @param instanceCandidates candidates qualified for this instance only (already
-	 * filtered by the caller or via {@link #forInstance})
+	 * filtered by the caller or via {@link #forInstance forInstance})
 	 * @param builtInDefault framework-provided default used when no candidate exists, or
 	 * {@code null} when the SPI is optional
 	 * @return the winning candidate, the built-in default, or {@code null}

@@ -23,11 +23,11 @@ import java.time.Duration;
  * <p>
  * Two lease modes exist:
  * <ul>
- * <li><b>Watchdog mode</b> (default, {@link #defaults()}): the shared watchdog renews the
- * lock at lease/3 while the session is held; a renewal failure or lost ownership moves
- * the session to {@link LockState#LOST} immediately.</li>
- * <li><b>Fixed lease mode</b> ({@link #fixedLease(Duration)}): no renewal; the session
- * moves to {@link LockState#LOST} when the local monotonic deadline
+ * <li><b>Watchdog mode</b> (default, {@link #defaults() defaults}): the shared watchdog
+ * renews the lock at lease/3 while the session is held; a renewal failure or lost
+ * ownership moves the session to {@link LockState#LOST LOST} immediately.</li>
+ * <li><b>Fixed lease mode</b> ({@link #fixedLease(Duration) fixedLease}): no renewal; the
+ * session moves to {@link LockState#LOST LOST} when the local monotonic deadline
  * ({@code System.nanoTime()}-based) passes.</li>
  * </ul>
  * Fencing is an explicit opt-in: when enabled, the acquire script atomically INCRs a
@@ -74,7 +74,7 @@ public final class LockOptions {
 
 	/**
 	 * Return fixed-lease options without fencing. No watchdog renewal runs; the session
-	 * expires to {@link LockState#LOST} at the local monotonic deadline.
+	 * expires to {@link LockState#LOST LOST} at the local monotonic deadline.
 	 * @param leaseTime the fixed lease, must be positive
 	 * @return fixed-lease options
 	 */

@@ -48,7 +48,7 @@ public final class SentinelSettings {
 	 * @param masterId the monitored master name, required
 	 * @param nodes the Sentinel node addresses, at least one
 	 * @param sentinelCredentials credentials for the Sentinel nodes, or
-	 * {@link Credentials#NONE}
+	 * {@link Credentials#NONE NONE}
 	 * @return validated settings
 	 */
 	public static SentinelSettings of(String masterId, List<RedisNodeAddress> nodes, Credentials sentinelCredentials) {

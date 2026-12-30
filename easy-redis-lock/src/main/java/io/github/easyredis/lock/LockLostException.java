@@ -22,7 +22,7 @@ package io.github.easyredis.lock;
  * touching the protected resource.
  *
  * <p>
- * Error code: {@link LockErrorCode#LOCK_LOST} ({@code ER-LOCK-001}).
+ * Error code: {@link LockErrorCode#LOCK_LOST LOCK_LOST} ({@code ER-LOCK-001}).
  *
  * @author Easy Redis contributors
  */

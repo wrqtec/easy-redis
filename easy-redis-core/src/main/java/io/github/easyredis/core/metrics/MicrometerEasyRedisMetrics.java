@@ -37,8 +37,8 @@ import io.github.easyredis.core.transport.BlockingCommandPool;
 /**
  * Micrometer binding of {@link EasyRedisMetrics}. Meters are created lazily per bounded
  * tag combination and cached; tags come only from the {@link EasyRedisMeters} whitelist.
- * When {@link MetricsSettings#isPercentileHistogram()} is on, timers publish a percentile
- * histogram so P99 is computed server-side from real buckets.
+ * When {@link MetricsSettings#isPercentileHistogram() isPercentileHistogram} is on,
+ * timers publish a percentile histogram so P99 is computed server-side from real buckets.
  *
  * <p>
  * When metrics are disabled in the settings this binding still exists but records

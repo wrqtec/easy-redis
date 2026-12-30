@@ -67,7 +67,7 @@ public class RedisSpec {
 	private List<String> nodes;
 
 	/**
-	 * ACL user name; requires {@link #password} to be set.
+	 * ACL user name; requires {@link #password password} to be set.
 	 */
 	private String username;
 

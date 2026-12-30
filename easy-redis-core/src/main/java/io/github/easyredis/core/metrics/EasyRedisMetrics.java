@@ -25,8 +25,8 @@ import io.github.easyredis.core.transport.BlockingCommandPool;
 
 /**
  * Metrics facade for one instance. The core execution engine records through this
- * interface only; {@link #noop()} drops everything so the core runtime has no Micrometer
- * dependency. The Boot layer binds {@link MicrometerEasyRedisMetrics} when a
+ * interface only; {@link #noop() noop} drops everything so the core runtime has no
+ * Micrometer dependency. The Boot layer binds {@link MicrometerEasyRedisMetrics} when a
  * {@code MeterRegistry} is available (SPI: user-supplied registry wins).
  *
  * <p>

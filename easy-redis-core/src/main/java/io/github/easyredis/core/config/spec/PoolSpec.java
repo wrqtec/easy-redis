@@ -28,7 +28,7 @@ public class PoolSpec {
 
 	/**
 	 * Maximum pool size (maps to
-	 * {@link io.github.easyredis.core.config.PoolSettings#getMaxActive()}).
+	 * {@link io.github.easyredis.core.config.PoolSettings#getMaxActive() getMaxActive}).
 	 */
 	private Integer maxActive;
 

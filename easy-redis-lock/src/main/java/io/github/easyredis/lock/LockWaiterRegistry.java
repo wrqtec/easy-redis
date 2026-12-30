@@ -38,8 +38,8 @@ import io.github.easyredis.core.ops.PubSubSubscription;
  * Resource bounds: all waiters of one manager share the instance's single Pub/Sub
  * subscription connection through {@code PubSubOps}; per lock name at most one
  * subscription is kept while waiters exist (refcounted), and the total number of waiting
- * threads is bounded by {@link LockSettings#getMaxWaiters()} — the budget is exhausted
- * fail-fast with {@code ER-LOCK-002}.
+ * threads is bounded by {@link LockSettings#getMaxWaiters() getMaxWaiters} — the budget
+ * is exhausted fail-fast with {@code ER-LOCK-002}.
  *
  * @author Easy Redis contributors
  */
@@ -92,8 +92,8 @@ final class LockWaiterRegistry {
 		}
 
 		/**
-		 * Cancel this waiter; {@link #await} keeps working so an in-progress wait can
-		 * finish its deadline bookkeeping.
+		 * Cancel this waiter; {@link #await await} keeps working so an in-progress wait
+		 * can finish its deadline bookkeeping.
 		 */
 		void cancel() {
 			this.active.set(false);

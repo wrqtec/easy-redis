@@ -113,7 +113,7 @@ public interface AsyncStringOps {
 	<T> CompletableFuture<List<T>> multiGet(Collection<String> keys, Class<T> type);
 
 	/**
-	 * Async variant of {@link StringOps#multiSet(Map)}.
+	 * Async variant of {@link StringOps#multiSet(Map) multiSet}.
 	 * @param keyValues the logical keys and values, non-empty
 	 * @return a future completing when the command is acknowledged
 	 */
@@ -130,7 +130,7 @@ public interface AsyncStringOps {
 	CompletableFuture<Void> multiSetAcrossSlots(Map<String, ?> keyValues);
 
 	/**
-	 * Async variant of {@link StringOps#increment(String)}.
+	 * Async variant of {@link StringOps#increment(String) increment}.
 	 * @param key the logical key
 	 * @return a future of the value after incrementing
 	 */
@@ -153,7 +153,7 @@ public interface AsyncStringOps {
 	CompletableFuture<Double> increment(String key, double delta);
 
 	/**
-	 * Async variant of {@link StringOps#decrement(String)}.
+	 * Async variant of {@link StringOps#decrement(String) decrement}.
 	 * @param key the logical key
 	 * @return a future of the value after decrementing
 	 */

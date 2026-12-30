@@ -17,12 +17,13 @@ package io.github.easyredis.core.ops;
 
 /**
  * Per-command outcomes of a {@code MULTI}/{@code EXEC} transaction (see
- * {@link EasyRedisClient#transaction(TransactionCallback)}). Redis transactions do not
- * roll back: individual commands may fail while the rest of the batch executes, which is
- * why every command carries its own outcome. {@link PipelineOutcome#NOT_SENT} marks
- * commands that provably never ran (discarded transaction) and are safe to replay;
- * {@link PipelineOutcome#UNKNOWN} marks commands whose server-side fate could not be
- * determined — never blindly replay those.
+ * {@link EasyRedisClient#transaction(TransactionCallback) transaction}). Redis
+ * transactions do not roll back: individual commands may fail while the rest of the batch
+ * executes, which is why every command carries its own outcome.
+ * {@link PipelineOutcome#NOT_SENT NOT_SENT} marks commands that provably never ran
+ * (discarded transaction) and are safe to replay; {@link PipelineOutcome#UNKNOWN UNKNOWN}
+ * marks commands whose server-side fate could not be determined — never blindly replay
+ * those.
  *
  * @since 1.0.0
  */
@@ -42,8 +43,9 @@ public interface MultiResult {
 	PipelineOutcome outcome(MultiHandle handle);
 
 	/**
-	 * Decoded value of a {@link PipelineOutcome#SUCCESS} command. Reading the value of a
-	 * non-successful command fails fast instead of returning a misleading {@code null}.
+	 * Decoded value of a {@link PipelineOutcome#SUCCESS SUCCESS} command. Reading the
+	 * value of a non-successful command fails fast instead of returning a misleading
+	 * {@code null}.
 	 * @param <T> the value type
 	 * @param handle the enqueue handle
 	 * @param type the expected type
@@ -52,14 +54,15 @@ public interface MultiResult {
 	<T> T value(MultiHandle handle, Class<T> type);
 
 	/**
-	 * The failure of a {@link PipelineOutcome#FAILED} command, {@code null} otherwise.
+	 * The failure of a {@link PipelineOutcome#FAILED FAILED} command, {@code null}
+	 * otherwise.
 	 * @param handle the enqueue handle
 	 * @return the failure or {@code null}
 	 */
 	Throwable error(MultiHandle handle);
 
 	/**
-	 * Number of {@link PipelineOutcome#SUCCESS} commands.
+	 * Number of {@link PipelineOutcome#SUCCESS SUCCESS} commands.
 	 * @return the success count
 	 */
 	int successCount();

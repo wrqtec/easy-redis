@@ -33,7 +33,7 @@ public interface AsyncHyperLogLogOps {
 	CompletableFuture<Boolean> add(String key, Object... elements);
 
 	/**
-	 * Async variant of {@link HyperLogLogOps#count(String...)}.
+	 * Async variant of {@link HyperLogLogOps#count(String...) count}.
 	 * @param keys the logical keys, non-empty
 	 * @return a future of the estimated cardinality
 	 */

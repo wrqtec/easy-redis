@@ -32,7 +32,7 @@ import java.util.Map;
  * SPI; raw credentials are never collected.
  *
  * <p>
- * {@code KEYS} is not offered at all; {@link #scan(ScanRequest)} is the bounded
+ * {@code KEYS} is not offered at all; {@link #scan(ScanRequest) scan} is the bounded
  * replacement.
  *
  * @author Easy Redis contributors

@@ -46,7 +46,7 @@ public interface PipelineResult {
 	 * @param <T> value type
 	 * @return the value
 	 * @throws IllegalStateException when the outcome is not
-	 * {@link PipelineOutcome#SUCCESS}
+	 * {@link PipelineOutcome#SUCCESS SUCCESS}
 	 */
 	<T> T value(PipelineHandle handle, Class<T> type);
 
@@ -82,10 +82,11 @@ public interface PipelineResult {
 	int successCount();
 
 	/**
-	 * Whether every command resolved to {@link PipelineOutcome#SUCCESS} or
-	 * {@link PipelineOutcome#FAILED} — i.e. nothing is {@link PipelineOutcome#NOT_SENT}
-	 * or {@link PipelineOutcome#UNKNOWN}. When {@code false}, some commands have an
-	 * ambiguous execution state and must not be blindly replayed.
+	 * Whether every command resolved to {@link PipelineOutcome#SUCCESS SUCCESS} or
+	 * {@link PipelineOutcome#FAILED FAILED} — i.e. nothing is
+	 * {@link PipelineOutcome#NOT_SENT NOT_SENT} or {@link PipelineOutcome#UNKNOWN
+	 * UNKNOWN}. When {@code false}, some commands have an ambiguous execution state and
+	 * must not be blindly replayed.
 	 * @return {@code true} when fully resolved
 	 */
 	boolean isFullyResolved();

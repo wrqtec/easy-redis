@@ -39,7 +39,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * An {@link RedisHealthStatus#UP} result without details.
+	 * An {@link RedisHealthStatus#UP UP} result without details.
 	 * @return the health result
 	 */
 	public static RedisHealth up() {
@@ -47,7 +47,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * An {@link RedisHealthStatus#UP} result.
+	 * An {@link RedisHealthStatus#UP UP} result.
 	 * @param details sanitized details, never {@code null}
 	 * @return the health result
 	 */
@@ -56,7 +56,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * A {@link RedisHealthStatus#DEGRADED} result without details.
+	 * A {@link RedisHealthStatus#DEGRADED DEGRADED} result without details.
 	 * @return the health result
 	 */
 	public static RedisHealth degraded() {
@@ -64,7 +64,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * A {@link RedisHealthStatus#DEGRADED} result.
+	 * A {@link RedisHealthStatus#DEGRADED DEGRADED} result.
 	 * @param details sanitized details, never {@code null}
 	 * @return the health result
 	 */
@@ -73,7 +73,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * A {@link RedisHealthStatus#DOWN} result without details.
+	 * A {@link RedisHealthStatus#DOWN DOWN} result without details.
 	 * @return the health result
 	 */
 	public static RedisHealth down() {
@@ -81,7 +81,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * A {@link RedisHealthStatus#DOWN} result.
+	 * A {@link RedisHealthStatus#DOWN DOWN} result.
 	 * @param details sanitized details, never {@code null}
 	 * @return the health result
 	 */
@@ -90,7 +90,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * An {@link RedisHealthStatus#UNKNOWN} result without details.
+	 * An {@link RedisHealthStatus#UNKNOWN UNKNOWN} result without details.
 	 * @return the health result
 	 */
 	public static RedisHealth unknown() {
@@ -98,7 +98,7 @@ public final class RedisHealth {
 	}
 
 	/**
-	 * An {@link RedisHealthStatus#UNKNOWN} result.
+	 * An {@link RedisHealthStatus#UNKNOWN UNKNOWN} result.
 	 * @param details sanitized details, never {@code null}
 	 * @return the health result
 	 */

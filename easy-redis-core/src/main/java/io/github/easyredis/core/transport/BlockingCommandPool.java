@@ -67,7 +67,7 @@ public final class BlockingCommandPool implements AutoCloseable {
 	 * @param connectionSupplier opens a new master-pinned dedicated connection; called at
 	 * most {@code maxConnections} times
 	 * @param maxConnections the connection bound, typically
-	 * {@link #DEFAULT_MAX_CONNECTIONS}
+	 * {@link #DEFAULT_MAX_CONNECTIONS DEFAULT_MAX_CONNECTIONS}
 	 * @param instanceName the owning instance, used in exception messages
 	 */
 	public BlockingCommandPool(Supplier<StatefulConnection<byte[], byte[]>> connectionSupplier, int maxConnections,
@@ -155,9 +155,9 @@ public final class BlockingCommandPool implements AutoCloseable {
 	}
 
 	/**
-	 * A borrowed dedicated connection. {@link #release(boolean)} returns the permit
-	 * exactly once; the connection itself returns to the pool only when released as
-	 * reusable, otherwise it is closed.
+	 * A borrowed dedicated connection. {@link #release(boolean) release} returns the
+	 * permit exactly once; the connection itself returns to the pool only when released
+	 * as reusable, otherwise it is closed.
 	 */
 	public final class PooledConnection implements AutoCloseable {
 
@@ -200,7 +200,7 @@ public final class BlockingCommandPool implements AutoCloseable {
 
 		/**
 		 * Release as reusable. Callers whose work ended ambiguously must call
-		 * {@link #release(boolean)} with {@code false} instead.
+		 * {@link #release(boolean) release} with {@code false} instead.
 		 */
 		@Override
 		public void close() {

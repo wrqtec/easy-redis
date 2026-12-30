@@ -64,8 +64,8 @@ import io.github.easyredis.core.ops.PubSubSubscription;
  * instantiated, endpoints are grouped per instance, the {@link RedisListenerErrorHandler}
  * is resolved through the standard SPI layering, and the logical channel names are
  * encoded with the instance {@code channel-prefix}. This processor implements
- * {@link SmartLifecycle} at {@link #PHASE} — between graceful web shutdown and
- * {@link EasyRedisClientLifecycle#PHASE}: on shutdown it stops first, closes every
+ * {@link SmartLifecycle} at {@link #PHASE PHASE} — between graceful web shutdown and
+ * {@link EasyRedisClientLifecycle#PHASE PHASE}: on shutdown it stops first, closes every
  * subscription (no new deliveries), then waits for in-flight listener invocations to
  * finish within the instance shutdown budget before the client connections are closed.
  * When no {@code @RedisListener} exists no instance client is materialized, so no extra
@@ -95,8 +95,8 @@ public final class RedisListenerAnnotationBeanPostProcessor
 
 	/**
 	 * Lifecycle phase: after web graceful shutdown, before
-	 * {@link EasyRedisClientLifecycle#PHASE}, so listeners stop (and stop receiving new
-	 * messages) before the underlying connections close.
+	 * {@link EasyRedisClientLifecycle#PHASE PHASE}, so listeners stop (and stop receiving
+	 * new messages) before the underlying connections close.
 	 */
 	public static final int PHASE = EasyRedisClientLifecycle.PHASE + 512;
 

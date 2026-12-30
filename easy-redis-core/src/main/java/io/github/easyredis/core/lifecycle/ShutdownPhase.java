@@ -18,7 +18,8 @@ package io.github.easyredis.core.lifecycle;
 /**
  * Ordered phases of the bounded graceful shutdown (design §14, ER-133). Shutdown is
  * best-effort: a failure inside one phase is recorded in the
- * {@link ShutdownReport#getUncompletedPhases()} and never skips later phases.
+ * {@link ShutdownReport#getUncompletedPhases() getUncompletedPhases} and never skips
+ * later phases.
  *
  * @author Easy Redis contributors
  */
@@ -42,7 +43,8 @@ public enum ShutdownPhase {
 
 	/**
 	 * The drain timeout elapsed: remaining scopes were invalidated so later internal
-	 * commands fail fast. Only entered when {@link #DRAIN} did not complete cleanly.
+	 * commands fail fast. Only entered when {@link #DRAIN DRAIN} did not complete
+	 * cleanly.
 	 */
 	FORCE_COMPLETE,
 

@@ -18,7 +18,7 @@ package io.github.easyredis.core.config.spec;
 /**
  * Binding DTO for script execution properties. This is a binding DTO, not the runtime
  * model — {@code null} falls back to
- * {@link io.github.easyredis.core.config.ScriptingSettings#defaults()}.
+ * {@link io.github.easyredis.core.config.ScriptingSettings#defaults() defaults}.
  *
  * @author Easy Redis contributors
  */

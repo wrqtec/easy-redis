@@ -79,7 +79,7 @@ public final class LettuceConnectionFactory implements EasyRedisConnectionFactor
 	 * Create a factory. Never connects to Redis.
 	 * @param config the validated instance configuration
 	 * @param clientResources the shared or dedicated resources holder; this factory
-	 * acquires one reference and releases it on {@link #close()}
+	 * acquires one reference and releases it on {@link #close() close}
 	 */
 	public LettuceConnectionFactory(EasyRedisInstanceConfig config, EasyRedisClientResources clientResources) {
 		this.config = config;

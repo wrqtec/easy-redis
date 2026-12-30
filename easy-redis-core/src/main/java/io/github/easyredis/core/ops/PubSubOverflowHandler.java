@@ -16,9 +16,9 @@
 package io.github.easyredis.core.ops;
 
 /**
- * Callback for {@link PubSubOverflowPolicy#CALLBACK}. Runs on a dispatcher thread: it
- * must be fast, must not block and must not throw. Typical implementations clear the
- * local cache namespace whose invalidations overflowed.
+ * Callback for {@link PubSubOverflowPolicy#CALLBACK CALLBACK}. Runs on a dispatcher
+ * thread: it must be fast, must not block and must not throw. Typical implementations
+ * clear the local cache namespace whose invalidations overflowed.
  */
 @FunctionalInterface
 public interface PubSubOverflowHandler {

@@ -24,8 +24,8 @@ import java.util.Objects;
 
 /**
  * Immutable view of all direct, proxied and announced addresses in a running fixture. Use
- * {@link #addressResolver()} to translate addresses returned by Sentinel or Cluster
- * discovery into host-reachable endpoints.
+ * {@link #addressResolver() addressResolver} to translate addresses returned by Sentinel
+ * or Cluster discovery into host-reachable endpoints.
  *
  * @author Easy Redis contributors
  */

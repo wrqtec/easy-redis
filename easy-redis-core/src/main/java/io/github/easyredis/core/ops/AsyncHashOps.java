@@ -90,14 +90,14 @@ public interface AsyncHashOps {
 	CompletableFuture<Boolean> hasField(String key, String field);
 
 	/**
-	 * Async variant of {@link HashOps#size(String)}.
+	 * Async variant of {@link HashOps#size(String) size}.
 	 * @param key the logical key
 	 * @return a future of the field count
 	 */
 	CompletableFuture<Long> size(String key);
 
 	/**
-	 * Async variant of {@link HashOps#fields(String)}.
+	 * Async variant of {@link HashOps#fields(String) fields}.
 	 * @param key the logical key
 	 * @return a future of the field names
 	 */

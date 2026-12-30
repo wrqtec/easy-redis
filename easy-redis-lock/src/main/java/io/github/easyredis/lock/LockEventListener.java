@@ -32,9 +32,10 @@ public interface LockEventListener {
 	};
 
 	/**
-	 * A session transitioned to {@link LockState#LOST}: the fixed-lease deadline passed,
-	 * a watchdog renewal reported lost ownership or failed, or shutdown drain invalidated
-	 * the owning scope. The business must stop touching the protected resource.
+	 * A session transitioned to {@link LockState#LOST LOST}: the fixed-lease deadline
+	 * passed, a watchdog renewal reported lost ownership or failed, or shutdown drain
+	 * invalidated the owning scope. The business must stop touching the protected
+	 * resource.
 	 * @param lockName the logical lock name
 	 * @param ownerToken the session owner token
 	 * @param cause the triggering cause, or {@code null} for a pure lease expiry
@@ -44,8 +45,8 @@ public interface LockEventListener {
 
 	/**
 	 * A release outcome could not be determined; the session entered
-	 * {@link LockState#RELEASE_UNKNOWN}. The local close stays idempotent and the lock
-	 * entry is left to expire naturally.
+	 * {@link LockState#RELEASE_UNKNOWN RELEASE_UNKNOWN}. The local close stays idempotent
+	 * and the lock entry is left to expire naturally.
 	 * @param lockName the logical lock name
 	 * @param ownerToken the session owner token
 	 * @param cause the cause of the unknown outcome
@@ -69,7 +70,7 @@ public interface LockEventListener {
 	/**
 	 * Server time (Redis {@code TIME}) moved backwards beyond the configured tolerance
 	 * between two script responses. Local monotonic deadlines remain authoritative for
-	 * {@link LockState#LOST} transitions; this event is observability only.
+	 * {@link LockState#LOST LOST} transitions; this event is observability only.
 	 * @param previousServerTimeMillis the previously observed server time
 	 * @param currentServerTimeMillis the newly observed server time
 	 */

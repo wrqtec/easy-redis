@@ -21,7 +21,7 @@ import java.util.function.BiFunction;
 /**
  * One delivered Pub/Sub message. Channel names are logical (the channel prefix is
  * stripped); the payload is the raw published bytes and can be decoded with the instance
- * serializer via {@link #payload(Class)}.
+ * serializer via {@link #payload(Class) payload}.
  */
 public final class PubSubMessage {
 

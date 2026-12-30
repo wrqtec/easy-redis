@@ -46,14 +46,14 @@ import io.github.easyredis.core.transport.EasyRedisConnectionFactory.Transaction
 
 /**
  * Lettuce-backed {@code MULTI}/{@code EXEC} transaction owned by
- * {@link EasyRedisClient#transaction(TransactionCallback)}. Buffers the callback's
- * commands locally, then borrows one dedicated master-pinned connection from the bounded
- * dedicated-connection pool, issues {@code MULTI} and queues the commands through the
- * constrained {@link TransactionCommands} view. It settles each command individually on
- * {@code EXEC}. A failed callback sends no Redis command. Redis never rolls back;
- * per-command outcomes are the honest contract. A connection is returned to the pool only
- * when every queued command resolved cleanly; in cluster mode every key of the
- * transaction must hash to the same slot before any connection is acquired.
+ * {@link EasyRedisClient#transaction(TransactionCallback) transaction}. Buffers the
+ * callback's commands locally, then borrows one dedicated master-pinned connection from
+ * the bounded dedicated-connection pool, issues {@code MULTI} and queues the commands
+ * through the constrained {@link TransactionCommands} view. It settles each command
+ * individually on {@code EXEC}. A failed callback sends no Redis command. Redis never
+ * rolls back; per-command outcomes are the honest contract. A connection is returned to
+ * the pool only when every queued command resolved cleanly; in cluster mode every key of
+ * the transaction must hash to the same slot before any connection is acquired.
  *
  * @since 1.0.0
  */
@@ -193,8 +193,8 @@ final class LettuceRedisTransaction {
 
 	/**
 	 * Abort the transaction with {@code DISCARD}: every queued command resolves
-	 * {@link PipelineOutcome#NOT_SENT} (provably never executed, safe to replay) and the
-	 * connection is released.
+	 * {@link PipelineOutcome#NOT_SENT NOT_SENT} (provably never executed, safe to replay)
+	 * and the connection is released.
 	 */
 	synchronized void discard() {
 		if (this.state != State.OPEN) {
@@ -214,7 +214,7 @@ final class LettuceRedisTransaction {
 	}
 
 	/**
-	 * Abort an open transaction (via {@link #discard()}); after {@code EXEC} or
+	 * Abort an open transaction (via {@link #discard() discard}); after {@code EXEC} or
 	 * {@code DISCARD} the connection was already released and this is a no-op.
 	 */
 	synchronized void close() {
@@ -252,9 +252,9 @@ final class LettuceRedisTransaction {
 
 	/**
 	 * Map the per-entry outcomes to one batch-level outcome:
-	 * {@link CommandOutcome#UNKNOWN} when any entry is unknown,
-	 * {@link CommandOutcome#FAILURE} when any entry failed or was never sent, otherwise
-	 * {@link CommandOutcome#SUCCESS}.
+	 * {@link CommandOutcome#UNKNOWN UNKNOWN} when any entry is unknown,
+	 * {@link CommandOutcome#FAILURE FAILURE} when any entry failed or was never sent,
+	 * otherwise {@link CommandOutcome#SUCCESS SUCCESS}.
 	 * @return the batch outcome
 	 */
 	private CommandOutcome batchOutcome() {

@@ -25,16 +25,16 @@ import java.util.Set;
  * deliberately stricter than the Spring Boot default:
  *
  * <ul>
- * <li>any <em>critical</em> instance {@link RedisHealthStatus#DOWN} or
- * {@link RedisHealthStatus#UNKNOWN} (including a critical instance missing from the
- * health map) makes the whole aggregate {@link RedisHealthStatus#DOWN};</li>
- * <li>otherwise any critical {@link RedisHealthStatus#DEGRADED} or any non-critical
- * instance not {@link RedisHealthStatus#UP} makes the aggregate
- * {@link RedisHealthStatus#DEGRADED};</li>
- * <li>otherwise the aggregate is {@link RedisHealthStatus#UP}.</li>
+ * <li>any <em>critical</em> instance {@link RedisHealthStatus#DOWN DOWN} or
+ * {@link RedisHealthStatus#UNKNOWN UNKNOWN} (including a critical instance missing from
+ * the health map) makes the whole aggregate {@link RedisHealthStatus#DOWN DOWN};</li>
+ * <li>otherwise any critical {@link RedisHealthStatus#DEGRADED DEGRADED} or any
+ * non-critical instance not {@link RedisHealthStatus#UP UP} makes the aggregate
+ * {@link RedisHealthStatus#DEGRADED DEGRADED};</li>
+ * <li>otherwise the aggregate is {@link RedisHealthStatus#UP UP}.</li>
  * </ul>
  * <p>
- * An empty health map aggregates to {@link RedisHealthStatus#UNKNOWN}.
+ * An empty health map aggregates to {@link RedisHealthStatus#UNKNOWN UNKNOWN}.
  *
  * @author Easy Redis contributors
  */
