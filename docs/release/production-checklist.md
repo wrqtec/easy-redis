@@ -1,8 +1,13 @@
-# 企业生产运行手册
+---
+title: 生产上线验收清单
+description: GO-01～GO-16 门禁定义、实测证据登记与单人终责风险接受登记
+---
 
-本文把 easy-redis 的上线、容量、停机、凭据轮换、异常处置和回滚组织为可签收的生产流程。执行前同时阅读[部署与运行指南](deployment.md)、[配置参考](config.md)、[安全配置](security.md)和[告警 Runbook](observability/runbook.md)；容量、升级与回滚的设计约束见[设计基线 §14.6～14.7](design.md)。
+# 生产上线验收清单
 
-> **验收状态：有条件批准（单人终责 + 显式风险接受）。** 单人维护者模式已按所有者 David Wu 指令生效；不可豁免机器硬门禁（不可变候选 `1744e9e8a4dc3993465c2d0f33b07c836d777026` 的 required CI、5% 性能门禁、Nightly `52917773115` attempt 2 16/16 PASS、SBOM/Trivy、OpenPGP 验签与 Central validated staging `81c822c9-97a8-4d72-9155-53c1560bb790`）已全部通过；第 12 节已完成业务目标批准与全部未闭环子项的实名风险接受登记（原始技术状态列保留原值，状态末尾固定后缀见第 1 节）。GA tag `v2.0.0`、`release.yml` 与 Central Portal 手工 Publish **尚未执行**，仍由 David Wu 按 `docs/release.md` 推进。
+本文把 easy-redis 的上线、容量、停机、凭据轮换、异常处置和回滚组织为可签收的生产流程。执行前同时阅读[部署与运行指南](../operations/deployment.md)、[配置参考](../configuration/index.md)、[安全配置](../security/index.md)和[告警 Runbook](../observability/runbook.md)；容量、升级与回滚的设计约束见[设计基线 §14.6～14.7](../introduction/overview.md)。
+
+> **验收状态：有条件批准（单人终责 + 显式风险接受）。** 单人维护者模式已按所有者 David Wu 指令生效；不可豁免机器硬门禁（不可变候选 `1744e9e8a4dc3993465c2d0f33b07c836d777026` 的 required CI、5% 性能门禁、Nightly `52917773115` attempt 2 16/16 PASS、SBOM/Trivy、OpenPGP 验签与 Central validated staging `81c822c9-97a8-4d72-9155-53c1560bb790`）已全部通过；第 12 节已完成业务目标批准与全部未闭环子项的实名风险接受登记（原始技术状态列保留原值，状态末尾固定后缀见第 1 节）。GA tag `v2.0.0`、`release.yml` 与 Central Portal 手工 Publish **尚未执行**，仍由 David Wu 按 `docs/release/guide.md` 推进。
 
 ## 1. 角色、门禁与证据纪律
 
@@ -35,14 +40,14 @@
 
 | ID | 执行动作与通过条件 | 必须附带的 evidence | 状态 | A / B |
 | --- | --- | --- | --- | --- |
-| GO-01 | 固定镜像 digest、依赖和序列化器；验证签名、SBOM、来源与可复现构建，漏洞扫描失败或风险未获正式接受时阻断。入口见[发布说明](release.md)与[构建验收](build.md)。 | 制品/SBOM 摘要、签名与扫描报告、风险接受单 | 部分闭环（RC22 候选 CI、78/132 OpenPGP 验签、Central validated staging、Nightly `52917773115` attempt 2 可复现/SBOM/Trivy 全过）；生产晋升、风险接受单与运行时依赖冻结核对未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
+| GO-01 | 固定镜像 digest、依赖和序列化器；验证签名、SBOM、来源与可复现构建，漏洞扫描失败或风险未获正式接受时阻断。入口见[发布说明](guide.md)与[构建验收](../development/build.md)。 | 制品/SBOM 摘要、签名与扫描报告、风险接受单 | 部分闭环（RC22 候选 CI、78/132 OpenPGP 验签、Central validated staging、Nightly `52917773115` attempt 2 可复现/SBOM/Trivy 全过）；生产晋升、风险接受单与运行时依赖冻结核对未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-02 | 核对目标 OS/JDK/Boot/Lettuce/Netty/Redis 组合和实际 Standalone、MasterReplica、Sentinel 或 Cluster 拓扑；不得把其他单元格或“理论支持”外推为本组合通过。 | 版本清单、目标拓扑导出、对应测试报告 | 部分闭环（Nightly JDK 8/17/21/25、Redis 5/6/7/8 四拓扑/ACL/Lua、Boot 2/3/4、lettuce 兼容矩阵全 PASS；预生产 Standalone/Sentinel HA/Cluster 可达）；生产精确版本组合冻结审批与 MasterReplica 预生产未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
-| GO-03 | 冻结完整 `easy.redis.*` 与 `management.*` 生效配置，检查命名实例不继承顶层值；冻结 `key-prefix`、`channel-prefix`、serializer、模式、ACL 和降级策略。只把[配置热更新白名单](config.md)中的字段标为可热改。 | 脱敏配置 diff、摘要、Secret/证书版本、冻结审批 | 部分闭环（顶层 `command-timeout=4500ms` 仅改 `default` 不改 `aux`、非白名单 `ER-CFG-014` 拒绝、非法 duration 回滚、恢复后 `PT3S` 已实测；脱敏配置摘要 `91dbc3b5…887cdc`）；生产冻结基线逐项对照与冻结审批 `changeId` 未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
+| GO-03 | 冻结完整 `easy.redis.*` 与 `management.*` 生效配置，检查命名实例不继承顶层值；冻结 `key-prefix`、`channel-prefix`、serializer、模式、ACL 和降级策略。只把[配置热更新白名单](../configuration/index.md)中的字段标为可热改。 | 脱敏配置 diff、摘要、Secret/证书版本、冻结审批 | 部分闭环（顶层 `command-timeout=4500ms` 仅改 `default` 不改 `aux`、非白名单 `ER-CFG-014` 拒绝、非法 duration 回滚、恢复后 `PT3S` 已实测；脱敏配置摘要 `91dbc3b5…887cdc`）；生产冻结基线逐项对照与冻结审批 `changeId` 未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-04 | 按第 3 节完成目标流量、尾延迟、故障余量和全资源容量工作表；在目标环境实测并得到合格单 Pod，不能只引用默认上限或历史 soak。 | 容量工作表、原始压测与监控导出、计算表 | 未闭环（仅技术容量观测：16/32 并发短连接 83.2/84.9 rps 全 200，P99 361.27/221.7ms，瓶颈为 curl 短连接与 app CPU limit=1）；业务 `peakOps`/读写比/SLO/容量工作表与超水位拒绝未执行；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
-| GO-05 | 按[最小 ACL/TLS 清单](security.md)验证数据面、Sentinel、monitor-only 分权及越权拒绝；生产保持 `tls.verify-peer=true`，实际验证信任链、SAN/主机名和负向用例。保留 TLS 字段不得冒充 mTLS 或信任库接线，Sentinel 控制面 TLS 单独确认。 | ACL 导出（脱敏）、允许/拒绝用例、TLS 正反向握手与证书轮换记录 | 部分闭环（`drill-app` CONFIG/KEYS/ACL 均 NOPERM 且限键空间、6380 带 CA PONG/无 CA 失败/明文 reset、NP 本 namespace 6379 通与 9999 及跨 namespace 拒已实测）；`monitor-ro` 正向越权、证书轮换与 Sentinel 控制面 26379 TLS 未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
+| GO-05 | 按[最小 ACL/TLS 清单](../security/index.md)验证数据面、Sentinel、monitor-only 分权及越权拒绝；生产保持 `tls.verify-peer=true`，实际验证信任链、SAN/主机名和负向用例。保留 TLS 字段不得冒充 mTLS 或信任库接线，Sentinel 控制面 TLS 单独确认。 | ACL 导出（脱敏）、允许/拒绝用例、TLS 正反向握手与证书轮换记录 | 部分闭环（`drill-app` CONFIG/KEYS/ACL 均 NOPERM 且限键空间、6380 带 CA PONG/无 CA 失败/明文 reset、NP 本 namespace 6379 通与 9999 及跨 namespace 拒已实测）；`monitor-ro` 正向越权、证书轮换与 Sentinel 控制面 26379 TLS 未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-06 | 将 `readinessState,easyRedis` 显式接入 readiness，逐个演练 critical/non-critical 实例的 UP、DEGRADED、DOWN、UNKNOWN；确认 DOWN/UNKNOWN 的 critical 实例返回 503，Redis 故障不进入 liveness。 | 探针配置、HTTP 响应、Endpoints 摘流时间线、重启计数 | 部分闭环（非关键 `aux` 宕机 readiness 200 DEGRADED/Endpoints 不变；关键 `default` 宕机两 Pod readiness 503 而 liveness 始终 200、Endpoints ready 2→0、恢复 2.4s/4.7s）；`UNKNOWN` 态未单独构造；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-07 | 按业务预算评审 `connect-timeout`、`command-timeout`、`pool.max-wait`、`capacity.pipeline-deadline`、`health-check.probe-timeout/cache-ttl` 和 `shutdown.drain-timeout`；验证超时后许可、连接和 UNKNOWN 行为，不把超时当撤销。 | 配置值及依据、慢命令/阻塞/在途断连报告、UNKNOWN 对账样例 | 部分闭环（16 并发阻塞在 `max-blocking-connections=8` 下 8×200、8×`ER-BP-002` 确定性拒绝非 UNKNOWN；15000ms 阻塞被 3s `command-timeout` 截断于 3.13s）；6 项超时参数业务审批与许可/连接/UNKNOWN 完全归还对账未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
-| GO-08 | 导入并校验[指标目录](meter-catalog.md)对应的 Grafana/Prometheus 规则；确认 scrape、标签、时间窗、runbook 链接和值守路由。 | dashboard/rule 版本、promtool 输出、目标 Prometheus 查询结果 | 部分闭环（经所有者授权持久化修复预生产 NetworkPolicy 放行 API Server `172.20.0.2/32:6443` 与 `10.43.0.1/32:443` 后，`promtool check config`/`check rules` 均 exit 0、2 个 active target `health=up`、`up=1,1` 与 `count(easyredis_pool_active)=4`、11/11 规则 `health=ok` 且含 `runbook_url`、11/11 runbook 锚点在 `docs/observability/runbook.md` 存在；`EasyRedisRateLimitFailOpen` 在修复后配置下重新触发 firing 并经 Alertmanager 送达 webhook，早前亦收到 resolved POST；但 Grafana 未在预生产部署故 dashboard 导入未执行，`runbook_url` 为仓库相对路径 `docs/observability/runbook.md#...` 在外部 webhook 通知中缺绝对域名前缀）；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
+| GO-08 | 导入并校验[指标目录](../operations/metrics-catalog.md)对应的 Grafana/Prometheus 规则；确认 scrape、标签、时间窗、runbook 链接和值守路由。 | dashboard/rule 版本、promtool 输出、目标 Prometheus 查询结果 | 部分闭环（经所有者授权持久化修复预生产 NetworkPolicy 放行 API Server `172.20.0.2/32:6443` 与 `10.43.0.1/32:443` 后，`promtool check config`/`check rules` 均 exit 0、2 个 active target `health=up`、`up=1,1` 与 `count(easyredis_pool_active)=4`、11/11 规则 `health=ok` 且含 `runbook_url`、11/11 runbook 锚点在 `docs/observability/runbook.md` 存在；`EasyRedisRateLimitFailOpen` 在修复后配置下重新触发 firing 并经 Alertmanager 送达 webhook，早前亦收到 resolved POST；但 Grafana 未在预生产部署故 dashboard 导入未执行，`runbook_url` 为仓库相对路径 `docs/observability/runbook.md#...` 在外部 webhook 通知中缺绝对域名前缀）；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-09 | 从真实告警规则触发测试事件，经 Prometheus → Alertmanager → 实际值班渠道，验证触达、认领、升级、恢复和静默到期；只有规则进入 Firing 不算触达通过。 | alertname、指纹、路由/接收人、各阶段 UTC、认领与恢复截图或导出 | 部分闭环（修复 NP 临时放行期间，Prometheus 真实规则 → Alertmanager `oncall-webhook` → 预生产 webhook 收到 `EasyRedisRateLimitFailOpen` firing（07:27:40.58Z）与 **resolved**（07:32:38.78Z）及 `EasyRedisCommandResultUnknown` firing）；真实生产值班渠道、人工认领、升级、静默到期与恢复确认未执行；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-10 | 演练缓存回源/短时有界旧值、非关键功能关闭、入口限流和重试预算；确认回源容量，禁止对非幂等写或 UNKNOWN 自动重放，锁与幂等状态不走普通缓存降级。 | 降级开关版本、流量与回源曲线、恢复步骤、异常对账 | 部分闭环（入口限流 `rl:entry:default` 前 5 次 200 后 HTTP 429 `ER-RATE-001`、`aux` 宕机下 `FAIL_OPEN` 限流器 8/8 fail-open 执行、`cachePut`/`cacheGet` L1 命中与 invalidate 回源已实测）；有界旧值、冷启动压垮回源容量、缓存写 vs 失效与响应丢失重放保护未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
 | GO-11 | 对目标 Redis 执行真实备份并恢复到隔离环境，验证 RDB/AOF、关键数据/TTL、组件元数据和客户端读写；实测 RPO/RTO，演练副本重建与持久化失败处置。 | 备份摘要与位置、恢复拓扑、校验报告、实测 RPO/RTO、清理记录 | 部分闭环（隔离 Pod 恢复备份包 RTO=0.912s、`dbsize=42`、TTL/集合类型一致、本次已确认写丢写 0（`appendfsync=everysec`）；`noeviction` OOM 拒绝写与 `stop-writes-on-bgsave-error yes` 非空 `save` 下只读 RDB 返回 `MISCONF` 拒写已实测）；业务 RPO/RTO 目标与生产副本重建未闭环；已附风险接受放行（见第 12 节） | David Wu（单人复核确认，2026-12-31） |
@@ -77,7 +82,7 @@
 
 ### 3.2 全资源核算
 
-下表每行同时填写“单 Pod 峰值”“全副本总量”“实测水位/上限”“故障时水位”和证据。配置键及默认值以[配置参考 §2.4～2.5](config.md)为准。
+下表每行同时填写“单 Pod 峰值”“全副本总量”“实测水位/上限”“故障时水位”和证据。配置键及默认值以[配置参考 §2.4～2.5](../configuration/index.md)为准。
 
 | 资源 | 必算项目与判定 | 实测值 / 证据 |
 | --- | --- | --- |
@@ -95,7 +100,7 @@
 
 ### 4.1 终止宽限预算
 
-应用按[部署指南 §3.2](deployment.md)配置 Web graceful shutdown、`spring.lifecycle.timeout-per-shutdown-phase` 和每实例 `shutdown.drain-timeout`。默认 `drain-timeout=30s`、`0` 不等待；Boot 对每个 Redis 实例等待 drain 加固定 5 秒余量，超时仍会继续关闭。
+应用按[部署指南 §3.2](../operations/deployment.md)配置 Web graceful shutdown、`spring.lifecycle.timeout-per-shutdown-phase` 和每实例 `shutdown.drain-timeout`。默认 `drain-timeout=30s`、`0` 不等待；Boot 对每个 Redis 实例等待 drain 加固定 5 秒余量，超时仍会继续关闭。
 
 用目标环境实测制定预算，而不是照抄示例的 90 秒：
 
@@ -144,15 +149,15 @@ spring.lifecycle.timeout-per-shutdown-phase >= 对应阶段的最坏已验收耗
 - **Redis 5 `requirepass` 没有双密码窗口，不承诺零停机。** 在批准的维护窗内协调服务端密码、应用 Secret 和滚动/切换；必要时先摘流或写冻结，实测认证中断与恢复，并对切换期写命令做 UNKNOWN 对账。不得套用 Redis 6+ ACL 步骤。
 - **Sentinel**：单独轮换 `sentinel-password` 对应的服务端凭据，逐台验证所有 Sentinel 与客户端恢复。当前没有公共 `sentinel-username`，也不能假定 Sentinel 控制面支持数据用户的双密码流程；无重叠能力时使用维护窗。数据面和 Sentinel 的变更证据分开保存。
 - **monitor-only**：按第 5.2 节对 Redis 6+ 独立监控用户轮换数据面凭据；Sentinel 监控另用其独立凭据和维护流程。滚动重启 monitor 后验证 401/403、采集恢复和 last-good/STALE，不使用业务密码兜底。
-- TLS 证书/信任库轮换不属于密码热更新；按[安全边界](security.md)单独验证连接重建和 Sentinel 控制面，未验收的 mTLS/PEM 保留字段不得进入本流程。
+- TLS 证书/信任库轮换不属于密码热更新；按[安全边界](../security/index.md)单独验证连接重建和 Sentinel 控制面，未验收的 mTLS/PEM 保留字段不得进入本流程。
 
 ## 6. 异常升级与健康处置
 
-先按[告警 Runbook](observability/runbook.md)的具体条目取证和止血，本节只规定升级边界，不重复整篇排查命令。
+先按[告警 Runbook](../observability/runbook.md)的具体条目取证和止血，本节只规定升级边界，不重复整篇排查命令。
 
 | 信号 | 立即动作 | 恢复/升级条件 |
 | --- | --- | --- |
-| `RESULT_UNKNOWN`、超时或在途断连 | 视为可能已执行，冻结该业务键的盲目重放；登记 instance/command/UTC/业务唯一标识，读取权威状态并对账。普通写按业务幂等/唯一约束处理；`IdempotencyUnknownException` 与 `EXPIRED_UNKNOWN` 严格走[人工对账](observability/runbook.md)。 | 每一笔已归为成功、明确未执行或人工补偿后才关闭。持续出现或伴随失败率升高立即升级为 critical，不靠重试清零。 |
+| `RESULT_UNKNOWN`、超时或在途断连 | 视为可能已执行，冻结该业务键的盲目重放；登记 instance/command/UTC/业务唯一标识，读取权威状态并对账。普通写按业务幂等/唯一约束处理；`IdempotencyUnknownException` 与 `EXPIRED_UNKNOWN` 严格走[人工对账](../observability/runbook.md)。 | 每一笔已归为成功、明确未执行或人工补偿后才关闭。持续出现或伴随失败率升高立即升级为 critical，不靠重试清零。 |
 | 容量拒绝、waiters/queued bytes 增长 | 区分发送前拒绝与 UNKNOWN；对上游限流、停止重试风暴，检查 in-flight、延迟、RSS 与下游。可凭容量证据扩容或受审调整上限，不得关闭背压或无界加队列。 | 等待者/字节回落、尾延迟恢复且无内存/回源风险；持续饱和进入容量事件。meter catalog v5 没有专用背压拒绝 Counter，不得伪造拒绝率。 |
 | readiness `DOWN` / `UNKNOWN` | critical 实例应返回 503 并摘流；检查探活超时、网络、配置物化及 Redis，不通过改 liveness 或重启风暴掩盖。保留 DOWN 现场。 | 探活和业务命令均恢复、Endpoints 稳定后接流；反复抖动按服务故障升级。 |
 | readiness `DEGRADED` | 默认仍可 HTTP 200，但不能视为健康；定位 read-preference 目标、部分连接或非 critical 实例失败，评估是否人工摘流。 | 根因消失且业务 SLO 恢复；不得只关闭健康告警。 |
@@ -186,7 +191,7 @@ spring.lifecycle.timeout-per-shutdown-phase >= 对应阶段的最坏已验收耗
 
 ### 7.3 旧读新写屏障与执行顺序
 
-滚动升级采用 expand/contract：先部署能读旧/新格式的读者，再开启新格式写入，全部旧读者退出后才 contract 移除旧格式。只要仍存在不能读新格式的旧版本，就禁止“直接改回旧镜像”。此时应停止新格式写入、保留新侧非空权威状态，使用独立新 namespace、经验证的降格式迁移或双读/双写对账建立屏障。具体迁移约束见[迁移指南](migration.md)。
+滚动升级采用 expand/contract：先部署能读旧/新格式的读者，再开启新格式写入，全部旧读者退出后才 contract 移除旧格式。只要仍存在不能读新格式的旧版本，就禁止“直接改回旧镜像”。此时应停止新格式写入、保留新侧非空权威状态，使用独立新 namespace、经验证的降格式迁移或双读/双写对账建立屏障。具体迁移约束见[迁移指南](../features/migration.md)。
 
 1. 宣告事件并冻结无关变更；保存非空 Redis 数据、组件 metadata、配置/Secret 版本、告警和 UNKNOWN 清单。
 2. 判断属于哪种回滚，检查旧读者与新写格式、Bloom/cache/幂等状态和 key 协议兼容性；不能证明兼容时先建立写屏障，不继续滚动。
@@ -197,7 +202,7 @@ spring.lifecycle.timeout-per-shutdown-phase >= 对应阶段的最坏已验收耗
 
 ## 8. 预生产签收与边界
 
-[发布说明](release.md)中的 ER-500/501/502 等记录可支持版本、故障和 soak 基线；ER-511 的静态 golden 也不等于混合版本升级。以下五项必须在真实预生产另做，不得引用本地 Docker 结果直接打勾。
+[发布说明](guide.md)中的 ER-500/501/502 等记录可支持版本、故障和 soak 基线；ER-511 的静态 golden 也不等于混合版本升级。以下五项必须在真实预生产另做，不得引用本地 Docker 结果直接打勾。
 
 | 预生产门禁 | 最小真实场景 | 签收 evidence | 状态 | A / B / 业务或值守负责人 |
 | --- | --- | --- | --- | --- |
@@ -226,7 +231,7 @@ spring.lifecycle.timeout-per-shutdown-phase >= 对应阶段的最坏已验收耗
 | GO-05 ACL 部分证据 | 同一 `drill-app` 身份：`SET` 返回 OK、`INCR` 返回整数、`CONFIG GET maxmemory` 返回 `NOPERM User drill-app has no permissions to run the 'config\|get' command` |
 | 原始 smoke 偏差与修正（未掩盖） | 首轮 `/api/idem?fp=fp-final` 返回 `[ER-IDEM-001]`（测试指纹非 64 位小写十六进制，属 RC22 正确拒绝非法输入）；改用 64 位十六进制后首次 `acquired=true`、重放 `acquired=false`（`SUCCESS_WITHOUT_RESULT`）。首轮 `/api/acl/denied-command` 返回 `denied=false`，因为该 drill 方法执行的是 ACL 已授权的 `INCR`，改用 `CONFIG GET` 后越权拒绝成立。原始 `api-smoke.jsonl` 原样保留，修正说明见 `smoke-corrections.txt` |
 | 未闭环项 | GO-04 目标容量工作表、GO-06 完整 DEGRADED/UNKNOWN 503 与 liveness 分离矩阵、GO-07 超时/在途断连 UNKNOWN 对账全量、GO-10 回源降级预算、GO-11 备份恢复与实测 RPO/RTO、GO-12 带慢/阻塞/SCAN/Pub/Sub 的 Pod 驱逐 SIGTERM 完整时间线、GO-13 数据/Sentinel/monitor-only 凭据轮换、GO-16 Redis `maxmemory-policy=noeviction` 等 CONFIG 脱敏导出（本轮 `redis-0` 环境变量取密码认证失败，未绕过） |
-| `rawEvidence` 位置与摘要 | 本机受控目录 `logs/preprod-rc22-20261231T062901Z/`（按仓库约定不提交 git；含 `SHA256SUMS` 32 项清单，其中 `environment.properties`、`api-smoke.jsonl`、`smoke-corrections.txt`、`prometheus-rules.json`、`alert-webhooks.jsonl`、`candidate-run.json`、`release-run.json`、`rc22-signed-job-163795781302.log` 等可直接复核）。`logs/k3s-rc22.kubeconfig` 为本机临时凭据，用户删除 k3s 容器后失效，不得提交 |
+| `rawEvidence` 位置与摘要 | 本机受控目录 `logs/preprod-rc22-20261231T062901Z/`（按仓库约定不提交 git；含 `SHA256SUMS` 32 项清单，其中 `environment.properties`、`api-smoke.jsonl`、`smoke-corrections.txt`、`prometheus-rules.json`、`alert-webhooks.jsonl`、`candidate-run.json`、`release-run.json`、`rc22-signed-job-163795781302.log` 等可直接复核）。集群 kubeconfig 属临时管理员凭据，未随证据目录归档（已由所有者移至仓库外私有备份目录），删除 k3s 容器后失效，不得提交 |
 | `review` | 证据与自动化测试记录由助手整理并脱敏核验；单人复核确认与风险接受人：David Wu（2026-12-31）。本文件 GA 放行结论见第 8 节末「最终验收结论」与第 12 节；原多人模式独立 A/B 要求已按 PR #29 单人规则调整 |
 
 
@@ -290,7 +295,7 @@ spring.lifecycle.timeout-per-shutdown-phase >= 对应阶段的最坏已验收耗
 | `peakOps` | `1000 ops/s` | 统计窗口 `60s`；峰值预算含客户端/内部重试、组件内部命令及故障恢复期的命令放大余量约 20%。在 `qualifiedSinglePodOps` 实测复核前，入口流量需按 `RA-04` 保守限流 | David Wu 2026-12-31 批准；预生产 curl 探针观测见 `go15-go09-go07-evidence.json`（仅作观测不作上限结论） |
 | `targetUtilization` | `0.6`（CPU 目标利用率 60%） | 以应用容器 CPU limit（当前预生产 `limits.cpu=1`）稳态利用率 ≤0.6 core 为预算基准，预留 40% 余量给 GC、突发、连接建立与测量误差；告警红线按第 7.1 节 | David Wu 2026-12-31 批准；app limit 来源 `app-resources-affinity.txt` |
 | 故障余量 `L` | `L = 1`（可承受损失 `1` 个应用 Pod 后仍满足同一目标） | 应用副本数按 `pods = ceil(peakOps / (qualifiedSinglePodOps * targetUtilization))` 计算后至少取 `pods + 1`；当前预生产 2 副本（均带 `podAntiAffinity` 跨节点分布）作为下限。`L` 指损失 Pod 个数，与压测时间负载曲线分开 | David Wu 2026-12-31 批准；`app-resources-affinity.txt`（hostname 级 required podAntiAffinity） |
-| SLO / 延迟目标 | 可用性 `99.9%`（按月）；正常业务命令读 `P99 ≤ 10ms`、写 `P99 ≤ 20ms`、`P99.9 ≤ 50ms`；非预期错误率 `≤ 0.1%` | 测量对象为正常业务 `GET`/`SET`/短 Pipeline 命令；**排除**故意注入的 `/api/slow`、预期内的限流（`ER-RATE-001`）与容量背压（`ER-BP-002`）拒绝。当前客户端 `command-timeout=3s` 是最坏截断上界 | David Wu 2026-12-31 批准；命令指标目录见 `docs/meter-catalog.md` |
+| SLO / 延迟目标 | 可用性 `99.9%`（按月）；正常业务命令读 `P99 ≤ 10ms`、写 `P99 ≤ 20ms`、`P99.9 ≤ 50ms`；非预期错误率 `≤ 0.1%` | 测量对象为正常业务 `GET`/`SET`/短 Pipeline 命令；**排除**故意注入的 `/api/slow`、预期内的限流（`ER-RATE-001`）与容量背压（`ER-BP-002`）拒绝。当前客户端 `command-timeout=3s` 是最坏截断上界 | David Wu 2026-12-31 批准；命令指标目录见 `docs/operations/metrics-catalog.md` |
 | 业务负载混合曲线与参数 | 读 `GET` 85% / 写 `SET` 10% / 短 Pipeline（批 20）5%；key `16–32B`、value `64B–1KB`、TTL `60–300s`、热 key 偏斜 `Zipf α≈0.8`；压测时间曲线为稳态 10m → 峰值 10m → 单 Pod 损失窗 → 恢复观察 10m | Pub/Sub 与阻塞命令作为独立场景单独记录，不混入上述 `peakOps`；非幂等写不在超时后自动盲重试 | David Wu 2026-12-31 批准 |
 | GO-07 六项超时参数审批 | `connect-timeout=1s`、`command-timeout=3s`、`pool.max-wait=1s`、`capacity.pipeline-deadline=2s`、`health-check.probe-timeout=500ms` / `cache-ttl=500ms`、`shutdown.drain-timeout=20s`（`aux` 实例 `30s`） | **业务层约束**：调用方阻塞命令超时参数（如 `blockingPop(timeoutMs)`）必须设置 `≤ 2000ms`，不得大于 `command-timeout=3s`（实测 15000ms 请求在约 3.13s 被 Lettuce 3s 命令超时截断） | David Wu 2026-12-31 批准；`go07-blocking-pool-saturation.json`、`go07-blocking-exception-headers.txt` |
 | `RPO` / `RTO` | `RPO ≤ 1s`；`RTO ≤ 60s` | 依据 `appendonly yes` + `appendfsync everysec` 的最坏 1s 刷盘窗口：极端掉电/故障下理论最多丢失最后 1s 未刷盘写入，**不承诺异步复制 RPO=0**；要求零丢失的业务写必须由调用方显式使用 `WAIT`（本次演练 `WAIT 2` 场景切主未丢失已确认写）。恢复时间预算从故障确认到客户端读写恢复 ≤60s（实测隔离备份恢复 0.912s、Sentinel 切主观测 35.4s） | David Wu 2026-12-31 批准；`go11-backup-restore-rpo-rto.json`、`post-fix/go08-go16-postfix-verification.json` |

@@ -1,12 +1,17 @@
-# 从 Spring Data Redis / Jedis 迁移
+---
+title: 迁移指南
+description: 从其他 Redis 客户端或 Boot 2/3 迁移到 easy-redis 2.x 的步骤与契约差异
+---
+
+# 迁移指南
 
 本文面向已有 Spring Data Redis（`RedisTemplate`、`StringRedisTemplate`）或 Jedis 调用方的渐进迁移。easy-redis 提供自有 API、连接工厂、KeyCodec、自描述序列化、容量治理和组件协议，**不是 `RedisConnectionFactory` 或 Jedis 的 drop-in 替换**。先盘点业务语义，再按 expand → 双跑 → 灰度 → contract 推进，不以替换 import 或一次空库启动作为迁移完成。
 
-配套可执行示例见 [`examples/migration`](../examples/migration/README.md)：它用 `StringRedisTemplate` 读取旧 raw String 与 PTTL，经应用转换后用 `EasyRedisClient` 写入**独立新 namespace**，并验证新值、TTL 和旧源不变。它不是通用数据搬迁工具。
+配套可执行示例见 [`examples/migration`](../../examples/migration/README.md)：它用 `StringRedisTemplate` 读取旧 raw String 与 PTTL，经应用转换后用 `EasyRedisClient` 写入**独立新 namespace**，并验证新值、TTL 和旧源不变。它不是通用数据搬迁工具。
 
 ## 0. Boot 2 / Boot 3 → Boot 4（2.0，可选迁移，ADR-30）
 
-自 2.0.0 起，**Spring Boot 2.7.18 / 3.5.16 / 4.2.0 三条独立 starter 均纳入发布和维护范围**。Boot 4.2.0 / Java 17 是新项目推荐线，但 Boot 2/3 用户无需为了继续使用 easy-redis 2.x 而强制迁移；继续使用对应发布线时，仍需遵守其精确版本、JDK 和依赖认证边界，并关注[维护政策](maintenance.md)与[已知漏洞](security/known-vulnerabilities.md)中的剩余风险。
+自 2.0.0 起，**Spring Boot 2.7.18 / 3.5.16 / 4.2.0 三条独立 starter 均纳入发布和维护范围**。Boot 4.2.0 / Java 17 是新项目推荐线，但 Boot 2/3 用户无需为了继续使用 easy-redis 2.x 而强制迁移；继续使用对应发布线时，仍需遵守其精确版本、JDK 和依赖认证边界，并关注[维护政策](../development/maintenance.md)与[已知漏洞](../security/known-vulnerabilities.md)中的剩余风险。
 
 只有在项目自身决定升级 Spring Boot 时，才按本节迁移。上游 Boot 2.7 / 3.5 的公开支持状态与本项目是否发布对应 starter 是两件事：本项目不购买商业支持，优先采用公开兼容安全补丁；无公开补丁时按依赖移除、可选能力隔离、可审计源码修复和剩余风险披露逐项处置，不以 VEX 或缩减发布物冒充漏洞清零。
 
@@ -27,12 +32,12 @@
 
 **兼容性说明（数据不动，客户端换壳）：**
 
-- `easyredis.*` 配置 key、默认值与校验语义保持不变，以[配置全集](config.md)为准；Boot 4 的配置元数据与 Boot 3 一致。
+- `easyredis.*` 配置 key、默认值与校验语义保持不变，以[配置全集](../configuration/index.md)为准；Boot 4 的配置元数据与 Boot 3 一致。
 - Redis 中的数据无需搬迁：序列化 envelope 沿用既有 Jackson2 格式，已与 Boot 4 自带的 Jackson3 验证共存；`TypeRef`/序列化升级仍按[序列化迁移指南](serializer-migration.md)独立执行。
 - Core 公共 API、锁/限流/幂等/Bloom/缓存组件语义不变；变化集中在 Spring 装配壳（Framework 7 的 Health、Observation、Security、Web Server 适配）。
 - 回滚 = 换回旧 starter + 旧 Boot 基线；Redis 数据无格式变化，可直接回退。回滚到 Boot 2/3 后仍属于对应 2.x 发布线，但必须遵守其认证边界，并重新核对上游 EOL 依赖和本项目披露的剩余风险。
 
-**尚未覆盖**：Boot 4.0/4.1、其他 JDK、native-image、Linux/预生产滚动升级未认证（见[已知限制](limitations.md)）。
+**尚未覆盖**：Boot 4.0/4.1、其他 JDK、native-image、Linux/预生产滚动升级未认证（见[已知限制](../introduction/limitations.md)）。
 
 ## 1. 先盘点，不直接换客户端
 
@@ -65,7 +70,7 @@
 | `ScanOptions` + cursor | `client.scan().scan(ScanRequest)` | 使用有 idle/绝对寿命的 `ScanSession`；Cluster 复合游标可能重复，拓扑换代需恢复策略 |
 | `RedisConnectionFactory` / `RedisConnection` | `EasyRedisConnectionFactory` 是内部传输 SPI | 包名和契约不同，不能注入到 Spring Data 的 template；两套客户端在双跑期各自管理连接 |
 
-完整支持边界以[设计基线 §8](design.md)和[组件指南](components.md)为准；不存在的方法不能通过通用 `execute` 绕过安全和容量约束。
+完整支持边界以[设计基线 §8](../introduction/overview.md)和[组件指南](../introduction/overview.md)为准；不存在的方法不能通过通用 `execute` 绕过安全和容量约束。
 
 ### 2.2 Jedis
 
@@ -118,7 +123,7 @@ Spring/Jedis 的 `PTTL=-2` 表示缺失、`-1` 表示存在但无过期；easy-r
 | 把整个 Pipeline/事务视为成功或全回滚 | 逐条处理 outcome；Pipeline 不原子，Redis 事务不回滚已执行命令，跨 slot 分组不具有全局原子性 |
 | 只根据同步返回值判断组件完成 | 异步操作不自动重试；锁 LOST、幂等 UNKNOWN、Pub/Sub 丢失窗口必须按组件契约补偿 |
 | 应用无限等待阻塞命令或后台任务 | 配置有界 deadline、连接/等待者/队列容量；停机时 drain，无法确认的结果进入对账 |
-| 通过连接工厂更换期待配置立即生效 | 拓扑、key-prefix、serializer、credentials 等不可热改；只使用[热更新白名单](config.md)，其余走受控滚动重启 |
+| 通过连接工厂更换期待配置立即生效 | 拓扑、key-prefix、serializer、credentials 等不可热改；只使用[热更新白名单](../configuration/index.md)，其余走受控滚动重启 |
 
 应用必须定义业务幂等键、唯一约束、fencing 和权威读取。特别是锁：新会话获得锁不代表旧 LOST 会话的副作用已撤销。
 
@@ -130,11 +135,11 @@ Spring/Jedis 的 `PTTL=-2` 表示缺失、`-1` 表示存在但无过期；easy-r
 - 两套 client 不共享锁、事务、WATCH、连接状态或 serializer。即使指向同一 Redis，也不要把一边的 `MULTI` 与另一边命令拼成原子操作。
 - 新旧写同一逻辑数据时，必须有**单一权威写者**、写冻结、受控双写或带版本/fencing 的冲突协议。简单“先写旧再写新”在第二步失败时会产生分叉，必须记录并对账。
 - 旧读新写只在旧 reader 已证明能读新 wire format 时允许；默认 envelope 通常不满足。需要回滚时优先保留独立旧源，或在写屏障下做经过验证的降格式迁移。
-- 先停止新流量，再关闭新 client，最后按迁移阶段关闭旧 client；不要由应用重复关闭 Boot 管理的共享资源。发布/停机遵循[生产运行手册](production.md)。
+- 先停止新流量，再关闭新 client，最后按迁移阶段关闭旧 client；不要由应用重复关闭 Boot 管理的共享资源。发布/停机遵循[生产运行手册](../release/production-checklist.md)。
 
 ## 6. 渐进切流步骤
 
-1. **基线与冻结**：固定旧版本、配置、物理 key/serializer 清单、非空数据集和错误/延迟基线；完成[上线 checklist](production.md)。
+1. **基线与冻结**：固定旧版本、配置、物理 key/serializer 清单、非空数据集和错误/延迟基线；完成[上线 checklist](../release/production-checklist.md)。
 2. **Expand**：部署只新增 easy-redis reader/适配层的构建，先不写新格式；用静态 fixture 与真实旧数据分别验证。独立新 namespace 不得覆盖旧源。
 3. **离线/受控回填**：有界 SCAN、限速、TTL 保留、业务去重和失败清单；转换后的新 key 做数量、类型、值、TTL 抽样和全量对账。SCAN 可能重复，不能把重复当错误。
 4. **双跑**：启用明确的新旧读顺序与权威写策略，记录旧源命中、新源命中、格式拒绝、回源、UNKNOWN 和分叉；限制回填与在线流量总预算。
@@ -157,7 +162,7 @@ Spring/Jedis 的 `PTTL=-2` 表示缺失、`-1` 表示存在但无过期；easy-r
 
 ## 8. 可执行示例的边界
 
-[`examples/migration`](../examples/migration/README.md) 固定演示 raw String → easy-redis envelope 的应用转换，使用不同前缀避免双写冲突。生产扩展它时仍需补充：
+[`examples/migration`](../../examples/migration/README.md) 固定演示 raw String → easy-redis envelope 的应用转换，使用不同前缀避免双写冲突。生产扩展它时仍需补充：
 
 - 实际 key 发现、限量回填、并发写协调和断点续跑；
 - 每类业务的显式类型转换与未知格式拒绝；

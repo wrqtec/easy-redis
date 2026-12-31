@@ -19,7 +19,8 @@ package io.github.easyredis.core.metrics;
  * Versioned catalog of every meter this library publishes. Meter names and tag keys are a
  * public, stable contract: they are never renamed in a patch or minor release, only
  * extended. The human-readable catalog with semantics and compatibility policy lives in
- * {@code docs/meter-catalog.md} and is versioned together with these constants.
+ * {@code docs/operations/metrics-catalog.md} and is versioned together with these
+ * constants.
  *
  * <p>
  * Tag cardinality is bounded by construction: tags come only from the fixed whitelist

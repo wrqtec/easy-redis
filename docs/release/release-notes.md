@@ -1,4 +1,9 @@
-# v2.0.0 Release Notes（草案）
+---
+title: Release Notes（2.0.0）
+description: 2.0.0 新特性、兼容说明、依赖基线与发布验证摘要
+---
+
+# Release Notes（2.0.0）
 
 > **状态：DRAFT / RC NO-GO / 未发布。** 本文是发布内容准备稿，不是正式公告、风险接受记录或发布授权。当前 Maven 版本仍为 `2.0.0-SNAPSHOT`；真实 groupId、GitHub Owner、Central namespace、签名、staging 和最终制品校验值均未确认。
 >
@@ -24,12 +29,12 @@
 | 升级与回滚 | `9180b2a… → 5b34bdc…` 的统一不可变验收已通过：Boot 2 Standalone 三阶段、Boot 3 Standalone/Sentinel/Cluster 五阶段，覆盖双向读写、缓存/Bloom、配置 expand-contract 和全新旧 JVM 回滚 | 不替代正式 v1/v2 release、Linux 或预生产滚动升级 |
 | 可复现构建 | 当前 ER-528 工作区：`verify-reproducible.sh` 最终 `PASS: 78 artifacts are byte-for-byte reproducible.`；历史 `5b34bdc…` 另有 129 制品双构建证据 | 不替代跨平台、真实签名或 staging 验证 |
 
-完整支持范围和语义边界以[已知限制](limitations.md)、[部署指南](deployment.md)、[配置全集](config.md)和 [Boot 4 评估](boot4-evaluation.md)为准。
+完整支持范围和语义边界以[已知限制](../introduction/limitations.md)、[部署指南](../operations/deployment.md)、[配置全集](../configuration/index.md)和 Boot 4 评估为准。
 
 ## 升级与迁移
 
-- 新接入或从其他客户端迁移，先阅读[快速开始](quickstart.md)与 [Spring Data Redis/Jedis 迁移指南](migration.md)。
-- 序列化 envelope、普通文本、Fastjson2 和 Kryo 不能直接互换；按[序列化迁移指南](serializer-migration.md)执行双读、灰度、回滚和清理。
+- 新接入或从其他客户端迁移，先阅读[快速开始](../getting-started/quickstart.md)与 [Spring Data Redis/Jedis 迁移指南](../features/migration.md)。
+- 序列化 envelope、普通文本、Fastjson2 和 Kryo 不能直接互换；按[序列化迁移指南](../features/serializer-migration.md)执行双读、灰度、回滚和清理。
 - 锁、幂等、限流和 Bloom 的正确性 keyspace 必须独立于可驱逐业务缓存，并使用 `noeviction`。
 - 跨进程缓存只承诺文档声明的最终一致性；需要旧值防护时显式使用 versioned 模式、currentVersion 和 tombstone。
 - 当前没有正式 v1/v2 发布制品，因此不得把 Git revision 兼容测试写成已发布版本之间的升级承诺。
@@ -46,7 +51,7 @@
 6. 当前 33 项目全 reactor JDK 17 `clean install`（未加 quality）与 20 项目 `-Pquality,release-artifacts clean verify` 全部 SUCCESS；完整 SBOM 168 components，官方 CycloneDX 1.6 schema/invariants PASS，许可证 169/169 PASS；可复现验证最终为 `PASS: 78 artifacts are byte-for-byte reproducible.`。
 7. API compatibility 已执行 exit 0，为首版 `BOOTSTRAP: Revapi NOT RUN`，不是跨版本 Revapi PASS；`verify-failure-matrix.sh boot` PASS（3 real test reports），Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test、0 failure/error/skipped。当前候选完整 Docker 与 24 小时 soak 已通过，但正式性能矩阵三次均未通过 `sync-1/64` 的 5% 开销门槛：第一次吞吐 0.259% / p50 5.598%，第二次吞吐 48.872% / p50 44.599%，第三次吞吐 5.387% / p50 2.293%；任一指标达到 5% 即失败，必须在干净 CI runner 重跑。ER-528 本地实施与验收已完成，但不等同发布 GO；ER-510 仍因真实签名/Central staging 等未执行不能销账，ER-520/RC 仍因上述硬门禁、外部治理与预生产未完成而保持 NO-GO。
 
-漏洞精确清单和证据见[已知漏洞与处置](security/known-vulnerabilities.md)，门禁状态见[发布检查单](release.md)，生产签收项见[生产运行手册](production.md)。
+漏洞精确清单和证据见[已知漏洞与处置](../security/known-vulnerabilities.md)，门禁状态见[发布检查单](guide.md)，生产签收项见[生产运行手册](production-checklist.md)。
 
 ## 制品与校验信息
 

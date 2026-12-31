@@ -1,9 +1,12 @@
-# 快速开始（v0.1）
+---
+title: 快速开始
+description: 在 Spring Boot 2.7 / 3.x / 4.x 中快速接入 easy-redis 并完成第一次读写
+---
 
-目标：十分钟左右在 Spring Boot 4.2.0 推荐线应用里完成第一次读写，并了解多实例与 Pub/Sub 接线。Boot 2.7.18 / 3.5.16 也是 2.x 发布线，差异见文末；选择迁移到 Boot 4 时见 [migration.md](migration.md) 第 0 节。
+# 快速开始
 
-> **占位坐标提醒**：发布坐标仍是开发占位 `io.github.easyredis`，版本 `2.0.0-SNAPSHOT`；本文示例中的坐标在真实发布时替换为真实 Owner 坐标（见 [release.md](release.md)）。
->
+目标：十分钟左右在 Spring Boot 4.2.0 推荐线应用里完成第一次读写，并了解多实例与 Pub/Sub 接线。Boot 2.7.18 / 3.5.16 也是 2.x 发布线，差异见文末；选择迁移到 Boot 4 时见 [迁移指南](../features/migration.md) 第 0 节。
+
 > **前置**：JDK 17+（Boot 4 推荐线）；Boot 3.5.16 同为 JDK 17、Boot 2.7.18 为 JDK 8+；一个可连的 Redis（本地 `127.0.0.1:6379` 即可，standalone 模式）。
 
 ## 1. 引入依赖（Spring Boot 4.2.0，推荐线）
@@ -12,9 +15,9 @@
 <dependencyManagement>
     <dependencies>
         <dependency>
-            <groupId>io.github.easyredis</groupId>
+            <groupId>io.github.wrqtec</groupId>
             <artifactId>easy-redis-bom</artifactId>
-            <version>2.0.0-SNAPSHOT</version>
+            <version>2.0.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -23,13 +26,13 @@
 
 <dependencies>
     <dependency>
-        <groupId>io.github.easyredis</groupId>
+        <groupId>io.github.wrqtec</groupId>
         <artifactId>easy-redis-spring-boot4-starter</artifactId>
     </dependency>
 </dependencies>
 ```
 
-Starter 已传递 `easy-redis-core` 与默认序列化器 `easy-redis-serializer-jackson`（替换序列化器见第 5 节）。Boot 3.5.16 / 2.7.18 的 starter（`easy-redis-spring-boot3-starter` / `easy-redis-spring-boot2-starter`）同属 2.x 发布与维护范围（ADR-30），通过同一 BOM 管理版本；Boot 4 推荐但不强制迁移。不要同时引入多个 Boot starter。
+Starter 已传递 `easy-redis-core` 与默认序列化器 `easy-redis-serializer-jackson`（替换序列化器见第 5 节）。Boot 3.5.16 / 2.7.18 的 starter（`easy-redis-spring-boot3-starter` / `easy-redis-spring-boot2-starter`）同属 2.x 发布与维护范围，通过同一 BOM 管理版本；Boot 4 推荐但不强制迁移。不要同时引入多个 Boot starter。
 
 ## 2. 最小配置
 
@@ -42,7 +45,7 @@ easy:
     nodes: 127.0.0.1:6379
 ```
 
-只有这两个键是起步必需的；`mode` 省略时默认 `standalone`。全部属性（默认值、取值范围、脱敏规则）见 [config.md](config.md)。
+只有这两个键是起步必需的；`mode` 省略时默认 `standalone`。全部属性（默认值、取值范围、脱敏规则）见 [配置参考](../configuration/index.md)。
 
 ## 3. 第一次读写
 
@@ -101,7 +104,7 @@ easy:
 - 单实例定制：用 `@EasyRedisInstance("session")` 限定符声明实例级 `EasyRedisSerializer` bean。
 - 类路径上没有任何序列化器时启动 fail fast，并提示添加序列化模块（`EasyRedisClientFactoryBean`）。
 
-注意：设计文档中的 `serializer: jackson` 示意行**不是**有效配置键，v0.1 没有该属性。
+注意：`serializer: jackson` 不是有效配置键，更换序列化器应通过依赖和 `EasyRedisSerializer` Bean。
 
 ## 6. Pub/Sub：`@RedisListener`
 
@@ -136,7 +139,7 @@ management:
           include: readinessState,easyRedis
 ```
 
-关键实例（`critical=true`，默认）探活 `DOWN`/`UNKNOWN` 时 readiness 返回 503；`DEGRADED` 或非关键实例失败保持 200。easy-redis 不会自动加入任何 health group。排查路径见 [observability/runbook.md](observability/runbook.md)。
+关键实例（`critical=true`，默认）探活 `DOWN`/`UNKNOWN` 时 readiness 返回 503；`DEGRADED` 或非关键实例失败保持 200。easy-redis 不会自动加入任何 health group。排查路径见 [observability/runbook.md](../observability/runbook.md)。
 
 ## 8. Spring Boot 版本差异
 
@@ -148,7 +151,7 @@ management:
 | 装配注册 | `@AutoConfiguration` + `AutoConfiguration.imports` | 同左 | `@Configuration` + `META-INF/spring.factories` |
 | 配置键 | 完全相同（同一 `easy.redis` 树、`EasyRedisSpec` 绑定） | 相同 | 相同 |
 
-用法（配置、注入、`@RedisListener`、多实例）三条线一致。Boot 4 只认证 **4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE** 的独立 starter 组合；Boot 2/3/4 starter 互斥，不能通过混用 starter 或只覆盖一个版本属性升级（见 [limitations.md](limitations.md)）。三条线均纳入 2.x 发布与维护范围（ADR-30），Boot 4 推荐但不强制迁移；当前 ER-528 复验未完成，2.0.0 尚未发布 GA。
+用法（配置、注入、`@RedisListener`、多实例）三条线一致。Boot 4 只认证 **4.2.0 / Java 17 / Lettuce 7.8.0.RELEASE** 的独立 starter 组合；Boot 2/3/4 starter 互斥，不能通过混用 starter 或只覆盖一个版本属性升级（见 [限制说明](../introduction/limitations.md)）。三条线均纳入 2.x 发布与维护范围（ADR-30），Boot 4 推荐但不强制迁移；2.0.0 的发布与维护窗口以正式制品在 Maven Central 公开可用为准。
 
 ## 9. 可运行示例
 
@@ -162,13 +165,13 @@ management:
 ./mvnw --batch-mode --no-transfer-progress -Pquality,docker-verify clean verify
 ```
 
-- [simplest](../examples/simplest)：最小 Boot 3 客户端与 String/JSON。
-- [named-multi-instance](../examples/named-multi-instance)：命名实例、限定符和 Primary。
-- [pubsub](../examples/pubsub)：Pub/Sub 在线发布订阅。
-- [pipeline](../examples/pipeline)：批量命令及完全解析结果。
-- [components](../examples/components/README.md)：锁、限流、幂等、Bloom、Cache 的真实调用和断言。
-- [graceful-shutdown](../examples/graceful-shutdown)：优雅退出。
+- [simplest](../../examples/simplest)：最小 Boot 3 客户端与 String/JSON。
+- [named-multi-instance](../../examples/named-multi-instance)：命名实例、限定符和 Primary。
+- [pubsub](../../examples/pubsub)：Pub/Sub 在线发布订阅。
+- [pipeline](../../examples/pipeline)：批量命令及完全解析结果。
+- [components](../../examples/components/README.md)：锁、限流、幂等、Bloom、Cache 的真实调用和断言。
+- [graceful-shutdown](../../examples/graceful-shutdown)：优雅退出。
 
 Cluster 示例目前只验证装配；真实 Cluster CRUD 由 core 的 `ClusterCoreClientContractIT` 覆盖，不要把示例 wiring 测试称为完整 Cluster 功能验收。文档中的 Java 短片段不是独立编译门禁；上述真实 Java 示例源码由 Maven 编译和测试。
 
-更多配置见 [配置参考](config.md)，组件语义见 [组件指南](components.md)，生产部署见 [部署指南](deployment.md)，异常定位见 [排障指南](troubleshooting.md)。
+更多配置见 [配置参考](../configuration/index.md)，组件语义见 [组件指南](../introduction/overview.md)，生产部署见 [部署指南](../operations/deployment.md)，异常定位见 [排障指南](../operations/troubleshooting.md)。

@@ -57,7 +57,7 @@ class EasyRedisFailureAnalyzerTests {
 		assertThat(analysis).isNotNull();
 		assertThat(analysis.getDescription()).contains("ER-CFG-005");
 		assertThat(analysis.getAction()).contains("sentinel.master");
-		assertThat(analysis.getAction()).contains("docs/design.md");
+		assertThat(analysis.getAction()).contains("docs/configuration/index.md");
 	}
 
 	@Test

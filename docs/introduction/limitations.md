@@ -1,14 +1,19 @@
-# 限制说明（2.0.0-SNAPSHOT / M5 真实状态）
+---
+title: 限制说明
+description: easy-redis 在平台版本、事务、SCAN、Pub/Sub 与一致性方面的真实边界
+---
 
-本页只写代码与设计核对过的真实限制，不夸大也不隐瞒。每条尽量给出处。配置全集见 [config.md](config.md)。
+# 限制说明
+
+本页只写代码与设计核对过的真实限制，不夸大也不隐瞒。每条尽量给出处。配置全集见 [配置参考](../configuration/index.md)。
 
 ## 平台与版本
 
 | 项 | 限制 | 出处 |
 |---|---|---|
-| Spring Boot | 只认证 Boot 2.7.18 / 3.5.16 / 4.2.0 的独立 starter；Boot 4 不外推到其他 4.x minor。Boot 2/3/4 starter 互斥，错误组合在自动发现、公开入口和 AOT 路径明确失败并给出迁移指引 | design.md 2 节 / ADR-28 |
-| JDK | Core、Boot 2.7 装配：Java 8+；Boot 3/4 装配与示例：Java 17+；Boot 4.2.0 本轮以 JDK 17 为认证基线，CI 附加 JDK 21 / 25 | design.md 2 节 |
-| Redis 服务端 | 兼容矩阵按 Redis 5 / 6 / 7 / 8 分线实测；`username` + `password`（ACL）需 Redis 6+，Redis 5 仅支持 password；Boot 2.7 + Redis 5/6 标 legacy，主线 Boot 3/4 + Redis 7/8 | design.md 8.1 / 19.6 |
+| Spring Boot | 只认证 Boot 2.7.18 / 3.5.16 / 4.2.0 的独立 starter；Boot 4 不外推到其他 4.x minor。Boot 2/3/4 starter 互斥，错误组合在自动发现、公开入口和 AOT 路径明确失败并给出迁移指引 | 版本认证矩阵 |
+| JDK | Core、Boot 2.7 装配：Java 8+；Boot 3/4 装配与示例：Java 17+；Boot 4.2.0 本轮以 JDK 17 为认证基线，CI 附加 JDK 21 / 25 | 版本认证矩阵 |
+| Redis 服务端 | 兼容矩阵按 Redis 5 / 6 / 7 / 8 分线实测；`username` + `password`（ACL）需 Redis 6+，Redis 5 仅支持 password；Boot 2.7 + Redis 5/6 标 legacy，主线 Boot 3/4 + Redis 7/8 | Redis 版本矩阵测试 |
 | Lettuce | Boot 2/3 默认继续使用 6.1.10.RELEASE / Netty 4.1.137.Final；Boot 4.2.0 consumer 使用 7.8.0.RELEASE / Netty 4.2.20.Final。其他版本、Boot 2/3 starter 的 7.8 端到端组合及任意 Lettuce 7.x 均未认证 | build.md 的 Lettuce 双版本核心兼容 / ER-526 |
 
 ## 事务（MULTI/EXEC）
@@ -23,7 +28,7 @@
 - `KEYS` 永不提供，枚举只能走 `scan()`/`resume()`（`ScanOps` Javadoc）。
 - **Cluster 扫描逐 master 顺序扇出**，由 `CompositeScanCursor` 串联：key 在节点间迁移期间**可能重复返回**；replica 永不参与扫描。
 - 会话有 idle（默认 30 秒）与绝对（默认 10 分钟）生命周期，过期后须从最近 `cursor()` 快照 `resume()`；**拓扑变更会使旧 epoch 的会话失效并 fail fast**（`StaleScanCursorException`），绝不静默从残缺键空间继续。
-- v0.1 只有同步游标式会话：core `ops` 包的扫描 API 只有 `ScanOps.scan(ScanRequest)` / `resume(CompositeScanCursor)`，没有持续流式 `ScanStream` 类型。
+- 当前仅提供同步游标式会话：core `ops` 包的扫描 API 只有 `ScanOps.scan(ScanRequest)` / `resume(CompositeScanCursor)`，没有持续流式 `ScanStream` 类型。
 
 ## Pub/Sub 与 `@RedisListener`
 
@@ -49,12 +54,12 @@
 
 - **没有 `easy.redis.serializer` 配置键**：序列化器由 bean/SPI 决定（starter 默认 Jackson；声明全局 `EasyRedisSerializer` bean 覆盖；实例级用 `@EasyRedisInstance` 限定符）。配置和设计示例不得写入这个不存在的属性。
 - Kryo 序列化器**必须显式注册类**（`KryoEasyRedisSerializer.builder().register(...)`），不存在「零配置通用 Kryo」。
-- **任意 EVAL 默认关闭**（`scripting.allow-arbitrary-eval=false`）：业务连接只执行预注册审核脚本的 `EVALSHA`；部署方不给运行时脚本管理权限时 `NOSCRIPT` 直接抛 `ScriptUnavailableException`，不会用业务连接偷偷回退任意 EVAL（design.md 13 / ADR-24）。
+- **任意 EVAL 默认关闭**（`scripting.allow-arbitrary-eval=false`）：业务连接只执行预注册审核脚本的 `EVALSHA`；部署方不给运行时脚本管理权限时 `NOSCRIPT` 直接抛 `ScriptUnavailableException`，不会用业务连接偷偷回退任意 EVAL。
 
 ## 分布式锁
 
 - `LOST` 是协作式失效通知，不能强行中断仍在执行的业务线程；收到告警后业务必须停止访问被保护资源。固定租约不会续期，看门狗续期失败、续期发现服务端不再持有、管理器关闭或停机 drain 超时后的 scope 失效都会使会话进入 `LOST`。
-- **fencing 必须由被保护资源验证**：资源需要以原子操作拒绝小于等于已见最大代次的请求；仅记录 token、日志或监控不算防护。Redis 异步故障切换可能同时回滚锁与 fencing counter，因此 token **不是跨故障的绝对单调保证**；需要跨故障强互斥时应使用数据库、ZooKeeper、etcd 等资源侧方案。锁与启用中的 fencing keyspace 要求 `noeviction`（design.md 11.1）。
+- **fencing 必须由被保护资源验证**：资源需要以原子操作拒绝小于等于已见最大代次的请求；仅记录 token、日志或监控不算防护。Redis 异步故障切换可能同时回滚锁与 fencing counter，因此 token **不是跨故障的绝对单调保证**；需要跨故障强互斥时应使用数据库、ZooKeeper、etcd 等资源侧方案。锁与启用中的 fencing keyspace 要求 `noeviction`。
 - 真实 Sentinel 主从切换、Redis 进程崩溃和真实操作系统多进程竞争由 `easy-redis-lock` 的 `RedisLockFailureIT` 覆盖，仅在 `-Pdocker-verify` 下运行；Docker 不可用时测试 fail closed，绝不以 skip 或 mock 替代。这些用例不证明异步故障切换下 fencing 永不回滚。
 
 ## 限流
@@ -91,19 +96,19 @@
 ## 组件与功能边界
 
 - `easy-redis-cache` 已提供 Caffeine + Redis 引擎、普通 afterCommit 失效和 reconciler；`easy-redis-monitor` 已提供默认关闭、显式角色及 Web/Security 强制装配、独立 ACL/连接的 Standalone、Cluster、Sentinel 白名单采集器，以及只读 API 和本地 SPA。PROCESS_INSTANCE 趋势只属于单进程，不能冒充集群历史监控。
-- `easy-redis-lock`、`easy-redis-ratelimit`、`easy-redis-idempotency`、`easy-redis-bloom` 与 `easy-redis-cache` 均已提供程序化 API；锁、限流和幂等还提供 Boot 2.7/3 条件装配的注解入口。组件能力清单和可运行调用见 [components.md](components.md)。
+- `easy-redis-lock`、`easy-redis-ratelimit`、`easy-redis-idempotency`、`easy-redis-bloom` 与 `easy-redis-cache` 均已提供程序化 API；锁、限流和幂等还提供 Boot 2.7/3 条件装配的注解入口。组件能力清单和可运行调用见 [组件与功能概览](overview.md)。
 - 管理面（`EasyRedisAdminClient`）默认关闭（未启用时抛 `AdminOperationDisabledException`）；危险操作有独立护栏（`DangerousOperationException`）。
 - `examples/` 已包含 simplest、多实例、Pub/Sub、Pipeline、优雅退出和五组件真实 Redis 示例。Cluster 示例仅验证 wiring，真实 CRUD 由 core `ClusterCoreClientContractIT` 覆盖；示例测试不等同于完整生产部署验收。
 - TLS 的 keystore/truststore 四个 `easy.redis.tls.*-path` 属性仍为保留位：core 与 Boot 只消费 `enabled`/`verify-peer`，信任材料必须由运行 JVM 提供，公共 customizer 不暴露原生 Lettuce client（`TlsSpec` / `RedisUris`）。CA/PEM、mTLS、TLS 版本策略与真实 TLS 环境验收尚未交付。
 
 ## 配置热更新
 
-- 热更新只允许 [config.md §5](config.md) 列出的命令超时、连接池、慢日志和共享资源字段；其他字段 default-deny。非法候选返回 `FAILED` 并保留旧快照，不能通过一次刷新增删实例或改变 `primary-instance`。
+- 热更新只允许 [config.md §5](../configuration/index.md) 列出的命令超时、连接池、慢日志和共享资源字段；其他字段 default-deny。非法候选返回 `FAILED` 并保留旧快照，不能通过一次刷新增删实例或改变 `primary-instance`。
 - 当前共享资源切换只替换 `ClientResources` 管理代次，并按 lease 延迟释放旧资源；client/connection generation 路由、SCAN/Scope/PubSub 退役和有界回收已实现，仍须遵守旧 epoch 失效与 drain 边界，不能把刷新理解为无中断替换所有在途工作。
 - Boot 层每次刷新都从 Environment 完整重绑定并校验，而不是合并局部变更。Spring Cloud `EnvironmentChangeEvent` 桥接是可选的；没有 Spring Cloud 时需显式调用 `EasyRedisRefreshTrigger.refresh()`。
 
 ## 指标与观测边界
 
-- 指标目录 v5 的标签白名单只有 `instance` / `command` / `outcome` / `resource`（直方图再加 `le`），无 per-key、无 node 标签——cardinality 是有意的安全边界（[meter-catalog.md](meter-catalog.md)）。
+- 指标目录 v5 的标签白名单只有 `instance` / `command` / `outcome` / `resource`（直方图再加 `le`），无 per-key、无 node 标签——cardinality 是有意的安全边界（[指标目录](../operations/metrics-catalog.md)）。
 - Observation/Brave span 只导出白名单低基数属性。错误 span 的 `error` 仅保留异常类型名；原异常消息、key/value/channel 和原因链不会进入 Observation 或 span tag，抛给业务调用的原始异常不受此脱敏影响。
 - `read-preference` 的 `replica` / `prefer-replica` 在 standalone 模式被拒绝（`RedisSpec` Javadoc）。

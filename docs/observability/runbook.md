@@ -273,7 +273,7 @@ easy:
 
 - SPA 由 `ClientMetricsMonitor` 单进程采样，保留默认30分钟有界趋势；显示 `PROCESS_INSTANCE`、application、pod 和 scrapeTime。Counter/Timer 序列返回相邻样本 delta，并在 registry reset 时标记，Gauge 保留当前值。
 - SPA 的慢命令和热 key 来自本地 `SlowCommandLogger` 与 `HotKeyView`；热 key 只显示带密钥 HMAC，原始 key 不进入 REST、Prometheus 标签或日志。
-- Grafana 从 Prometheus 的较长留存和跨进程样本计算 rate、increase 和 `histogram_quantile`；它使用 `docs/meter-catalog.md` 中同一名称和标签白名单，不读取本地 SPA 趋势缓存。
+- Grafana 从 Prometheus 的较长留存和跨进程样本计算 rate、increase 和 `histogram_quantile`；它使用 `docs/operations/metrics-catalog.md` 中同一名称和标签白名单，不读取本地 SPA 趋势缓存。
 - 服务端 INFO/Cluster/Sentinel 快照由 `ServerMonitorGroup` 采集，是本地 REST DTO，不是另一套 Prometheus meter 定义；超时或字段缺失会显示 STALE/partial，不能当作零值。
 
 因此本地 SPA 适合进程内近期排障，Grafana 适合跨实例历史趋势。比较两者前先核对时间窗口、实例范围、scrapeTime 和聚合方式。
@@ -286,7 +286,7 @@ easy:
 - `easyredis_pubsub_resubscribe_gap_seconds` 只表示一次重建尝试耗时；success 近似已确认的中断窗口，failure 不能当成完整丢失窗口或丢消息条数。
 - `resource="scan"` 失效后必须用新游标重新扫描，旧游标跨代恢复会 fail-fast；`scope`/`other` 失效需要捕获新的 WorkToken。
 
-对应设计与真实故障验收见 `docs/design.md` 的 ER-331、ER-334 注记。
+对应故障验收与上线签收口径见 `docs/release/production-checklist.md`。
 
 ---
 

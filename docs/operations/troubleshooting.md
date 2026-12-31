@@ -1,8 +1,13 @@
+---
+title: 故障排查
+description: 连接、健康、锁、限流、幂等、缓存、序列化、Cluster 与超时故障排查
+---
+
 # 故障排查
 
 本文面向已经接入 easy-redis 的应用。先保存异常码、完整 cause chain、实例名、命令名、发生时间和业务流水号，再对照下文定位。日志只记录 key 的安全摘要，不记录密码、完整业务 key 或序列化正文。
 
-错误码以 [v1 错误码基线](../easy-redis-build-tests/src/test/resources/compatibility/error-codes-v1.txt) 为准；配置层级和默认值见[配置参考](config.md)，指标解释见[可观测性 runbook](observability/runbook.md)。
+错误码以 [v1 错误码基线](../../easy-redis-build-tests/src/test/resources/compatibility/error-codes-v1.txt) 为准；配置层级和默认值见[配置参考](../configuration/index.md)，指标解释见[可观测性 runbook](../observability/runbook.md)。
 
 ## 1. 先判断“失败”还是“结果未知”
 
@@ -121,7 +126,7 @@ LOST 表示当前 acquisition session 已不再拥有该锁，可能由 lease �
 - `ER-LOCK-008 CLOCK_DRIFT_DETECTED` 和续期/释放 UNKNOWN 必须按安全失败处理；不要忽略时钟回拨或漂移。
 - 中断、用法错误和关闭分别检查 `ER-LOCK-004`、`ER-LOCK-003`、`ER-LOCK-007`，不要将这些本地状态误报成 Redis 锁竞争。
 
-详细一致性边界见[限制说明](limitations.md)。
+详细一致性边界见[限制说明](../introduction/limitations.md)。
 
 ## 6. 限流：正常拒绝与 Redis 故障
 
@@ -145,7 +150,7 @@ LOST 表示当前 acquisition session 已不再拥有该锁，可能由 lease �
 6. 不要因 UNKNOWN 直接创建新 generation。新 generation 会改变派生状态，只有业务唯一约束能阻止重复副作用时才可按明确流程使用。
 7. `ER-IDEM-007 PROCESSING`、`ER-IDEM-008 ALREADY_COMPLETED`、`ER-IDEM-009 RESULT_INVALID` 分别表示处理中、已完成和结果无法恢复；用法、存储关闭、状态脚本与完成冲突则查看 `ER-IDEM-001/003/004/005`。
 
-幂等组件不承诺跨所有故障的绝对 exactly-once，完整边界见[限制说明](limitations.md)。
+幂等组件不承诺跨所有故障的绝对 exactly-once，完整边界见[限制说明](../introduction/limitations.md)。
 
 ## 8. 缓存 miss、Redis 错误与 L1 降级
 
@@ -208,7 +213,7 @@ Redis 故障**不会自动变成缓存 miss，也不会默认返回旧值**。�
 5. 保留 hash tag 会维持原子边界，但也把流量集中到同一 slot；拆 tag 会分散节点压力，同时失去多键原子性。先评估热点和一致性，再改 key 设计。
 6. Cluster 只能使用 database 0。若同时出现 `ER-CMD-015`，先恢复 topology，再处理业务 key 的 slot 问题。
 
-可参考[Cluster 示例](../examples/cluster/src/main/java/io/github/easyredis/example/cluster/ClusterDemo.java)。
+可参考[Cluster 示例](../../examples/cluster/src/main/java/io/github/easyredis/example/cluster/ClusterDemo.java)。
 
 ## 12. 超时、背压与资源耗尽
 

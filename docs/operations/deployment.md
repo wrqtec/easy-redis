@@ -1,6 +1,11 @@
-# 部署与运行指南
+---
+title: 部署指南
+description: Standalone、Sentinel、Cluster 与 Kubernetes 部署边界、容量与凭据轮换
+---
 
-本文说明 easy-redis 客户端在 Redis 不同拓扑及 Kubernetes 中的部署边界。示例均为 Spring Boot 的 `application.yml` 片段，完整键、默认值和动态更新范围见[配置参考](config.md)，健康与指标见[指标目录](meter-catalog.md)和[观测运行手册](observability/runbook.md)，设计依据见[设计基线](design.md)。上线签收、容量工作表、真实 Pod/SIGTERM 演练、凭据轮换与回滚统一按[企业生产运行手册](production.md)执行；`capacity.*` 默认值只是安全上界，不是生产容量、SLA 或 RTO/RPO。
+# 部署指南
+
+本文说明 easy-redis 客户端在 Redis 不同拓扑及 Kubernetes 中的部署边界。示例均为 Spring Boot 的 `application.yml` 片段，完整键、默认值和动态更新范围见[配置参考](../configuration/index.md)，健康与指标见[指标目录](metrics-catalog.md)和[观测运行手册](../observability/runbook.md)，设计依据见[设计基线](../introduction/overview.md)。上线签收、容量工作表、真实 Pod/SIGTERM 演练、凭据轮换与回滚统一按[企业生产运行手册](../release/production-checklist.md)执行；`capacity.*` 默认值只是安全上界，不是生产容量、SLA 或 RTO/RPO。
 
 <a id="er-513-deployment-scope"></a>
 ## 1. 部署范围与共同约定
@@ -8,7 +13,7 @@
 - `easy.redis.instances.<name>` 定义一个逻辑实例。`mode` 的有效值为 `standalone`、`master-replica`、`sentinel`、`cluster`；节点地址使用 `nodes`（Sentinel 使用 `sentinel.nodes`），格式为 `host:port` 或 `[IPv6]:port`。
 - `command-timeout` 是客户端命令超时，不等于服务端执行截止时间；`connect-timeout` 独立控制建连等待。按业务尾延迟和故障预算设置，不能把超时当作回滚。
 - 每个实例只配置当前模式允许的子树：Sentinel 配置 `sentinel`，Cluster 配置 `cluster`，其他模式不得混入这两个子树。生产密码使用 Secret 注入，示例占位符不代表已有 Secret。
-- 下例保留常用连接参数；容量、健康检查、优雅停机和 TLS 配置见后文及[安全配置](security.md)。
+- 下例保留常用连接参数；容量、健康检查、优雅停机和 TLS 配置见后文及[安全配置](../security/index.md)。
 
 <a id="er-513-deployment-modes"></a>
 ## 2. Redis 部署模式
@@ -61,7 +66,7 @@ easy:
         critical: true
 ```
 
-至少部署三个可互相通信且能访问数据节点的 Sentinel，并独立规划 Sentinel 与数据面网络、认证。真实故障测试证明同一客户端可在 kill master 后重新发现新主，但切换期间命令仍会失败，不能承诺零中断。Sentinel 控制面的 TLS 边界见[安全配置](security.md#er-513-security-tls)。
+至少部署三个可互相通信且能访问数据节点的 Sentinel，并独立规划 Sentinel 与数据面网络、认证。真实故障测试证明同一客户端可在 kill master 后重新发现新主，但切换期间命令仍会失败，不能承诺零中断。Sentinel 控制面的 TLS 边界见[安全配置](../security/index.md#3-tls-与-jvm-信任库)。
 
 ### 2.3 Cluster
 
@@ -206,20 +211,20 @@ easy:
 - **超时不是撤销**：命令超时或在途断连可能产生 `RESULT_UNKNOWN`，服务端也许已经执行。默认不重试；应用只能对幂等操作制定补偿或对账策略。
 - **复制不是持久化承诺**：Standalone/Sentinel/Cluster 的异步复制在故障转移时都可能丢失最近写入。
 - **拓扑能力不是业务原子性**：Sentinel failover 和 Cluster ASK/MOVED 恢复不消除故障窗口，也不把多键操作变成分布式事务。
-- easy-redis 不宣称提供 RedLock、消息队列（MQ）或分布式事务保证。锁、幂等和 PubSub 的约束见[设计基线](design.md)。
+- easy-redis 不宣称提供 RedLock、消息队列（MQ）或分布式事务保证。锁、幂等和 PubSub 的约束见[设计基线](../introduction/overview.md)。
 
 <a id="er-514-password-rotation"></a>
 ## 5. 凭据轮换
 
 `credentials.password` 不在热更新白名单内；即使开启 `easy.redis.refresh.generation-enabled`，Boot refresh 也会在调用任何 refresher 或建立候选 client 之前拒绝密码变化并保留旧快照。数据面、Sentinel 和 monitor-only 凭据必须分别轮换，不能把配置 generation 当作密码热切换或应用回滚。
 
-Redis 6+ 使用同一 ACL 用户的新旧密码重叠窗口：先追加新密码，滚动重启到新 Secret，确认所有旧 context/Job/额外副本退出，再撤销旧密码并验证旧凭据拒绝、新凭据持续可用。Redis 5 `requirepass` 没有双密码窗口，必须在批准的维护窗协调服务端与应用切换，不承诺零停机。完整步骤、证据和回退见[生产运行手册](production.md#5-凭据轮换)。
+Redis 6+ 使用同一 ACL 用户的新旧密码重叠窗口：先追加新密码，滚动重启到新 Secret，确认所有旧 context/Job/额外副本退出，再撤销旧密码并验证旧凭据拒绝、新凭据持续可用。Redis 5 `requirepass` 没有双密码窗口，必须在批准的维护窗协调服务端与应用切换，不承诺零停机。完整步骤、证据和回退见[生产运行手册](../release/production-checklist.md#5-凭据轮换)。
 
 `easy-redis-autoconfigure-boot3` 的 `EasyRedisRollingPasswordRotationIT` 在 `docker-verify` 下对真实 Standalone Redis 演练上述 ACL 顺序，包括旧新 context 并存、先关旧 context 再撤旧密码、撤后新 client 持续读写及旧密码 `WRONGPASS`。它只证明同构建、本地 Docker 的最小 ACL 流程，不替代 Kubernetes、Sentinel、跨版本或生产 Secret 系统验收。
 
 <a id="er-513-deployment-verification"></a>
 ## 6. 验收证据与上线检查
 
-真实 Redis 版本与部署矩阵见[发布与验收记录的 ER-500 条目](release.md)：JDK 17、Lettuce 6.1.10.RELEASE 下覆盖 Redis 5.0.14、6.2.14、7.4.2、8.0.3 及四种实际支持的拓扑，复现入口为 `scripts/verify-redis-compatibility.sh`。ER-501 故障矩阵另覆盖在途断连、超时已执行、背压恢复、停机 drain、Sentinel failover 和 Cluster 迁移；它们不包含 Proxy，也不冒充跨 AZ 物理分区或宿主机掉电验收。
+真实 Redis 版本与部署矩阵见[发布与验收记录的 ER-500 条目](../release/guide.md)：JDK 17、Lettuce 6.1.10.RELEASE 下覆盖 Redis 5.0.14、6.2.14、7.4.2、8.0.3 及四种实际支持的拓扑，复现入口为 `scripts/verify-redis-compatibility.sh`。ER-501 故障矩阵另覆盖在途断连、超时已执行、背压恢复、停机 drain、Sentinel failover 和 Cluster 迁移；它们不包含 Proxy，也不冒充跨 AZ 物理分区或宿主机掉电验收。
 
-ER-514 新增的是本地真实 ACL 轮换演练和可执行迁移适配示例，**没有完成真实预生产的 Pod 驱逐、Alertmanager 触达、目标容量、滚动升级或备份恢复签收**。上线前仍应在目标环境验证 DNS/公告地址、Service 与 NetworkPolicy、认证/TLS、节点和 Sentinel 故障、滚动升级、SIGTERM drain、容量拒绝及监控告警，并按[生产运行手册](production.md)保存可复核证据。
+ER-514 新增的是本地真实 ACL 轮换演练和可执行迁移适配示例，**没有完成真实预生产的 Pod 驱逐、Alertmanager 触达、目标容量、滚动升级或备份恢复签收**。上线前仍应在目标环境验证 DNS/公告地址、Service 与 NetworkPolicy、认证/TLS、节点和 Sentinel 故障、滚动升级、SIGTERM drain、容量拒绝及监控告警，并按[生产运行手册](../release/production-checklist.md)保存可复核证据。

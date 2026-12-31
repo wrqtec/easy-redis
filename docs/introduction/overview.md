@@ -1,6 +1,11 @@
-# 组件指南
+---
+title: 组件与功能概览
+description: 模块结构、EasyRedisClient、分布式组件与可观测性能力概览
+---
 
-本文介绍当前已交付的编程接口。`2.0.0-SNAPSHOT` 的公共 API、配置元数据和格式基线见 [兼容性说明](build.md#4-api-兼容基线)；真正跨版本升级验证属于 ER-512，尚未执行。
+# 组件与功能概览
+
+本文介绍当前已交付的编程接口。公共 API、配置元数据和格式基线见 [API 兼容基线](../development/build.md#4-api-兼容基线)，跨版本迁移步骤与兼容性差异见 [迁移指南](../features/migration.md)。
 
 ## 1. 使用方式与模块
 
@@ -17,7 +22,7 @@ Boot Starter 自动装配核心 `EasyRedisClient`，**不会自动创建锁、�
 | Redis + Caffeine 多级缓存 | `easy-redis-cache` | `MultiLevelCaches` |
 | 指标、慢命令、健康状态与优雅退出 | `easy-redis-core`、Boot Starter | Micrometer / Actuator / 生命周期回调 |
 
-[五组件完整示例](../examples/components/README.md) 是编译和真实 Redis 集成测试门禁的一部分。文档中的短代码只展示关键调用，运行方式、异常处理和结果断言以示例源码为准。
+[五组件完整示例](../../examples/components/README.md) 是编译和真实 Redis 集成测试门禁的一部分。文档中的短代码只展示关键调用，运行方式、异常处理和结果断言以示例源码为准。
 
 ## 2. 核心客户端
 
@@ -36,7 +41,7 @@ Optional<Customer> cached = client.strings().get("customer:42", Customer.class);
 - Lua 必须通过 `ScriptManager` 注册，普通 `execute` 使用业务值序列化；`executeRaw` 只接受原始标量/`byte[]` 参数并返回原始字节，供锁、限流等内部协议使用。
 - Cluster 多 key 操作受同 slot 校验约束，需要稳定的 `{hash-tag}`；结果未知的命令不会自动重放。
 
-可运行源码：[simplest](../examples/simplest)、[pipeline](../examples/pipeline)、[pubsub](../examples/pubsub)。
+可运行源码：[simplest](../../examples/simplest)、[pipeline](../../examples/pipeline)、[pubsub](../../examples/pubsub)。
 
 ## 3. 分布式锁
 
@@ -51,7 +56,7 @@ try (EasyRedisLock locks = EasyRedisLocks.create(client);
 - `Optional.empty()` 只表示服务器明确报告他人持有且等待窗口耗尽；连接故障和结果未知是异常，不等于未获得锁。
 - `LOST` 会话禁止继续重入；业务必须停止旧临界区并重新获取全新会话。固定租约、看门狗失败和关闭都会进入终态。
 - fencing token 可交给下游资源拒绝旧写者，但下游必须真正校验 token。本组件不是 RedLock，也不提供跨多个独立 Redis 的多数派安全证明。
-- 等待者有界；获取失败、订阅失败和看门狗注销都有明确回滚/恢复契约。生产调参与故障排查见 [排障指南](troubleshooting.md)。
+- 等待者有界；获取失败、订阅失败和看门狗注销都有明确回滚/恢复契约。生产调参与故障排查见 [排障指南](../operations/troubleshooting.md)。
 
 ## 4. 限流
 
@@ -87,7 +92,7 @@ IdempotencyClaim claim = store.acquire(request);
 - 组件不代替业务唯一约束、数据库事务或对下游副作用的幂等处理。
 - Boot 2/3/4 声明式幂等加入已有 Spring 事务时，业务方法先取得原返回值，幂等记录保持 `PROCESSING`；最外层事务成功提交后才写 `SUCCESS`。外层回滚不写成功，底层提交或 afterCommit 完成失败必须暴露 `COMMIT_UNKNOWN` 并按原 key 对账；不得把业务已返回解释为事务已提交。返回 PROCESSING 前还会确认本次事务回调确实执行且 afterCommit 已注册；外围事务的线程状态本身不能证明业务已运行，自定义事务适配器跳过回调时仍 fail-closed。
 
-完整 claim → complete → duplicate/result replay 见 [`ComponentsDemo`](../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。
+完整 claim → complete → duplicate/result replay 见 [`ComponentsDemo`](../../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。
 
 ## 6. Bloom 过滤器
 
@@ -101,7 +106,7 @@ try (BloomFilter filter = BloomFilters.open(client, "registered-users",
 
 - 使用 Redis 原生 Bitmap，不依赖 RedisBloom 服务端模块；`mightContain=true` 只表示可能存在，存在配置的误判率。
 - `mightContain=false` 是组件语义下的确定不存在，但调用方仍需考虑数据来源是否完整以及重建代际。
-- 重建通过状态持久化和 CAS 切换支持恢复；应结合 [监控指标](meter-catalog.md) 观察容量和重建状态。
+- 重建通过状态持久化和 CAS 切换支持恢复；应结合 [监控指标](../operations/metrics-catalog.md) 观察容量和重建状态。
 
 ## 7. 多级缓存
 
@@ -118,13 +123,13 @@ MultiLevelCache<String, Customer> cache = MultiLevelCaches.<String, Customer>bui
 - 自定义 null 缓存标记只能放在组件控制的 payload 中，禁止业务直接写相同协议键。
 - 可通过已存在的实例级配置启用防护；不要把 Cache 组件误认为 Spring Cache 注解实现。
 
-可运行示例：[五组件 Cache 调用](../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。
+可运行示例：[五组件 Cache 调用](../../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。
 
 ## 8. 可观测性与生命周期
 
-- 核心命令指标、慢命令、连接状态、组件指标与错误码见 [指标参考](meter-catalog.md)。
+- 核心命令指标、慢命令、连接状态、组件指标与错误码见 [指标参考](../operations/metrics-catalog.md)。
 - Boot 3 提供 Micrometer 和 Actuator 接线；不要把“已注册客户端”解释为 Redis 已连通，客户端首次命令才建立实际连接。
 - 优雅退出先拒绝新工作，再等待已接纳命令/锁会话等长生命周期工作收尾；超过 drain 窗口后作用域失效，后续命令 fail-fast。
-- 压测、故障注入和 24h soak 的已执行结果见 [发布验收记录](release.md)；示例测试通过不等于生产容量或高可用验收。
+- 压测、故障注入和 24h soak 的已执行结果见 [发布验收记录](../release/guide.md)；示例测试通过不等于生产容量或高可用验收。
 
-下一步：[部署指南](deployment.md) · [安全指南](security.md) · [排障指南](troubleshooting.md) · [FAQ](faq.md)。
+下一步：[部署指南](../operations/deployment.md) · [安全指南](../security/index.md) · [排障指南](../operations/troubleshooting.md) · [FAQ](../operations/faq.md)。

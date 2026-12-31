@@ -1,4 +1,9 @@
-# 指标目录（Meter Catalog）
+---
+title: 指标目录
+description: Micrometer 指标名称、标签白名单、Prometheus 导出格式与变更规则
+---
+
+# 指标目录
 
 **目录版本：v5**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
 
