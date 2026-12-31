@@ -94,6 +94,16 @@ published_modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$published_modules
 [[ -n "$published_modules" ]] || fail "published-module list is empty"
 printf 'API compatibility: current=%s, previous=%s:%s; Revapi is required.\n' \
   "$current_version" "$previous_group_id" "$previous_version"
+# CI compiles with `clean verify` (not `install`), so reactor dependencies are not yet
+# in ~/.m2. Install the publication closure without activating api-compatibility first
+# so Revapi can resolve unpublished upstream dependencies from the local repository,
+# then run Revapi on the published modules only (no -am below).
+./mvnw --batch-mode --no-transfer-progress \
+  -pl "$published_modules" \
+  -am \
+  -Dmaven.test.skip=true \
+  install
+
 ./mvnw --batch-mode --no-transfer-progress \
   -pl "$published_modules" \
   -Papi-compatibility \
