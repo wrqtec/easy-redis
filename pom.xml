@@ -484,21 +484,14 @@
                             </dependency>
                         </dependencies>
                         <configuration>
+                                <analysisConfiguration><![CDATA[[{"id": "easyredis-public-api", "extension": "revapi.java", "configuration": {"filter": {"packages": {"regex": true, "include": ["io\\.github\\.easyredis", "io\\.github\\.easyredis\\..*"]}}}}]]]></analysisConfiguration>
+
                             <oldArtifacts>
                                 <artifact>${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}</artifact>
                             </oldArtifacts>
                             <failCriticality>error</failCriticality>
                             <failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>
                             <failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>
-                            <extensions>
-                                <java>
-                                    <filter>
-                                        <packages>
-                                            <include>io\.github\.easyredis\..*</include>
-                                        </packages>
-                                    </filter>
-                                </java>
-                            </extensions>
                         </configuration>
                         <executions>
                             <execution><id>check-api-compatibility</id><phase>verify</phase><goals><goal>check</goal></goals></execution>
@@ -691,7 +684,6 @@
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
                         <version>${central-publishing-plugin.version}</version>
-                        <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
                             <skipPublishing>${maven.deploy.skip}</skipPublishing>
