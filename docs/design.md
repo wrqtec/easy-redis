@@ -885,6 +885,25 @@ ER-404 观测语义：本地 SPA 与 Grafana 都以 meter catalog 为唯一指�
 
 CI 复核结论（2026-12-30，`2.0.0-RC21` run `52742221001`，attempt 3 整体 `completed success`）：`release-signed` job `163261211759` 第 1–18 步全部通过，第 15 步 Central Portal deployment `d7444be7-eeae-4fca-a947-2e3ddd9c80a4` 达到 validated 状态（保持手工发布，`autoPublish=false`，RC 未公开发布），Portal 不再报 SBOM 签名或 `developers` 缺失；第 16 步 deploy 后 78 项字节清单与签名复验通过。
 
+### ER-544：默认自动装配未绑定 Micrometer EasyRedisMetrics 导致权威告警指标缺失
+
+触发证据：RC21 预生产演练（GO-08）在开启 `easy.redis.metrics.enabled`（默认 true）且应用存在 `MeterRegistry` Bean 的情况下，`/actuator/prometheus` 与 Prometheus 目标仅暴露 `easyredis_command_seconds` / `easyredis_command_active_seconds`（来自 `EasyRedisObservation`），`deploy/prometheus/easy-redis-alerts.yml` 11 条规则所依赖的全部 v5 指标（`easyredis_command_duration_seconds_bucket`、`easyredis_command_slow_total`、`easyredis_command_result_unknown_total`、`easyredis_pool_idle/active`、`easyredis_backpressure_*`、`easyredis_ratelimit_*` 等）一条都不存在。原始实证已归档于预生产证据 `go08-baseline-er544-missing-v5-meters.json`。
+
+根因：Boot 2/3/4 `EasyRedisClientFactoryBean.createPhysicalClient` 将 `EasyRedisMetrics` 的缺省 supplier 写死为 `EasyRedisMetrics::noop`，全仓库生产代码没有任何自动配置或 `@Bean` 创建 `MicrometerEasyRedisMetrics`；同时 `EasyRedisObservationAutoConfiguration` 只提供 `EasyRedisObservation` 桥接，两套 SPI 并存导致“Observation 有默认适配、权威 `EasyRedisMetrics` 目录没有默认适配”。
+
+最小决策：
+1. 在 Boot 2/3/4 `EasyRedisClientFactoryBean` 的 `EasyRedisMetrics` 解析中保持用户 Bean 最高优先级与 `InstanceSpiResolver` 的分层/歧义 fail-closed 语义不变，仅将“无用户 `EasyRedisMetrics` Bean”的缺省 supplier 改为惰性工厂：`easy-redis.metrics.enabled=false`、类路径无 Micrometer（`micrometer-core` 为 optional 依赖）或无唯一 `MeterRegistry` Bean 时仍返回 `EasyRedisMetrics.noop()`；否则按当前物理实例 `instanceName` 创建独立的 `MicrometerEasyRedisMetrics(registry, instanceName, settings)`，避免多实例共享单例导致 `instance` 标签错配。
+2. 将 `MicrometerEasyRedisMetrics` 的直接实例化放在独立包级辅助类 `EasyRedisMetricsSupport` 中，并通过 `ClassUtils.isPresent` 前置守卫隔离可选 Micrometer 类加载，禁止在无 `micrometer-core` 的应用中触发 `NoClassDefFoundError`。
+3. 不改动 `EasyRedisObservation` 既有默认绑定，不放宽告警规则或指标目录契约；新增 Boot 2/3/4 装配测试覆盖默认绑定、用户覆盖优先、`metrics.enabled=false` 关闭、命名实例标签隔离与不绑定 `ObservationRegistry` 的独立性。
+
+本地验证结果：Boot 2/3/4 `EasyRedisDefaultMetricsTests` 与既有装配测试通过；后续以新候选 commit 在预生产 k3s 实测 `easyredis_*` v5 指标抓取与 Alertmanager 端到端触发闭环。
+
+### ER-545：SBOM 构建工具 js-yaml 新披露高危漏洞阻断
+
+- 触发证据：2026-12-31 PR #25 的 `SBOM and vulnerability gate` 重跑在 Trivy 新 DB 下报 `CVE-2026-162278`（HIGH，CVSS 7.5，`js-yaml` 复杂 mapping key 别名展开无长度上限导致二次方字符串拼接与堆耗尽），`build-tools/sbom-validator/package-lock.json` 中 `js-yaml@3.15.2`（`ajv-cli` 传递依赖，`^3.14.0`），OpenVEX 校验因 npm 包非 Maven 坐标无法归入豁免而 fail-closed（修复版本 `3.15.3` / `4.3.3`）。
+- 最小决策：不新增豁免，直接在 `package.json` `overrides` 中精确钉定 `js-yaml: 3.15.3`（满足 `^3.14.0` 的 patch 升级）并同步 lockfile integrity。
+- 本地验证：lockfile 锁定 `3.15.3`（sha512 完整性哈希已更新）；`scripts/verify-sbom.sh` 对 RC21 CI 签名 SBOM 用官方 CycloneDX 1.6 Schema 与 AJV CLI 验证通过。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；
