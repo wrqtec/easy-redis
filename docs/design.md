@@ -898,6 +898,12 @@ CI 复核结论（2026-12-30，`2.0.0-RC21` run `52742221001`，attempt 3 整体
 
 本地验证结果：Boot 2/3/4 `EasyRedisDefaultMetricsTests` 与既有装配测试通过；后续以新候选 commit 在预生产 k3s 实测 `easyredis_*` v5 指标抓取与 Alertmanager 端到端触发闭环。
 
+### ER-545：SBOM 构建工具 js-yaml 新披露高危漏洞阻断
+
+- 触发证据：2026-12-31 PR #25 的 `SBOM and vulnerability gate` 重跑在 Trivy 新 DB 下报 `CVE-2026-162278`（HIGH，CVSS 7.5，`js-yaml` 复杂 mapping key 别名展开无长度上限导致二次方字符串拼接与堆耗尽），`build-tools/sbom-validator/package-lock.json` 中 `js-yaml@3.15.2`（`ajv-cli` 传递依赖，`^3.14.0`），OpenVEX 校验因 npm 包非 Maven 坐标无法归入豁免而 fail-closed（修复版本 `3.15.3` / `4.3.3`）。
+- 最小决策：不新增豁免，直接在 `package.json` `overrides` 中精确钉定 `js-yaml: 3.15.3`（满足 `^3.14.0` 的 patch 升级）并同步 lockfile integrity。
+- 本地验证：lockfile 锁定 `3.15.3`（sha512 完整性哈希已更新）；`scripts/verify-sbom.sh` 对 RC21 CI 签名 SBOM 用官方 CycloneDX 1.6 Schema 与 AJV CLI 验证通过。
+
 ### 14.6 性能与容量
 
 - **EventLoopGroup / ClientResources 共享**：默认共享一组 ClientResources（EventLoop、timer、DNS、executor）并有界配置，引用计数管理；共享节省线程但**不构成故障隔离**。`resource-isolation: shared|dedicated` 可为关键实例独立 EventLoop/ClientResources，配合独立 semaphore/队列/连接池控制爆炸半径，外部资源不擅自关闭；
