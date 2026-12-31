@@ -2,7 +2,7 @@
 
 本文把 easy-redis 的上线、容量、停机、凭据轮换、异常处置和回滚组织为可签收的生产流程。执行前同时阅读[部署与运行指南](deployment.md)、[配置参考](config.md)、[安全配置](security.md)和[告警 Runbook](observability/runbook.md)；容量、升级与回滚的设计约束见[设计基线 §14.6～14.7](design.md)。
 
-> **验收状态：本文只提供操作模板，不表示任何目标环境已经通过验收。** 下文所有“未执行”项必须由实际执行记录关闭。仓库中的单机 Docker、Testcontainers、静态 golden fixture、本机性能或 soak 结果只能证明各自覆盖的边界，不能代替真实预生产的 Alertmanager 触达、Pod 驱逐/SIGTERM、滚动升级、目标容量和备份恢复签收，也不自动给出生产 SLA、RTO 或 RPO。2026-12-23 的 [RC 评审](release-readiness.md) 仍为 NO-GO；本文没有新增目标环境执行或 A/B 签收。
+> **验收状态：GA 仍未验收、未签收。** 下文模板不因单次 CI 或 smoke 通过而视为关闭。2026-12-31 候选 `2.0.0-RC22`（`1744e9e8a4dc3993465c2d0f33b07c836d777026`）在本机 3 节点 k3s 预生产恢复后补录了部分技术证据（见文末“2026-12-31 RC22 k3s 预生产证据登记”），但**执行人 A、独立复核人 B、业务负责人均尚未签收**，GO-04（目标容量）、GO-11（备份恢复 RPO/RTO）、GO-12（完整 SIGTERM drain 时间线）、GO-13（凭据轮换）等仍无闭环证据。2026-12-31 的 [RC 评审](release-readiness.md) 对 GA 仍为 NO-GO。
 
 ## 1. 角色、门禁与证据纪律
 
@@ -28,22 +28,22 @@
 
 | ID | 执行动作与通过条件 | 必须附带的 evidence | 状态 | A / B |
 | --- | --- | --- | --- | --- |
-| GO-01 | 固定镜像 digest、依赖和序列化器；验证签名、SBOM、来源与可复现构建，漏洞扫描失败或风险未获正式接受时阻断。入口见[发布说明](release.md)与[构建验收](build.md)。 | 制品/SBOM 摘要、签名与扫描报告、风险接受单 | 未执行 | 待签 / 待签 |
+| GO-01 | 固定镜像 digest、依赖和序列化器；验证签名、SBOM、来源与可复现构建，漏洞扫描失败或风险未获正式接受时阻断。入口见[发布说明](release.md)与[构建验收](build.md)。 | 制品/SBOM 摘要、签名与扫描报告、风险接受单 | RC22 CI 证据已归档 / 待 A/B 签收 | 待签 / 待签 |
 | GO-02 | 核对目标 OS/JDK/Boot/Lettuce/Netty/Redis 组合和实际 Standalone、MasterReplica、Sentinel 或 Cluster 拓扑；不得把其他单元格或“理论支持”外推为本组合通过。 | 版本清单、目标拓扑导出、对应测试报告 | 未执行 | 待签 / 待签 |
 | GO-03 | 冻结完整 `easy.redis.*` 与 `management.*` 生效配置，检查命名实例不继承顶层值；冻结 `key-prefix`、`channel-prefix`、serializer、模式、ACL 和降级策略。只把[配置热更新白名单](config.md)中的字段标为可热改。 | 脱敏配置 diff、摘要、Secret/证书版本、冻结审批 | 未执行 | 待签 / 待签 |
 | GO-04 | 按第 3 节完成目标流量、尾延迟、故障余量和全资源容量工作表；在目标环境实测并得到合格单 Pod，不能只引用默认上限或历史 soak。 | 容量工作表、原始压测与监控导出、计算表 | 未执行 | 待签 / 待签 |
-| GO-05 | 按[最小 ACL/TLS 清单](security.md)验证数据面、Sentinel、monitor-only 分权及越权拒绝；生产保持 `tls.verify-peer=true`，实际验证信任链、SAN/主机名和负向用例。保留 TLS 字段不得冒充 mTLS 或信任库接线，Sentinel 控制面 TLS 单独确认。 | ACL 导出（脱敏）、允许/拒绝用例、TLS 正反向握手与证书轮换记录 | 未执行 | 待签 / 待签 |
+| GO-05 | 按[最小 ACL/TLS 清单](security.md)验证数据面、Sentinel、monitor-only 分权及越权拒绝；生产保持 `tls.verify-peer=true`，实际验证信任链、SAN/主机名和负向用例。保留 TLS 字段不得冒充 mTLS 或信任库接线，Sentinel 控制面 TLS 单独确认。 | ACL 导出（脱敏）、允许/拒绝用例、TLS 正反向握手与证书轮换记录 | 部分证据已归档（drill-app ACL 越权拒绝）/ Sentinel/monitor-only/TLS 负向未闭环 | 待签 / 待签 |
 | GO-06 | 将 `readinessState,easyRedis` 显式接入 readiness，逐个演练 critical/non-critical 实例的 UP、DEGRADED、DOWN、UNKNOWN；确认 DOWN/UNKNOWN 的 critical 实例返回 503，Redis 故障不进入 liveness。 | 探针配置、HTTP 响应、Endpoints 摘流时间线、重启计数 | 未执行 | 待签 / 待签 |
 | GO-07 | 按业务预算评审 `connect-timeout`、`command-timeout`、`pool.max-wait`、`capacity.pipeline-deadline`、`health-check.probe-timeout/cache-ttl` 和 `shutdown.drain-timeout`；验证超时后许可、连接和 UNKNOWN 行为，不把超时当撤销。 | 配置值及依据、慢命令/阻塞/在途断连报告、UNKNOWN 对账样例 | 未执行 | 待签 / 待签 |
-| GO-08 | 导入并校验[指标目录](meter-catalog.md)对应的 Grafana/Prometheus 规则；确认 scrape、标签、时间窗、runbook 链接和值守路由。 | dashboard/rule 版本、promtool 输出、目标 Prometheus 查询结果 | 未执行 | 待签 / 待签 |
-| GO-09 | 从真实告警规则触发测试事件，经 Prometheus → Alertmanager → 实际值班渠道，验证触达、认领、升级、恢复和静默到期；只有规则进入 Firing 不算触达通过。 | alertname、指纹、路由/接收人、各阶段 UTC、认领与恢复截图或导出 | 未执行 | 待签 / 待签 |
+| GO-08 | 导入并校验[指标目录](meter-catalog.md)对应的 Grafana/Prometheus 规则；确认 scrape、标签、时间窗、runbook 链接和值守路由。 | dashboard/rule 版本、promtool 输出、目标 Prometheus 查询结果 | 部分证据已归档（11/11 rules ok）/ 待补 promtool 与签收 | 待签 / 待签 |
+| GO-09 | 从真实告警规则触发测试事件，经 Prometheus → Alertmanager → 实际值班渠道，验证触达、认领、升级、恢复和静默到期；只有规则进入 Firing 不算触达通过。 | alertname、指纹、路由/接收人、各阶段 UTC、认领与恢复截图或导出 | 部分证据已归档（firing/resolved webhook）/ 认领升级静默未验、待签收 | 待签 / 待签 |
 | GO-10 | 演练缓存回源/短时有界旧值、非关键功能关闭、入口限流和重试预算；确认回源容量，禁止对非幂等写或 UNKNOWN 自动重放，锁与幂等状态不走普通缓存降级。 | 降级开关版本、流量与回源曲线、恢复步骤、异常对账 | 未执行 | 待签 / 待签 |
 | GO-11 | 对目标 Redis 执行真实备份并恢复到隔离环境，验证 RDB/AOF、关键数据/TTL、组件元数据和客户端读写；实测 RPO/RTO，演练副本重建与持久化失败处置。 | 备份摘要与位置、恢复拓扑、校验报告、实测 RPO/RTO、清理记录 | 未执行 | 待签 / 待签 |
 | GO-12 | 按第 4 节执行真实 Pod 驱逐和 SIGTERM，覆盖慢请求、阻塞命令、异步调用、SCAN、Pub/Sub 与锁；验证宽限预算、无资源泄漏，并登记未完成及 UNKNOWN。 | Pod UID、事件/信号时间线、drain 日志、线程/连接基线、对账单 | 未执行 | 待签 / 待签 |
 | GO-13 | 按第 5 节分别演练数据、Sentinel 和 monitor-only 凭据轮换及失败回退；不得使用 refresh 热改密码。 | 新 Secret 版本、滚动清单、旧 context 退出证明、旧密码撤销及回退记录 | 未执行 | 待签 / 待签 |
-| GO-14 | 用非空数据执行混合版本滚动升级，覆盖旧读旧、新读旧、旧读新、新读新及组件状态；静态 golden 不能替代真实跨 release 演练。 | 非空数据集摘要、版本矩阵、读写结果、事件与错误率 | 未执行 | 待签 / 待签 |
-| GO-15 | 按第 7 节演练二进制、配置、数据/schema 各自回滚路径，先验证旧读新写屏障，再完成锁、幂等和普通命令 UNKNOWN 对账。 | 触发阈值、回滚包/配置摘要、兼容证明、对账及恢复观测 | 未执行 | 待签 / 待签 |
-| GO-16 | 核对网络策略、Cluster 公告地址、Sentinel 发现、DNS/NAT、跨节点反亲和、PDB、Redis 持久化/复制与 `maxmemory`；锁、幂等、限流、Bloom 和版本键按组件要求核验 `noeviction`。 | 网络与拓扑测试、PDB/调度记录、Redis INFO/CONFIG 脱敏导出 | 未执行 | 待签 / 待签 |
+| GO-14 | 用非空数据执行混合版本滚动升级，覆盖旧读旧、新读旧、旧读新、新读新及组件状态；静态 golden 不能替代真实跨 release 演练。 | 非空数据集摘要、版本矩阵、读写结果、事件与错误率 | CI 双 commit 矩阵 PASS + 预生产回滚后状态已核对 / 非空跨 release 矩阵未闭环 | 待签 / 待签 |
+| GO-15 | 按第 7 节演练二进制、配置、数据/schema 各自回滚路径，先验证旧读新写屏障，再完成锁、幂等和普通命令 UNKNOWN 对账。 | 触发阈值、回滚包/配置摘要、兼容证明、对账及恢复观测 | 部分证据已归档（回滚后 `schemaVersion=1` 恢复）/ 配置回滚与 UNKNOWN 对账未闭环 | 待签 / 待签 |
+| GO-16 | 核对网络策略、Cluster 公告地址、Sentinel 发现、DNS/NAT、跨节点反亲和、PDB、Redis 持久化/复制与 `maxmemory`；锁、幂等、限流、Bloom 和版本键按组件要求核验 `noeviction`。 | 网络与拓扑测试、PDB/调度记录、Redis INFO/CONFIG 脱敏导出 | 部分证据已归档（NetworkPolicy/PDB/反亲和）/ `maxmemory` 等 CONFIG 导出待补 | 待签 / 待签 |
 
 ## 3. 容量工作表
 
@@ -201,3 +201,23 @@ spring.lifecycle.timeout-per-shutdown-phase >= 对应阶段的最坏已验收耗
 | 备份恢复 | 从实际备份恢复到隔离 Redis，客户端验证数据/TTL/组件状态，记录中断与恢复耗时。 | 备份/恢复摘要、校验差异、实测 RPO/RTO、业务确认 | 未执行 | 待签 / 待签 / 待签 |
 
 最终上线结论：`未批准 / 已批准（删除不适用项并填写）`；未关闭的阻塞项、风险接受单号和到期时间：`<填写>`。批准只适用于本次 evidence 头部锁定的制品、配置、环境和容量，不延伸到未测试的拓扑、版本或流量。
+
+## 9. 2026-12-31 RC22 k3s 预生产证据登记（非签收）
+
+以下登记只陈述已实际执行并可追溯的事实，不替代第 1 节要求的 A/B 与业务负责人签名，也不把部分证据外推为对应 GO 项通过。
+
+| evidence 字段 | 实际记录 |
+| --- | --- |
+| `releaseId` / 候选 | `v2.0.0-RC22`；commit `1744e9e8a4dc3993465c2d0f33b07c836d777026`；Maven 坐标 `io.github.wrqtec:2.0.0-RC22` |
+| CI 证据 | 无签名候选 run [`52893396623`](https://github.com/wrqtec/easy-redis/actions/runs/52893396623) attempt 3（19/19 success）；签名 release run [`52899506115`](https://github.com/wrqtec/easy-redis/actions/runs/52899506115) attempt 4（9/9 success，`autoPublish=false`）；Central deployment `81c822c9-97a8-4d72-9155-53c1560bb790` validated（未手工发布） |
+| `environment` | 本机 Docker 上 3 节点 k3s `v1.31.4+k3s1`（`er-k3s-server1`/`agent1`/`agent2`），namespace `er-preprod`；含 Standalone、6 节点 Cluster、3 节点 HA + 3 Sentinel、aux Redis |
+| `artifactDigest` / 镜像 | 预生产应用 jar 为 RC22（栈迹 `easy-redis-idempotency-2.0.0-RC22.jar`），容器镜像 digest `sha-65627a20f89ed88fce30ab762f903d0a7da106e0ac4b02b0ab26671ff8cb3ae5`；Deployment 的镜像 tag 标签字符串仍显示历史 `2.0.0-rc21` 命名，告警标签 `release="2.0.0-RC21"` 亦来自未改名的部署标签，判定版本以 jar 与部署内容为准，此处显式披露不混同 |
+| 容器资源与调度 | `er-preprod` limits `cpu=1, memory=640Mi`、requests `cpu=100m, memory=256Mi`；`requiredDuringSchedulingIgnoredDuringExecution` podAntiAffinity（按 hostname）；PDB `er-preprod-pdb` `minAvailable=1`；NetworkPolicy `er-preprod-default-isolation` 存在 |
+| 已验证功能 smoke | KV、锁获取、限流放行、Bloom、缓存读写、Pipeline 8/8、SCAN 会话归零、Pub/Sub 4 订阅者收到消息、aux 读写、Actuator health UP、回滚后 `/api/schema/state` 为 `{"schemaVersion":"1","record":"v1-restored-after-rollback"}` |
+| ER-544 指标与规则（GO-08 部分） | `/actuator/prometheus` 导出 637 行 `easyredis_*`（17 个指标 family）；Prometheus `/api/v1/rules` 共 4 groups / 11 rules，11/11 `health="ok"`；抓取时 Prometheus 与 Alertmanager active alerts 为空（仅代表恢复后快照，非新触发证明）。Promtool 本地复验与 runbook 链接逐条评审未在本轮单独导出 |
+| GO-09 触达部分证据 | Alertmanager 已把真实规则告警路由到 webhook receiver：导出 `/tmp/rdata/webhooks.jsonl` 含 `EasyRedisRateLimitFailOpen`（指纹 `93c6e7c4b5f9e27e`）于 `2026-12-31T05:59:08Z` 起 firing、`2026-12-31T06:04:23Z` resolved（另有自检测试告警 firing/resolved）。人工认领、升级、静默到期与实际值班渠道确认未执行 |
+| GO-05 ACL 部分证据 | 同一 `drill-app` 身份：`SET` 返回 OK、`INCR` 返回整数、`CONFIG GET maxmemory` 返回 `NOPERM User drill-app has no permissions to run the 'config\|get' command` |
+| 原始 smoke 偏差与修正（未掩盖） | 首轮 `/api/idem?fp=fp-final` 返回 `[ER-IDEM-001]`（测试指纹非 64 位小写十六进制，属 RC22 正确拒绝非法输入）；改用 64 位十六进制后首次 `acquired=true`、重放 `acquired=false`（`SUCCESS_WITHOUT_RESULT`）。首轮 `/api/acl/denied-command` 返回 `denied=false`，因为该 drill 方法执行的是 ACL 已授权的 `INCR`，改用 `CONFIG GET` 后越权拒绝成立。原始 `api-smoke.jsonl` 原样保留，修正说明见 `smoke-corrections.txt` |
+| 未闭环项 | GO-04 目标容量工作表、GO-06 完整 DEGRADED/UNKNOWN 503 与 liveness 分离矩阵、GO-07 超时/在途断连 UNKNOWN 对账全量、GO-10 回源降级预算、GO-11 备份恢复与实测 RPO/RTO、GO-12 带慢/阻塞/SCAN/Pub/Sub 的 Pod 驱逐 SIGTERM 完整时间线、GO-13 数据/Sentinel/monitor-only 凭据轮换、GO-16 Redis `maxmemory-policy=noeviction` 等 CONFIG 脱敏导出（本轮 `redis-0` 环境变量取密码认证失败，未绕过） |
+| `rawEvidence` 位置与摘要 | 本机受控目录 `logs/preprod-rc22-20261231T062901Z/`（按仓库约定不提交 git；含 `SHA256SUMS` 32 项清单，其中 `environment.properties`、`api-smoke.jsonl`、`smoke-corrections.txt`、`prometheus-rules.json`、`alert-webhooks.jsonl`、`candidate-run.json`、`release-run.json`、`rc22-signed-job-163795781302.log` 等可直接复核）。`logs/k3s-rc22.kubeconfig` 为本机临时凭据，用户删除 k3s 容器后失效，不得提交 |
+| `review` | 执行记录由自动化助手整理；执行人 A（具名）、独立复核人 B（具名且独立于 A）、业务负责人签名：**待签 / 待签 / 待签**。按第 1 节规则，本节任何条目均不构成 GO 关闭或 GA 批准 |
