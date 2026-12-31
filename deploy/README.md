@@ -1,7 +1,7 @@
 # ER-224：Grafana 看板与 Prometheus 组件告警
 
 本目录只交付 meter-catalog v5 的观测配置，不修改 Java 运行时代码。权威指标与标签以
-[`docs/meter-catalog.md`](../docs/meter-catalog.md) 为准。
+[`docs/operations/metrics-catalog.md`](../docs/operations/metrics-catalog.md) 为准。
 
 ## 文件
 

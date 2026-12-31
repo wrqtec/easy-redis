@@ -1,3 +1,8 @@
+---
+title: 工程构建与质量门禁
+description: 本地与 CI 构建环境、质量 Profile、API 兼容基线与发布门禁
+---
+
 # 工程构建与质量门禁
 
 ## 1. 环境
@@ -265,11 +270,11 @@ bash scripts/verify-dependency-diff.sh --self-test
 ./scripts/verify-trivy.sh target/easy-redis-sbom.json target/trivy
 ```
 
-`verify-licenses.sh` 对根组件和全部发布依赖执行显式 SPDX 允许列表及 `AND`/`OR`/`WITH` 表达式求值，缺失、未知名称或不合规许可证均失败，并生成带 SBOM/政策 SHA-256 的逐项报告。政策、当前范围及法律审查边界见 [第三方依赖许可证政策](security/license-policy.md)。
+`verify-licenses.sh` 对根组件和全部发布依赖执行显式 SPDX 允许列表及 `AND`/`OR`/`WITH` 表达式求值，缺失、未知名称或不合规许可证均失败，并生成带 SBOM/政策 SHA-256 的逐项报告。政策、当前范围及法律审查边界见 [第三方依赖许可证政策](../security/license-policy.md)。
 
 `verify-trivy.sh` 使用固定 digest 的 Trivy Docker 镜像分别执行工作区与聚合 SBOM 原始扫描，保留 raw SARIF，再以 `docs/security/easy-redis.openvex.json` 执行 VEX 过滤门禁；secret 使用独立全严重级别扫描，misconfig 使用独立 HIGH/CRITICAL 门禁。共保留 fs/sbom 原始与 VEX 过滤、secret、misconfig 六份 SARIF，CI 不依赖 GitHub Release 的 Trivy 二进制下载。`verify-vex.py` 要求 raw 的每个组件/CVE 都有精确 PURL 的 `not_affected` 声明，拒绝未处置、过期或不匹配声明，并要求过滤后 SARIF 无 finding。原始结果不会因 VEX 被删除；新增漏洞、扫描失败、报告缺失、secret 或 misconfig finding 均失败关闭。
 
-历史记录（2026-12-23）：当时完成 14 CVE / 15 个组件命中的逐项处置，raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0，secret 0。该结果只属于当时基线，不代表 ADR-30 三线工作区；当前复验见第 5.1 节。OpenVEX 只覆盖经审计的源码路径，不表示 Boot 2/3 依赖已修复或消费者应用不受影响。逐项证据见 [已知漏洞与处置](security/known-vulnerabilities.md)。
+历史记录（2026-12-23）：当时完成 14 CVE / 15 个组件命中的逐项处置，raw FS 5 / SBOM 15 保留，VEX 过滤后 FS 0 / SBOM 0，secret 0。该结果只属于当时基线，不代表 ADR-30 三线工作区；当前复验见第 5.1 节。OpenVEX 只覆盖经审计的源码路径，不表示 Boot 2/3 依赖已修复或消费者应用不受影响。逐项证据见 [已知漏洞与处置](../security/known-vulnerabilities.md)。
 
 不修改当前工作树的双副本可复现验证：
 
