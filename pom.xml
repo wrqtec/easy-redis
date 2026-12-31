@@ -490,6 +490,15 @@
                             <failCriticality>error</failCriticality>
                             <failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>
                             <failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>
+                            <extensions>
+                                <java>
+                                    <filter>
+                                        <packages>
+                                            <include>io\.github\.easyredis\..*</include>
+                                        </packages>
+                                    </filter>
+                                </java>
+                            </extensions>
                         </configuration>
                         <executions>
                             <execution><id>check-api-compatibility</id><phase>verify</phase><goals><goal>check</goal></goals></execution>
