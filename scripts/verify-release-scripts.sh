@@ -418,7 +418,8 @@ reports = named("Upload signed-build test reports")
 if "if: always()" not in reports or "if-no-files-found: warn" not in reports:
     raise SystemExit(1)
 PY
-for required in '<goal>check</goal>' '<failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>' \
+for required in '<goal>check</goal>' '<artifactId>revapi-java</artifactId>' \
+  '<failOnUnresolvedArtifacts>true</failOnUnresolvedArtifacts>' \
   '<failOnUnresolvedDependencies>true</failOnUnresolvedDependencies>' \
   '${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}'; do
   grep -qF "$required" "$ROOT_DIR/pom.xml" || fail "Revapi is not fail-closed: $required"
@@ -494,6 +495,8 @@ grep -q -- '-Drevapi.previousVersion=2.0.0' "$API_MAVEN_LOG" || \
   fail "Revapi did not receive the old version"
 grep -q -- '-Dmaven.test.skip=true' "$API_MAVEN_LOG" || \
   fail "the static API check unexpectedly requires test compilation"
+grep -q -- '-am' "$API_MAVEN_LOG" || \
+  fail "API pre-install must build the reactor dependency closure without listing unpublished modules"
 if grep -q 'easy-redis-build-tests\|easy-redis-test-support\|examples/' "$API_MAVEN_LOG"; then
   fail "the API check includes unpublished modules"
 fi
