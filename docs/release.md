@@ -61,7 +61,7 @@ git push github v2.0.0-RC1
 
 ### 4. RC 全绿后创建 GA Tag
 
-必须确认同一 `CANDIDATE_COMMIT` 的 Nightly、性能、升级回滚、安全、真实签名/staging、生产 GO-01～GO-16 和 A/B 双人复核均已完成。任一源码变化都返回新 RC。没有变化时：
+必须确认同一 `CANDIDATE_COMMIT` 的 Nightly、性能、升级回滚、安全、真实签名/staging、生产 GO-01～GO-16 完成并按 docs/production.md 第 1 节生效的治理模式（多人 A/B 双人复核，或单人维护者终责 + 显式风险接受清单）完成复核签收与 changeId 登记。任一源码变化都返回新 RC。没有变化时：
 
 ```bash
 git tag -a v2.0.0 "$CANDIDATE_COMMIT" -m 'easy-redis 2.0.0'
