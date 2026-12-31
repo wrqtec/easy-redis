@@ -5,7 +5,7 @@ description: 2.0.0 新特性、兼容说明、依赖基线与发布验证摘要
 
 # Release Notes（2.0.0）
 
-> **状态：DRAFT / RC NO-GO / 未发布。** 本文是发布内容准备稿，不是正式公告、风险接受记录或发布授权。当前 Maven 版本仍为 `2.0.0-SNAPSHOT`；真实 groupId、GitHub Owner、Central namespace、签名、staging 和最终制品校验值均未确认。
+> **状态：2.0.0 GA 已正式发布（2026-12-31）。** 正式发布坐标 `io.github.wrqtec`、GitHub `wrqtec`、tag `v2.0.0`（commit `1744e9e8a4dc3993465c2d0f33b07c836d777026`）与 Maven Central GA `2.0.0`（deploymentId `a9ea25db-f884-4fb1-a50c-ec12bae25949`）均已公开生效；`release.yml` run `52929937879` 全部门禁（含正式性能、SBOM/Trivy 与 OpenPGP 签名）通过。发布证据与风险接受背景见 [发布就绪状态](readiness.md)。
 >
 > 文档证据基线：当前候选 `b787c9ff8293abee8f69773b8849e23e91774c98` 及下述复验结果。完整 Docker 与 24 小时 soak 已通过，正式性能门禁三次失败；该候选仍不是已冻结的 RC，也不证明其他 commit 已经通过复验。
 
