@@ -112,16 +112,14 @@ bash scripts/verify-failure-matrix.sh all
 
 ## 11. 当前版本是否已通过跨版本 API 兼容验收？
 
-不能这样宣称。当前开发版本是 `2.0.0-SNAPSHOT`，`config/compatibility/api-baseline.properties` 中仍是：
+不能这样宣称。GA `2.0.0` 已公开发布，当前分支开发版本是 `2.1.0-SNAPSHOT`，`config/compatibility/api-baseline.properties` 中仍是：
 
 ```properties
-previousVersion=NONE
-previousGroupId=
+previousVersion=2.0.0
+previousGroupId=io.github.wrqtec
 ```
 
-这只用于首个 `1.0.0` 及其 SNAPSHOT 的 bootstrap。`bash scripts/verify-api-compatibility.sh` 此时应输出 `BOOTSTRAP: Revapi NOT RUN`，表示**没有与旧公开制品执行 Revapi 比较**，不是跨版本兼容已经验收通过。
-
-首个 `1.0.0` 在 Maven Central 可解析后，必须把基线固定到该不可变公开坐标；此后才能用真实旧制品执行兼容比较。详见[构建与发布](../development/build.md#4-api-兼容基线)。
+`2.0.0` 是本项目首个公开 GA（`1.0.0` 从未发布），首次发版阶段的 `NONE` bootstrap 已结束。当前 `bash scripts/verify-api-compatibility.sh` 会对 Maven Central 上不可变的 `io.github.wrqtec` `2.0.0` 公开制品运行 Revapi（`-Papi-compatibility`），不再输出 `BOOTSTRAP: Revapi NOT RUN`；任何破坏公开 API 二进制兼容的变更都会被该门禁阻断。详见[构建与发布](../development/build.md#4-api-兼容基线)。
 
 ## 12. 哪里可以核对错误码和线上指标？
 

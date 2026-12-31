@@ -53,7 +53,7 @@
 
     <properties>
         <owner>easyredis</owner>
-        <revision>2.0.0-SNAPSHOT</revision>
+        <revision>2.1.0-SNAPSHOT</revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
@@ -104,6 +104,7 @@
         <maven-invoker-plugin.version>3.9.0</maven-invoker-plugin.version>
         <spring-javaformat.version>0.0.48</spring-javaformat.version>
         <revapi-maven-plugin.version>0.15.1</revapi-maven-plugin.version>
+        <revapi-java.version>0.28.2</revapi-java.version>
         <revapi.skip>true</revapi.skip>
         <cyclonedx-maven-plugin.version>2.9.1</cyclonedx-maven-plugin.version>
         <central-publishing-plugin.version>0.9.0</central-publishing-plugin.version>
@@ -475,7 +476,16 @@
                         <groupId>org.revapi</groupId>
                         <artifactId>revapi-maven-plugin</artifactId>
                         <version>${revapi-maven-plugin.version}</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.revapi</groupId>
+                                <artifactId>revapi-java</artifactId>
+                                <version>${revapi-java.version}</version>
+                            </dependency>
+                        </dependencies>
                         <configuration>
+                                <analysisConfiguration><![CDATA[[{"id": "easyredis-public-api", "extension": "revapi.java", "configuration": {"filter": {"packages": {"regex": true, "include": ["io\\.github\\.easyredis", "io\\.github\\.easyredis\\..*"]}}}}]]]></analysisConfiguration>
+
                             <oldArtifacts>
                                 <artifact>${revapi.previousGroupId}:${project.artifactId}:${revapi.previousVersion}</artifact>
                             </oldArtifacts>
@@ -674,7 +684,6 @@
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
                         <version>${central-publishing-plugin.version}</version>
-                        <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
                             <skipPublishing>${maven.deploy.skip}</skipPublishing>
