@@ -101,7 +101,7 @@ printf 'API compatibility: current=%s, previous=%s:%s; Revapi is required.\n' \
 ./mvnw --batch-mode --no-transfer-progress \
   -pl "$published_modules" \
   -am \
-  -Dmaven.test.skip=true \
+  -DskipTests=true \
   install
 
 ./mvnw --batch-mode --no-transfer-progress \

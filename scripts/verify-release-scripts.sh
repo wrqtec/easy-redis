@@ -497,6 +497,8 @@ grep -q -- '-Dmaven.test.skip=true' "$API_MAVEN_LOG" || \
   fail "the static API check unexpectedly requires test compilation"
 grep -q -- '-am' "$API_MAVEN_LOG" || \
   fail "API pre-install must build the reactor dependency closure without listing unpublished modules"
+grep -q -- '-DskipTests=true' "$API_MAVEN_LOG" || \
+  fail "API pre-install must use -DskipTests (not maven.test.skip) so reactor test-jars are installed for consumers"
 if grep -q 'easy-redis-build-tests\|easy-redis-test-support\|examples/' "$API_MAVEN_LOG"; then
   fail "the API check includes unpublished modules"
 fi
