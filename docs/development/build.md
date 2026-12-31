@@ -223,7 +223,7 @@ bash scripts/verify-api-compatibility.sh
 bash scripts/verify-release-scripts.sh
 ```
 
-`config/compatibility/api-baseline.properties` 显式固定旧制品 groupId/version。当前 `previousVersion=NONE` 只对 `2.0.0-SNAPSHOT` 和首个 `2.0.0` 有效，输出必须是 `BOOTSTRAP: Revapi NOT RUN`，不表示已经与旧版本比较通过；其他版本继续使用 `NONE` 会失败。首个 `2.0.0` 在 Maven Central 公开可解析后，立即将两个字段改为该真实制品坐标。此后脚本对 `config/release/published-modules.txt` 声明的 17 个发布模块（ADR-30，含 Boot 2/3/4 三条发布线，不含 BOM 自身）执行 `-Papi-compatibility`，传入固定 `revapi.previousGroupId` 和 `revapi.previousVersion`，不选择移动 SNAPSHOT，也不编译测试或运行 Docker。旧制品解析失败、缺字段、非法坐标、自比较、release groupId 不一致和 Revapi 失败均会阻断。
+`config/compatibility/api-baseline.properties` 显式固定旧制品 groupId/version。GA `2.0.0` 已于 2026-12-31 在 Maven Central 公开发布，基线已固定为 `previousVersion=2.0.0`、`previousGroupId=io.github.wrqtec`（`NONE` bootstrap 仅限首个 `2.0.0` 线，现已结束）。此后脚本对 `config/release/published-modules.txt` 声明的 18 个发布项（BOM + 17 个模块，含 Boot 2/3/4 三条发布线）执行 `-Papi-compatibility`，传入固定 `revapi.previousGroupId` 和 `revapi.previousVersion`，不选择移动 SNAPSHOT，也不编译测试或运行 Docker。旧制品解析失败、缺字段、非法坐标、自比较、release groupId 不一致和 Revapi 失败均会阻断。
 
 PR/nightly 仅在 JDK 17 路径运行该入口；release 的 unsigned 与 signed/deploy 路径都在 staging 前运行。首版 bootstrap 不可作为后续版本的绕过方式。任何基线忽略项必须包含原因、到期版本与公开决策记录，不能用大范围 ignore 隐藏破坏；当前没有预先配置的 ignore。
 
@@ -293,7 +293,7 @@ bash scripts/verify-dependency-diff.sh --self-test
 - `scripts/verify-reproducible.sh` 最终结果为 `PASS: 78 artifacts are byte-for-byte reproducible.`。这只证明本次双构建的 78 个制品一致，不替代跨平台、真实签名或 staging。
 - 固定 Trivy 0.58.1 真实门禁 PASS：raw FS 0、SBOM 18 条（16 CVE / 18 组件）；新增 `CVE-2026-47889` 和 `CVE-2026-59414`，Boot 2/3 各一条。OpenVEX v2 共 16 条 statement，精确覆盖 18 个组件，filtered FS/SBOM 0，secret 0。raw 报告继续保留，VEX 过滤不是依赖修复或风险接受。
 - 两个新 CVE 均已核查官方公告和源码；没有公开同线升级，未伪造依赖修复。Boot 2/3 trailing-slash 授权负例各 2 项测试通过。
-- `bash scripts/verify-api-compatibility.sh` 已执行 exit 0，输出 `BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=2.0.0-SNAPSHOT).`。这是首版 BOOTSTRAP，不是跨版本 Revapi PASS。
+- 首版 `2.0.0` 发布前的 `bash scripts/verify-api-compatibility.sh` 曾执行 `BOOTSTRAP`；自 `2.0.0` GA 公开起，当前基线已固定到 `io.github.wrqtec:2.0.0`，后续每次运行均对公开 `2.0.0` 制品执行 Revapi 比较并以 Revapi 结果为准。
 - `bash scripts/verify-failure-matrix.sh boot` 已执行 exit 0：`PASS: boot (3 real test reports)`；Boot 2/3/4 `EasyRedisGenerationRefreshIT` 各 1 test，failure/error/skipped 均为 0。
 - 2026-12-25，不可变提交 `b787c9f…` 在 JDK 17 / Docker 29.2.1 下执行完整 `-Pquality,release-artifacts,docker-verify clean verify`，33 模块 BUILD SUCCESS，耗时 20:35；242 份 XML 共 1417 tests、0 failure/error、6 skipped。跳过项为两个真实浏览器用例、Performance/Serializer/Soak 三个专项 profile 及一个 Docker 可用时不执行的不可用负例，均未计为通过。2026-12-26 又在 `b334209…` 执行 `scripts/verify-redis-compatibility.sh topologies`：Redis 5.0.14 / 6.2.14 / 7.4.2 / 8.0.3 各 93 tests（core 74、test-support 15、Boot 4 starter 4），合计 372 tests、0 failure/error/skipped，固定 digest 矩阵全部 PASS，报告在 `target/redis-compatibility/`。同日在 `a4c677c…` 执行 `verify-failure-matrix.sh all`：core/components/Boot 分别 3/5/3 份真实报告，共 26 tests（9/14/3）、0 failure/error/skipped，全部 PASS，报告在 `target/failure-matrix/`。同日在 `9eb4a62…` 以真实 Chrome 补跑 Boot 3/4 `EasyRedisMonitorBrowserSmokeTests`，各 1 test、0 failure/error/skipped，BUILD SUCCESS；SPA 渲染、401/403 鉴权、写方法拒绝及零浏览器异常均由脚本硬断言。日志与汇总在 `$TEMP/er528-docker-b787c9f.log`、`$TEMP/er528-docker-b787c9f-tests.json`。
 - 2026-12-26，`scripts/verify-soak.sh PT24H` 在同一候选真实完成并 exit 0：requested=86,400,000ms、actual=86,403,024ms，四个独立 JVM 共 358,289,059 次成功操作、287 次经验证的断连重连、11,380 次采样；故障注入记录 1,410 次 `faultErrors`，不属于测试失败。JUnit 1 test、0 failure/error/skip，最终 Lettuce 线程合计为 0，客户端连接数由 1 回到 1；证据在 `target/soak-24h/`。
