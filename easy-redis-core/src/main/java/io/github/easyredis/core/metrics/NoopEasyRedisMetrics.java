@@ -34,6 +34,10 @@ final class NoopEasyRedisMetrics implements EasyRedisMetrics {
 	}
 
 	@Override
+	public void recordCommandNanos(String command, CommandOutcome outcome, long elapsedNanos) {
+	}
+
+	@Override
 	public void recordSlowCommand(String command) {
 	}
 

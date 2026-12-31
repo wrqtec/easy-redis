@@ -207,7 +207,7 @@ public final class HotKeyDetector implements HotKeyView, AutoCloseable {
 		private final Map<String, long[]> counts = new HashMap<>();
 
 		synchronized void record(long observationEpoch, String hmac) {
-			if (HotKeyDetector.this.closed || observationEpoch < currentEpoch()) {
+			if (HotKeyDetector.this.closed || observationEpoch <= currentEpoch() - BUCKET_COUNT) {
 				return;
 			}
 			prepare(observationEpoch);

@@ -50,7 +50,7 @@ public final class RedisFaultController {
 
 	/**
 	 * Create a controller over real proxies and containers. Applications normally obtain
-	 * this from {@link RedisTestEnvironment#faults()} rather than constructing it.
+	 * this from {@link RedisTestEnvironment#faults() faults} rather than constructing it.
 	 * @param config environment configuration
 	 * @param topology current immutable topology
 	 * @param proxies proxies keyed by node id, or an empty map when proxies are disabled

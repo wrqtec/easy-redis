@@ -27,12 +27,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Bounded delivery layer between the Lettuce pub/sub endpoint and user listeners. Every
- * subscription gets its own queue of at most {@link #DEFAULT_LISTENER_QUEUE_CAPACITY}
- * messages; a slow listener can therefore never grow memory without bound and never
- * blocks the Netty IO thread. When a queue is full the incoming message is dropped, a
- * per-listener counter is incremented and the listener is notified through
- * {@link PubSubListener#onMessagesDropped(String, long)} — dropping is explicit and
- * observable, never silent.
+ * subscription gets its own queue of at most {@link #DEFAULT_LISTENER_QUEUE_CAPACITY
+ * DEFAULT_LISTENER_QUEUE_CAPACITY} messages; a slow listener can therefore never grow
+ * memory without bound and never blocks the Netty IO thread. When a queue is full the
+ * incoming message is dropped, a per-listener counter is incremented and the listener is
+ * notified through {@link PubSubListener#onMessagesDropped(String, long)} — dropping is
+ * explicit and observable, never silent.
  *
  * <p>
  * Delivery is serialized per listener (messages arrive in Redis order) while different
@@ -121,8 +121,8 @@ public final class PubSubDispatcher implements AutoCloseable {
 	}
 
 	/**
-	 * Handle for an active subscription; {@link #close()} unregisters the listener from
-	 * dispatching. Issuing {@code UNSUBSCRIBE} on the connection is the pub/sub API
+	 * Handle for an active subscription; {@link #close() close} unregisters the listener
+	 * from dispatching. Issuing {@code UNSUBSCRIBE} on the connection is the pub/sub API
 	 * layer's job.
 	 */
 	public interface PubSubSubscription extends AutoCloseable {

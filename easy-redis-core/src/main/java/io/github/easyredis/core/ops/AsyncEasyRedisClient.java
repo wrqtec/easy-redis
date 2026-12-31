@@ -77,7 +77,7 @@ public interface AsyncEasyRedisClient {
 
 	/**
 	 * Asynchronous Pub/Sub publishing. Subscriptions live on the synchronous
-	 * {@link EasyRedisClient#pubSub()} view because they are lifecycle-bound, not
+	 * {@link EasyRedisClient#pubSub() pubSub} view because they are lifecycle-bound, not
 	 * command-bound.
 	 * @return the async Pub/Sub publisher
 	 */

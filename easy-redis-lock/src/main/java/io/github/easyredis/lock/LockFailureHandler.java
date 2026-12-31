@@ -16,9 +16,9 @@
 package io.github.easyredis.lock;
 
 /**
- * SPI invoked when a {@code @EasyLock} method under {@link LockFailurePolicy#FAIL_CLOSED}
- * definitively failed to acquire the lock within the wait window (design section 11.1 and
- * section 13 extension points).
+ * SPI invoked when a {@code @EasyLock} method under {@link LockFailurePolicy#FAIL_CLOSED
+ * FAIL_CLOSED} definitively failed to acquire the lock within the wait window (design
+ * section 11.1 and section 13 extension points).
  *
  * <p>
  * The handler is invoked <b>instead of</b> the business method; the method body never
@@ -31,7 +31,7 @@ package io.github.easyredis.lock;
  * <p>
  * Handlers are resolved per redis instance by the Spring aspect: an
  * {@code @EasyRedisInstance}-qualified bean for the instance wins, then a single global
- * (unqualified) bean, then the built-in {@link #throwing()} default.
+ * (unqualified) bean, then the built-in {@link #throwing() throwing} default.
  *
  * @author Easy Redis contributors
  */

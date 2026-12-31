@@ -64,10 +64,10 @@ public interface KeyOps {
 
 	/**
 	 * Remaining time to live (PTTL). The result distinguishes a missing key
-	 * ({@link KeyTtl.State#MISSING}), a key that exists but has no expiration
-	 * ({@link KeyTtl.State#PERSISTENT}) and a key that expires after a known duration
-	 * ({@link KeyTtl.State#EXPIRING}); the two negative {@code PTTL} sentinels are never
-	 * conflated.
+	 * ({@link KeyTtl.State#MISSING MISSING}), a key that exists but has no expiration
+	 * ({@link KeyTtl.State#PERSISTENT PERSISTENT}) and a key that expires after a known
+	 * duration ({@link KeyTtl.State#EXPIRING EXPIRING}); the two negative {@code PTTL}
+	 * sentinels are never conflated.
 	 * @param key the logical key
 	 * @return the TTL state, never {@code null}
 	 */

@@ -112,19 +112,23 @@ public final class BackpressureGuard {
 					"queued-bytes bound exhausted (" + this.maxQueuedBytes + " bytes); fail fast instead of queueing");
 		}
 		try {
-			int waiting = this.waitingCallers.incrementAndGet();
-			try {
-				if (waiting > this.maxWaitingCallers) {
-					throw new QueueFullException(this.instanceName, "waiting-callers bound exhausted ("
-							+ this.maxWaitingCallers + "); fail fast instead of queueing");
+			// The fair zero-time acquire respects queued waiters. Only callers which
+			// actually have to wait consume the bounded waiting-caller budget.
+			if (!this.inFlight.tryAcquire(0, TimeUnit.MILLISECONDS)) {
+				int waiting = this.waitingCallers.incrementAndGet();
+				try {
+					if (waiting > this.maxWaitingCallers) {
+						throw new QueueFullException(this.instanceName, "waiting-callers bound exhausted ("
+								+ this.maxWaitingCallers + "); fail fast instead of queueing");
+					}
+					if (!this.inFlight.tryAcquire(maxWait.toMillis(), TimeUnit.MILLISECONDS)) {
+						throw new BackpressureTimeoutException(this.instanceName,
+								"no in-flight permit within " + maxWait.toMillis() + " ms");
+					}
 				}
-				if (!this.inFlight.tryAcquire(maxWait.toMillis(), TimeUnit.MILLISECONDS)) {
-					throw new BackpressureTimeoutException(this.instanceName,
-							"no in-flight permit within " + maxWait.toMillis() + " ms");
+				finally {
+					this.waitingCallers.decrementAndGet();
 				}
-			}
-			finally {
-				this.waitingCallers.decrementAndGet();
 			}
 		}
 		catch (RuntimeException ex) {
@@ -188,7 +192,7 @@ public final class BackpressureGuard {
 	}
 
 	/**
-	 * An admitted slot. {@link #close()} returns the in-flight permit and the byte
+	 * An admitted slot. {@link #close() close} returns the in-flight permit and the byte
 	 * reservation exactly once; further closes are ignored so async error paths cannot
 	 * corrupt the accounting.
 	 */

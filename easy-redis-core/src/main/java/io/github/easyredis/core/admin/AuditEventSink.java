@@ -17,9 +17,9 @@ package io.github.easyredis.core.admin;
 
 /**
  * SPI persisting management-plane audit events. Implementations may keep a local
- * append-only buffer and forward to a SIEM asynchronously, but {@link #record} must only
- * return once the event is durable enough for the implementation's documented guarantee;
- * throwing means the event was not persisted.
+ * append-only buffer and forward to a SIEM asynchronously, but {@link #record record}
+ * must only return once the event is durable enough for the implementation's documented
+ * guarantee; throwing means the event was not persisted.
  *
  * <p>
  * Audit availability gates the management plane: when an INTENT cannot be recorded the

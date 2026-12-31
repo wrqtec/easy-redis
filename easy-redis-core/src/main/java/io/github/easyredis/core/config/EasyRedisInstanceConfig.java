@@ -27,7 +27,7 @@ import io.github.easyredis.core.policy.TtlPolicy;
 
 /**
  * Immutable, validated configuration of one logical Redis instance. Validation happens
- * once in {@link Builder#build()}, at startup, with error codes — never lazily at
+ * once in {@link Builder#build() build}, at startup, with error codes — never lazily at
  * runtime. Mode invariants enforced here: Cluster pins database 0; Sentinel requires a
  * monitored master name; replica reads are not offered in standalone mode.
  *
@@ -211,7 +211,7 @@ public final class EasyRedisInstanceConfig {
 
 	/**
 	 * Return the cluster settings.
-	 * @return cluster settings, or {@code null} unless {@link RedisMode#CLUSTER}
+	 * @return cluster settings, or {@code null} unless {@link RedisMode#CLUSTER CLUSTER}
 	 */
 	public ClusterSettings getCluster() {
 		return this.cluster;
@@ -219,7 +219,8 @@ public final class EasyRedisInstanceConfig {
 
 	/**
 	 * Return the sentinel settings.
-	 * @return sentinel settings, or {@code null} unless {@link RedisMode#SENTINEL}
+	 * @return sentinel settings, or {@code null} unless {@link RedisMode#SENTINEL
+	 * SENTINEL}
 	 */
 	public SentinelSettings getSentinel() {
 		return this.sentinel;
@@ -322,7 +323,7 @@ public final class EasyRedisInstanceConfig {
 
 	/**
 	 * Builder for {@link EasyRedisInstanceConfig}. All validation is centralized in
-	 * {@link #build()}.
+	 * {@link #build() build}.
 	 */
 	public static final class Builder {
 

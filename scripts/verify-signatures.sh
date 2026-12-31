@@ -47,9 +47,24 @@ while IFS= read -r -d '' artifact; do
 done < <(find "$ROOT_DIR" -type f -path '*/target/*.jar' \
   ! -name 'original-*.jar' -print0 | LC_ALL=C sort -z)
 
-while IFS= read -r -d '' artifact; do
+while IFS= read -r -d '' flattened; do
+  target_dir="$(dirname -- "$flattened")"
+  mapfile -d '' -t canonical_poms < <(
+    find "$target_dir" -maxdepth 1 -type f -name '*.pom' -print0 | LC_ALL=C sort -z
+  )
+  [[ "${#canonical_poms[@]}" -eq 1 ]] || {
+    printf 'Signature verification error: expected exactly one canonical POM in %s, found %s.\n' \
+      "$target_dir" "${#canonical_poms[@]}" >&2
+    exit 1
+  }
+  canonical_pom="${canonical_poms[0]}"
+  cmp -s -- "$flattened" "$canonical_pom" || {
+    printf 'Signature verification error: canonical POM %s differs from flattened POM %s.\n' \
+      "$canonical_pom" "$flattened" >&2
+    exit 1
+  }
   poms=$((poms + 1))
-  verify_artifact "$artifact"
+  verify_artifact "$canonical_pom"
 done < <(find "$ROOT_DIR" -type f -path '*/target/flattened-pom.xml' -print0 | LC_ALL=C sort -z)
 
 [[ "$jars" -gt 0 && "$poms" -gt 0 ]] || {

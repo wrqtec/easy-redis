@@ -17,8 +17,8 @@ package io.github.easyredis.core.retry;
 
 /**
  * How a failure relates to command dispatch. Retrying is only ever considered for
- * {@link #FAILED_BEFORE_SEND} — a command that provably never reached the server. A
- * dispatched command whose outcome is unknown is never replayed (ADR-11).
+ * {@link #FAILED_BEFORE_SEND FAILED_BEFORE_SEND} — a command that provably never reached
+ * the server. A dispatched command whose outcome is unknown is never replayed (ADR-11).
  *
  * @author Easy Redis contributors
  */

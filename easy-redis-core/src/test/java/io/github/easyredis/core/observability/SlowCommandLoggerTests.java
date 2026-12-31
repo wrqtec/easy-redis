@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.config.SlowLogSettings;
+import io.github.easyredis.core.key.KeyMasker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -56,6 +57,29 @@ class SlowCommandLoggerTests {
 		SlowCommandLogger logger = newLogger(SlowLogSettings.builder().threshold(Duration.ofMillis(100)).build(), null);
 		assertThat(logger.maybeLog("string.get", Duration.ofMillis(10), "us*a1b2c3d4")).isFalse();
 		assertThat(logger.maybeLog("string.get", Duration.ofMillis(99), null)).isFalse();
+	}
+
+	@Test
+	void logicalKeysAreFingerprintedOnlyForEligibleSlowEvents() throws Exception {
+		CountDownLatch delivered = new CountDownLatch(1);
+		List<SlowCommandEvent> events = new CopyOnWriteArrayList<>();
+		SlowCommandLogger logger = newLogger(SlowLogSettings.builder()
+			.threshold(Duration.ofMillis(100))
+			.minIntervalPerCommand(Duration.ofMinutes(1))
+			.build(), (event) -> {
+				events.add(event);
+				delivered.countDown();
+			});
+		// Null is a poison value: eager fingerprinting on either fast or rate-limited
+		// paths would fail instead of proving that detail materialization is lazy.
+		assertThat(logger.maybeLogLogicalKey("string.get", 99_000_000L, null)).isFalse();
+		assertThat(logger.maybeLogLogicalKey("string.get", 100_000_000L, "user:42")).isTrue();
+		assertThat(logger.maybeLogLogicalKey("string.get", 100_000_000L, null)).isFalse();
+		assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
+		assertThat(events).hasSize(1);
+		String masked = events.get(0).getMaskedKeyPattern();
+		assertThat(masked).isEqualTo(KeyMasker.fingerprint("hash", "user:42"));
+		assertThat(masked).doesNotContain("user:42", "user", "42");
 	}
 
 	@Test

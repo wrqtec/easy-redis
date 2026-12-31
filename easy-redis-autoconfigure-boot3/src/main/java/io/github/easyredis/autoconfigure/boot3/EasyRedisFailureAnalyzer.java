@@ -30,7 +30,7 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
  */
 final class EasyRedisFailureAnalyzer extends AbstractFailureAnalyzer<EasyRedisConfigurationException> {
 
-	private static final String DOCS = "See docs/design.md §5 (configuration model) and §6 (auto-configuration)";
+	private static final String DOCS = "See docs/configuration/index.md (configuration model) and docs/operations/troubleshooting.md (auto-configuration troubleshooting)";
 
 	@Override
 	protected FailureAnalysis analyze(Throwable rootFailure, EasyRedisConfigurationException cause) {

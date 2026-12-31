@@ -24,7 +24,7 @@ public interface ClientMetricsMonitor extends AutoCloseable {
 		return new DefaultClientMetricsMonitor(settings);
 	}
 
-	/** Register a source; no scheduler starts until {@link #start()}. */
+	/** Register a source; no scheduler starts until {@link #start() start}. */
 	void register(ClientMetricsSource source);
 
 	/** Start local collection for all registered sources. */

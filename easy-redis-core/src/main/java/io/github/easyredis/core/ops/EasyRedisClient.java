@@ -139,8 +139,8 @@ public interface EasyRedisClient extends AutoCloseable {
 	 * Run one {@code MULTI}/{@code EXEC} transaction on a dedicated master-pinned
 	 * connection borrowed from the bounded dedicated-connection pool. The callback
 	 * receives a constrained {@link TransactionCommands} view with the same key
-	 * codec/serializer/policy guarantees as {@link #pipeline(PipelineCallback)}. Redis
-	 * never rolls back; every queued command carries its own outcome in the
+	 * codec/serializer/policy guarantees as {@link #pipeline(PipelineCallback) pipeline}.
+	 * Redis never rolls back; every queued command carries its own outcome in the
 	 * {@link MultiResult}. All keys must hash to the same slot in cluster mode. When the
 	 * callback throws, the transaction is discarded and the exception propagates.
 	 * @param callback queues the commands, must not be {@code null}

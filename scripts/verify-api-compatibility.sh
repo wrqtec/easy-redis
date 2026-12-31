@@ -65,8 +65,9 @@ version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'
 
 if [[ "$previous_version" == NONE ]]; then
   [[ -z "$previous_group_id" ]] || fail "bootstrap requires an empty previousGroupId"
-  [[ "$current_version" == 2.0.0-SNAPSHOT || "$current_version" == 2.0.0 ]] || \
-    fail "NONE is permitted only for the first 2.0.0 release and its SNAPSHOT"
+  [[ "$current_version" == 2.0.0-SNAPSHOT || "$current_version" == 2.0.0 || \
+    "$current_version" =~ ^2\.0\.0-RC[1-9][0-9]*$ ]] || \
+    fail "NONE is permitted only for the first 2.0.0 SNAPSHOT/RC/GA release line"
   printf 'BOOTSTRAP: Revapi NOT RUN; no previous stable release exists (current=%s).\n' \
     "$current_version"
   exit 0

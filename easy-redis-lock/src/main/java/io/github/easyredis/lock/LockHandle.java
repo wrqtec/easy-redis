@@ -17,21 +17,22 @@ package io.github.easyredis.lock;
 
 /**
  * One reentry level of a lock acquisition session (design section 11.1). Each successful
- * {@link EasyRedisLock#tryAcquire} — first-level or nested on the same thread — returns a
- * new handle; all nested handles of a session share the same owner token and fencing
- * token.
+ * {@link EasyRedisLock#tryAcquire tryAcquire} — first-level or nested on the same thread
+ * — returns a new handle; all nested handles of a session share the same owner token and
+ * fencing token.
  *
  * <p>
- * Thread semantics: handles are bound to the acquiring thread; {@link #close()} must be
- * called on that thread, and nested handles must be closed in strict LIFO order. Closing
- * out of order throws {@link LockUsageException} without touching Redis — the lock entry
- * is left to expire naturally. Closing the same handle twice is a local no-op.
+ * Thread semantics: handles are bound to the acquiring thread; {@link #close() close}
+ * must be called on that thread, and nested handles must be closed in strict LIFO order.
+ * Closing out of order throws {@link LockUsageException} without touching Redis — the
+ * lock entry is left to expire naturally. Closing the same handle twice is a local no-op.
  *
  * <p>
  * Failure semantics: the last {@code close()} (reentry count reaching zero) executes the
  * atomic release script. If the outcome cannot be determined, the session moves to
- * {@link LockState#RELEASE_UNKNOWN}, {@link LockEventListener#onReleaseUnknown} is
- * invoked, and the close itself stays idempotent — no decrement is ever replayed.
+ * {@link LockState#RELEASE_UNKNOWN RELEASE_UNKNOWN},
+ * {@link LockEventListener#onReleaseUnknown onReleaseUnknown} is invoked, and the close
+ * itself stays idempotent — no decrement is ever replayed.
  *
  * @author Easy Redis contributors
  */

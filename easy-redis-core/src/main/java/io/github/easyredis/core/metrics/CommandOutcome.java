@@ -16,9 +16,9 @@
 package io.github.easyredis.core.metrics;
 
 /**
- * Bounded outcome tag values for command metrics. {@link #UNKNOWN} marks the "failed
- * after dispatch, result unknown, never replayed" case — a first-class operational signal
- * with its own alerting rule.
+ * Bounded outcome tag values for command metrics. {@link #UNKNOWN UNKNOWN} marks the
+ * "failed after dispatch, result unknown, never replayed" case — a first-class
+ * operational signal with its own alerting rule.
  *
  * @author Easy Redis contributors
  */

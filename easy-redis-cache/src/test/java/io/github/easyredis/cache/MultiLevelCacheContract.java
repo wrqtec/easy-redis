@@ -15,6 +15,9 @@
  */
 package io.github.easyredis.cache;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -28,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -43,6 +47,8 @@ import io.github.easyredis.core.config.RedisMode;
 import io.github.easyredis.core.config.RedisNodeAddress;
 import io.github.easyredis.core.key.KeyCodec;
 import io.github.easyredis.core.ops.DefaultEasyRedisClient;
+import io.github.easyredis.core.ops.EasyRedisClient;
+import io.github.easyredis.core.ops.ScriptOps;
 import io.github.easyredis.core.policy.BigKeyWarningListener;
 import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.WorkScopeManager;
@@ -198,6 +204,40 @@ abstract class MultiLevelCacheContract {
 			}
 			finally {
 				release.countDown();
+				pool.shutdownNow();
+			}
+		}
+	}
+
+	@Test
+	void staleRemoteMissCannotStartSecondLoader() throws Exception {
+		AtomicInteger calls = new AtomicInteger();
+		CountDownLatch staleRead = new CountDownLatch(1);
+		CountDownLatch releaseStaleRead = new CountDownLatch(1);
+		EasyRedisClient gatedClient = pauseRemoteReadAfterReply("stale-cache-reader", staleRead, releaseStaleRead);
+		CacheSettings settings = CacheSettings.builder()
+			.remoteTtl(Duration.ofSeconds(5))
+			.localTtl(Duration.ofSeconds(5))
+			.localRefreshAfter(Duration.ofSeconds(1))
+			.ttlJitter(Duration.ZERO)
+			.staleWindow(Duration.ZERO)
+			.build();
+		try (MultiLevelCache<String, String> cache = cache(gatedClient, "stale-miss",
+				key -> CacheLoadResult.of("value-" + calls.incrementAndGet()), settings)) {
+			ExecutorService pool = Executors
+				.newSingleThreadExecutor(runnable -> new Thread(runnable, "stale-cache-reader"));
+			try {
+				Future<CacheGetResult<String>> staleResult = pool.submit(() -> cache.get("flight"));
+				assertThat(staleRead.await(5, TimeUnit.SECONDS)).isTrue();
+				assertThat(cache.get("flight").getValue()).isEqualTo("value-1");
+				releaseStaleRead.countDown();
+				CacheGetResult<String> result = staleResult.get(5, TimeUnit.SECONDS);
+				assertThat(result.getValue()).isEqualTo("value-1");
+				assertThat(result.getSource()).isEqualTo(CacheSource.REMOTE);
+				assertThat(calls).hasValue(1);
+			}
+			finally {
+				releaseStaleRead.countDown();
 				pool.shutdownNow();
 			}
 		}
@@ -402,9 +442,50 @@ abstract class MultiLevelCacheContract {
 		}
 	}
 
+	private EasyRedisClient pauseRemoteReadAfterReply(String threadName, CountDownLatch staleRead,
+			CountDownLatch releaseStaleRead) {
+		AtomicBoolean pause = new AtomicBoolean(true);
+		ClassLoader classLoader = getClass().getClassLoader();
+		return (EasyRedisClient) Proxy.newProxyInstance(classLoader, new Class<?>[] { EasyRedisClient.class },
+				(proxy, method, args) -> {
+					Object result = invokeDelegate(this.client, method, args);
+					if (method.getName().equals("script") && method.getReturnType() == ScriptOps.class) {
+						return Proxy.newProxyInstance(classLoader, new Class<?>[] { ScriptOps.class },
+								(scriptProxy, scriptMethod, scriptArgs) -> {
+									Object scriptResult = invokeDelegate(result, scriptMethod, scriptArgs);
+									if (Thread.currentThread().getName().equals(threadName)
+											&& scriptMethod.getName().equals("executeRaw")
+											&& CacheScripts.GET.equals(scriptArgs[0])
+											&& pause.compareAndSet(true, false)) {
+										staleRead.countDown();
+										if (!releaseStaleRead.await(5, TimeUnit.SECONDS)) {
+											throw new AssertionError("stale remote reader was not released");
+										}
+									}
+									return scriptResult;
+								});
+					}
+					return result;
+				});
+	}
+
+	private static Object invokeDelegate(Object target, Method method, Object[] args) throws Throwable {
+		try {
+			return method.invoke(target, args);
+		}
+		catch (InvocationTargetException ex) {
+			throw ex.getCause();
+		}
+	}
+
 	private MultiLevelCache<String, String> cache(String name, CacheLoader<String, String> loader,
 			CacheSettings settings) {
-		return MultiLevelCaches.builder(this.client, name, loader)
+		return cache(this.client, name, loader, settings);
+	}
+
+	private MultiLevelCache<String, String> cache(EasyRedisClient client, String name,
+			CacheLoader<String, String> loader, CacheSettings settings) {
+		return MultiLevelCaches.builder(client, name, loader)
 			.serializer(StringSerializer.INSTANCE)
 			.keyEncoder(CacheKeyEncoder.stringKeys())
 			.valueType(String.class)

@@ -23,12 +23,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Immutable outcome of one {@link EasyRedisShutdownCoordinator#shutdown(Duration)} run.
- * Records the configured drain timeout, the wall-clock time spent in every phase that was
- * entered, whether the drain finished cleanly, how many work references were still active
- * when the drain timed out, which phases completed with failures, and every hook failure.
- * The report contains no sensitive data: hook names are operator-chosen labels and
- * failures carry only simple exception class names, never messages.
+ * Immutable outcome of one {@link EasyRedisShutdownCoordinator#shutdown(Duration)
+ * shutdown} run. Records the configured drain timeout, the wall-clock time spent in every
+ * phase that was entered, whether the drain finished cleanly, how many work references
+ * were still active when the drain timed out, which phases completed with failures, and
+ * every hook failure. The report contains no sensitive data: hook names are
+ * operator-chosen labels and failures carry only simple exception class names, never
+ * messages.
  *
  * @author Easy Redis contributors
  */
@@ -81,7 +82,8 @@ public final class ShutdownReport {
 
 	/**
 	 * Return the wall-clock duration of every phase that was entered, in execution order.
-	 * {@link ShutdownPhase#FORCE_COMPLETE} is absent when the drain completed cleanly.
+	 * {@link ShutdownPhase#FORCE_COMPLETE FORCE_COMPLETE} is absent when the drain
+	 * completed cleanly.
 	 * @return an unmodifiable, insertion-ordered map of phase durations
 	 */
 	public Map<ShutdownPhase, Duration> getPhaseDurations() {

@@ -18,6 +18,8 @@ package io.github.easyredis.core.metrics;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
@@ -35,8 +37,8 @@ import io.github.easyredis.core.transport.BlockingCommandPool;
 /**
  * Micrometer binding of {@link EasyRedisMetrics}. Meters are created lazily per bounded
  * tag combination and cached; tags come only from the {@link EasyRedisMeters} whitelist.
- * When {@link MetricsSettings#isPercentileHistogram()} is on, timers publish a percentile
- * histogram so P99 is computed server-side from real buckets.
+ * When {@link MetricsSettings#isPercentileHistogram() isPercentileHistogram} is on,
+ * timers publish a percentile histogram so P99 is computed server-side from real buckets.
  *
  * <p>
  * When metrics are disabled in the settings this binding still exists but records
@@ -47,13 +49,15 @@ import io.github.easyredis.core.transport.BlockingCommandPool;
  */
 public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 
+	private static final int COMMAND_OUTCOME_COUNT = CommandOutcome.values().length;
+
 	private final MeterRegistry registry;
 
 	private final String instanceName;
 
 	private final MetricsSettings settings;
 
-	private final ConcurrentMap<String, Timer> timers = new ConcurrentHashMap<>();
+	private final ConcurrentMap<String, AtomicReferenceArray<Timer>> timers = new ConcurrentHashMap<>();
 
 	private final ConcurrentMap<String, Counter> slowCounters = new ConcurrentHashMap<>();
 
@@ -99,15 +103,29 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 		}
 		timer(command, outcome).record(elapsed);
 		if (outcome == CommandOutcome.UNKNOWN) {
-			this.unknownCounters
-				.computeIfAbsent(command,
-						(key) -> Counter.builder(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
-							.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
-							.description(
-									"Commands that failed after dispatch with an unknown result and were not replayed")
-							.register(this.registry))
-				.increment();
+			recordUnknown(command);
 		}
+	}
+
+	@Override
+	public void recordCommandNanos(String command, CommandOutcome outcome, long elapsedNanos) {
+		if (!this.settings.isEnabled()) {
+			return;
+		}
+		timer(command, outcome).record(elapsedNanos, TimeUnit.NANOSECONDS);
+		if (outcome == CommandOutcome.UNKNOWN) {
+			recordUnknown(command);
+		}
+	}
+
+	private void recordUnknown(String command) {
+		this.unknownCounters
+			.computeIfAbsent(command,
+					(key) -> Counter.builder(EasyRedisMeters.COMMAND_RESULT_UNKNOWN)
+						.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, key)
+						.description("Commands that failed after dispatch with an unknown result and were not replayed")
+						.register(this.registry))
+			.increment();
 	}
 
 	@Override
@@ -301,16 +319,35 @@ public final class MicrometerEasyRedisMetrics implements EasyRedisMetrics {
 	}
 
 	private Timer timer(String command, CommandOutcome outcome) {
-		return this.timers.computeIfAbsent(command + "|" + outcome.tagValue(), (key) -> {
-			Timer.Builder builder = Timer.builder(EasyRedisMeters.COMMAND_DURATION)
-				.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, command,
-						EasyRedisMeters.TAG_OUTCOME, outcome.tagValue())
-				.description("Client-side command latency including admission and queueing");
-			if (this.settings.isPercentileHistogram()) {
-				builder.publishPercentileHistogram();
+		AtomicReferenceArray<Timer> commandTimers = this.timers.get(command);
+		if (commandTimers == null) {
+			AtomicReferenceArray<Timer> candidate = new AtomicReferenceArray<>(COMMAND_OUTCOME_COUNT);
+			commandTimers = this.timers.putIfAbsent(command, candidate);
+			if (commandTimers == null) {
+				commandTimers = candidate;
 			}
-			return builder.register(this.registry);
-		});
+		}
+		int outcomeIndex = outcome.ordinal();
+		Timer timer = commandTimers.get(outcomeIndex);
+		if (timer == null) {
+			Timer candidate = newTimer(command, outcome);
+			if (commandTimers.compareAndSet(outcomeIndex, null, candidate)) {
+				return candidate;
+			}
+			timer = commandTimers.get(outcomeIndex);
+		}
+		return timer;
+	}
+
+	private Timer newTimer(String command, CommandOutcome outcome) {
+		Timer.Builder builder = Timer.builder(EasyRedisMeters.COMMAND_DURATION)
+			.tags(EasyRedisMeters.TAG_INSTANCE, this.instanceName, EasyRedisMeters.TAG_COMMAND, command,
+					EasyRedisMeters.TAG_OUTCOME, outcome.tagValue())
+			.description("Client-side command latency including admission and queueing");
+		if (this.settings.isPercentileHistogram()) {
+			builder.publishPercentileHistogram();
+		}
+		return builder.register(this.registry);
 	}
 
 }

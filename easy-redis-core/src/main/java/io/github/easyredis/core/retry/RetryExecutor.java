@@ -25,7 +25,7 @@ import io.github.easyredis.core.retry.RetryMatrix.CommandCategory;
  * Executes an operation under the retry matrix. Every attempt shares one absolute
  * deadline computed up front; waits between attempts use capped exponential backoff with
  * full jitter and are bounded by the remaining deadline. A
- * {@link FailureClassification#RESULT_UNKNOWN} failure is wrapped in
+ * {@link FailureClassification#RESULT_UNKNOWN RESULT_UNKNOWN} failure is wrapped in
  * {@link ResultUnknownException} and never replayed.
  *
  * @author Easy Redis contributors
@@ -58,7 +58,7 @@ public final class RetryExecutor {
 
 	/**
 	 * Run an operation, declaring whether a server-side dedupe record exists (only
-	 * consulted for {@link CommandCategory#DEDUP_WRITE}).
+	 * consulted for {@link CommandCategory#DEDUP_WRITE DEDUP_WRITE}).
 	 * @param operation a short operation label for exception messages
 	 * @param category the operation category for the retry matrix
 	 * @param settings the effective retry settings
@@ -69,6 +69,15 @@ public final class RetryExecutor {
 	 */
 	public <T> T execute(String operation, CommandCategory category, RetrySettings settings, Supplier<T> attempt,
 			boolean dedupeRecordExists) {
+		int maxAttempts = settings.getMaxAttempts();
+		if (maxAttempts == 1) {
+			try {
+				return attempt.get();
+			}
+			catch (RuntimeException failure) {
+				throw singleAttemptFailure(operation, failure);
+			}
+		}
 		long deadlineNanos = System.nanoTime() + settings.getTotalDeadline().toNanos();
 		long backoffNanos = settings.getInitialBackoff().toNanos();
 		long maxBackoffNanos = settings.getMaxBackoff().toNanos();
@@ -89,7 +98,7 @@ public final class RetryExecutor {
 							operation + " failed after dispatch; the result is unknown and it was not replayed",
 							failure);
 				}
-				boolean attemptsRemain = attemptNumber < settings.getMaxAttempts();
+				boolean attemptsRemain = attemptNumber < maxAttempts;
 				if (!attemptsRemain || !RetryMatrix.mayRetry(category, settings, classification, dedupeRecordExists)) {
 					throw failure;
 				}
@@ -101,6 +110,17 @@ public final class RetryExecutor {
 				backoffNanos = nextBackoff(backoffNanos, maxBackoffNanos, multiplier);
 			}
 		}
+	}
+
+	private RuntimeException singleAttemptFailure(String operation, RuntimeException failure) {
+		if (failure instanceof ResultUnknownException) {
+			return failure;
+		}
+		if (FailureClassifier.classify(failure) == FailureClassification.RESULT_UNKNOWN) {
+			return new ResultUnknownException(this.instanceName,
+					operation + " failed after dispatch; the result is unknown and it was not replayed", failure);
+		}
+		return failure;
 	}
 
 	private static long jitter(long backoffNanos) {

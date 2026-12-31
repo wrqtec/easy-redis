@@ -30,16 +30,17 @@ import io.github.easyredis.core.scope.WorkScopeManager;
 
 /**
  * Drives the bounded graceful shutdown of one instance (design §14, ER-133). The phase
- * order is fixed: {@link ShutdownPhase#STOP_INGRESS} (registered ingress stoppers) →
- * {@link ShutdownPhase#STOP_ACCEPTING} → {@link ShutdownPhase#DRAIN} (bounded by the
- * drain timeout; on timeout remaining scopes are invalidated by the
- * {@link WorkScopeManager}) → {@link ShutdownPhase#FORCE_COMPLETE} (only when the drain
- * timed out) → {@link ShutdownPhase#RELEASE_RESOURCES} (registered resource releasers) →
- * {@link ShutdownPhase#DONE}.
+ * order is fixed: {@link ShutdownPhase#STOP_INGRESS STOP_INGRESS} (registered ingress
+ * stoppers) → {@link ShutdownPhase#STOP_ACCEPTING STOP_ACCEPTING} →
+ * {@link ShutdownPhase#DRAIN DRAIN} (bounded by the drain timeout; on timeout remaining
+ * scopes are invalidated by the {@link WorkScopeManager}) →
+ * {@link ShutdownPhase#FORCE_COMPLETE FORCE_COMPLETE} (only when the drain timed out) →
+ * {@link ShutdownPhase#RELEASE_RESOURCES RELEASE_RESOURCES} (registered resource
+ * releasers) → {@link ShutdownPhase#DONE DONE}.
  *
  * <p>
- * Shutdown is idempotent and single-flight: concurrent {@link #shutdown(Duration)} calls
- * wait for the one run in progress and every caller observes the same
+ * Shutdown is idempotent and single-flight: concurrent {@link #shutdown(Duration)
+ * shutdown} calls wait for the one run in progress and every caller observes the same
  * {@link ShutdownReport}. Shutdown is also best-effort: a failing hook or phase is
  * recorded in the report and logged, but never aborts later phases — an enterprise
  * shutdown must always reach resource release.
@@ -122,7 +123,7 @@ public final class EasyRedisShutdownCoordinator {
 
 	/**
 	 * Whether shutdown has been initiated.
-	 * @return true once {@link #shutdown(Duration)} was called
+	 * @return true once {@link #shutdown(Duration) shutdown} was called
 	 */
 	public boolean isShutdownInitiated() {
 		return this.shutdownFuture.get() != null;

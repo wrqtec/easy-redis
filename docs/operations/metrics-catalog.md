@@ -1,6 +1,13 @@
-# 指标目录（Meter Catalog）
+---
+title: 指标目录
+description: Micrometer 指标名称、标签白名单、Prometheus 导出格式与变更规则
+---
+
+# 指标目录
 
 **目录版本：v5**（与 `EasyRedisMeters.CATALOG_VERSION` 保持同步，见
+
+> **默认装配（ER-544）**：当类路径存在 `micrometer-core`、应用存在唯一 `MeterRegistry` Bean 且实例 `metrics.enabled=true`（默认）时，Boot 2/3/4 自动配置为每个实例默认绑定 `MicrometerEasyRedisMetrics`（`instance` 标签取实例名）；用户自定义 `EasyRedisMetrics` Bean 仍优先覆盖，多 `MeterRegistry` 未指定主 Bean 时不自动绑定。
 `easy-redis-core/src/main/java/io/github/easyredis/core/metrics/EasyRedisMeters.java`）
 
 > v5 变更：新增热 key 采样 commands/sampled/dropped 三个 FunctionCounter 与 tracked/topn 两个

@@ -43,6 +43,14 @@
         </license>
     </licenses>
 
+    <developers>
+        <developer>
+            <id>wrqtec</id>
+            <name>L.David</name>
+            <url>https://github.com/wrqtec</url>
+        </developer>
+    </developers>
+
     <properties>
         <owner>easyredis</owner>
         <revision>2.0.0-SNAPSHOT</revision>
@@ -532,6 +540,12 @@
                                     <outputFormat>json</outputFormat>
                                     <outputName>easy-redis-sbom</outputName>
                                     <includeBomSerialNumber>false</includeBomSerialNumber>
+                                    <!-- Keep the CycloneDX file on disk for verify-sbom, Trivy, signing and
+                                         evidence upload, but do not attach per-module SBOMs for deployment:
+                                         Central Portal requires an .asc for every bundled file and renames
+                                         attached artifacts to <artifactId>-<version>-cyclonedx.json without a
+                                         matching .asc (ER-543). -->
+                                    <skipAttach>true</skipAttach>
                                 </configuration>
                             </execution>
                         </executions>
@@ -633,6 +647,25 @@
                                         <arg>--pinentry-mode</arg>
                                         <arg>loopback</arg>
                                     </gpgArguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <version>${cyclonedx-maven-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>make-aggregate-bom</id>
+                                <configuration>
+                                    <!-- Central Publishing's lifecycle extension sets maven-deploy-plugin skip=true
+                                         on every module; decide BOM membership from the explicit artifact set
+                                         instead of that plugin flag so verify/deploy emit the unsigned SBOM. -->
+                                    <skipNotDeployed>false</skipNotDeployed>
+                                    <excludeArtifactId>
+                                        <exclude>easy-redis-test-support</exclude>
+                                    </excludeArtifactId>
                                 </configuration>
                             </execution>
                         </executions>

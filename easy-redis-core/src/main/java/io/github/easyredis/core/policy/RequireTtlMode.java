@@ -17,9 +17,9 @@ package io.github.easyredis.core.policy;
 
 /**
  * Policy for writes that carry no TTL ({@code easy.redis.ttl.require-ttl}). The default
- * is {@link #OFF}: a general-purpose client must not forbid permanent data on behalf of
- * the business, while cache-style deployments should opt into {@link #WARN} or
- * {@link #REJECT}.
+ * is {@link #OFF OFF}: a general-purpose client must not forbid permanent data on behalf
+ * of the business, while cache-style deployments should opt into {@link #WARN WARN} or
+ * {@link #REJECT REJECT}.
  *
  * @author Easy Redis contributors
  */

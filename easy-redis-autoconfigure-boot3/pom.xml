@@ -341,8 +341,8 @@
                         <dependency>org.springframework.boot:spring-boot-configuration-processor</dependency>
                         <!-- optional aspect dependencies: used only inside the @ConditionalOnClass
                              lock aspect configuration, exercised through tests -->
-                        <dependency>io.github.easyredis:easy-redis-lock</dependency>
-                        <dependency>io.github.easyredis:easy-redis-ratelimit</dependency>
+                        <dependency>${project.groupId}:easy-redis-lock</dependency>
+                        <dependency>${project.groupId}:easy-redis-ratelimit</dependency>
                         <dependency>org.springframework:spring-aop</dependency>
                         <dependency>org.springframework:spring-expression</dependency>
                         <!-- optional monitor conditions are checked by name so missing classes

@@ -30,8 +30,10 @@ class KeyCodecTests {
 	@Test
 	void sameLogicalKeyProducesSamePhysicalBytesEverywhere() {
 		KeyCodec codec = KeyCodec.of("myapp:prod:", "myapp:chan:");
-		assertThat(codec.encode("user:1")).isEqualTo("myapp:prod:user:1".getBytes(StandardCharsets.UTF_8));
-		assertThat(codec.encode("user:1")).isEqualTo(codec.encode("user:1"));
+		byte[] first = codec.encode("user:1");
+		byte[] second = codec.encode("user:1");
+		assertThat(first).isEqualTo("myapp:prod:user:1".getBytes(StandardCharsets.UTF_8));
+		assertThat(second).isEqualTo(first).isNotSameAs(first);
 	}
 
 	@Test
@@ -49,10 +51,28 @@ class KeyCodecTests {
 	@Test
 	void dynamicStrategyIsResolvedPerCall() {
 		String[] tenant = { "t1:" };
-		KeyCodec codec = KeyCodec.of(() -> tenant[0], "c:");
+		int[] resolutions = new int[1];
+		KeyCodec codec = KeyCodec.of(() -> {
+			resolutions[0]++;
+			return tenant[0];
+		}, "c:");
 		assertThat(codec.encode("k")).isEqualTo("t1:k".getBytes(StandardCharsets.UTF_8));
 		tenant[0] = "t2:";
 		assertThat(codec.encode("k")).isEqualTo("t2:k".getBytes(StandardCharsets.UTF_8));
+		assertThat(resolutions).containsExactly(2);
+	}
+
+	@Test
+	void nonAsciiAndMalformedSurrogatesMatchJdkUtf8() {
+		String[] prefixes = { "", "pre:", "租户:", "\uD800", "\uDC00" };
+		String[] keys = { "k", "中文", "😀", "a\uD800b", "a\uDC00b", "a😀b" };
+		for (String prefix : prefixes) {
+			KeyCodec codec = KeyCodec.of(prefix, "");
+			for (String key : keys) {
+				assertThat(codec.encode(key)).as("prefix=%s, key=%s", prefix, key)
+					.isEqualTo((prefix + key).getBytes(StandardCharsets.UTF_8));
+			}
+		}
 	}
 
 	@Test

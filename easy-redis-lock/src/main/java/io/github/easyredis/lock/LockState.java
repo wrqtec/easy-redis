@@ -21,21 +21,21 @@ package io.github.easyredis.lock;
  * <p>
  * Allowed transitions:
  * <ul>
- * <li>{@link #ACQUIRING} to {@link #HELD} when the acquire script confirms
+ * <li>{@link #ACQUIRING ACQUIRING} to {@link #HELD HELD} when the acquire script confirms
  * ownership;</li>
- * <li>{@link #ACQUIRING} to {@link #RELEASED} when the server definitively reports the
- * lock was not obtained (the session never held anything);</li>
- * <li>{@link #HELD} to {@link #LOST} when the fixed lease deadline (local monotonic
- * clock) passes, a watchdog renewal reports lost ownership or fails, or the owning work
- * scope is invalidated by shutdown drain;</li>
- * <li>{@link #HELD} to {@link #RELEASED} when the reentry count reaches zero through a
- * confirmed release;</li>
- * <li>{@link #HELD} to {@link #RELEASE_UNKNOWN} when a release outcome cannot be
- * determined; local close stays idempotent afterwards and decrements are never
- * replayed.</li>
+ * <li>{@link #ACQUIRING ACQUIRING} to {@link #RELEASED RELEASED} when the server
+ * definitively reports the lock was not obtained (the session never held anything);</li>
+ * <li>{@link #HELD HELD} to {@link #LOST LOST} when the fixed lease deadline (local
+ * monotonic clock) passes, a watchdog renewal reports lost ownership or fails, or the
+ * owning work scope is invalidated by shutdown drain;</li>
+ * <li>{@link #HELD HELD} to {@link #RELEASED RELEASED} when the reentry count reaches
+ * zero through a confirmed release;</li>
+ * <li>{@link #HELD HELD} to {@link #RELEASE_UNKNOWN RELEASE_UNKNOWN} when a release
+ * outcome cannot be determined; local close stays idempotent afterwards and decrements
+ * are never replayed.</li>
  * </ul>
- * All terminal states ({@link #LOST}, {@link #RELEASE_UNKNOWN}, {@link #RELEASED}) forbid
- * new reentries.
+ * All terminal states ({@link #LOST LOST}, {@link #RELEASE_UNKNOWN RELEASE_UNKNOWN},
+ * {@link #RELEASED RELEASED}) forbid new reentries.
  *
  * @author Easy Redis contributors
  */

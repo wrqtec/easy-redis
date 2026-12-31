@@ -23,8 +23,8 @@ import java.util.List;
  * One audit event of the management plane. An INTENT is recorded synchronously before the
  * operation runs — if it cannot be persisted the operation is forbidden. An OUTCOME is
  * recorded after execution; when the OUTCOME cannot be persisted the result is marked
- * {@link Outcome#UNKNOWN} for reconciliation — the executed management action is never
- * pretended to be rolled back.
+ * {@link Outcome#UNKNOWN UNKNOWN} for reconciliation — the executed management action is
+ * never pretended to be rolled back.
  *
  * <p>
  * Arguments are masked before they reach this type; raw keys, values and credentials are

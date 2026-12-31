@@ -20,7 +20,7 @@ import java.time.Duration;
 /**
  * Binding DTO for graceful-shutdown tuning. This is a binding DTO, not the runtime model
  * — {@code null} falls back to
- * {@link io.github.easyredis.core.config.ShutdownSettings#defaults()}.
+ * {@link io.github.easyredis.core.config.ShutdownSettings#defaults() defaults}.
  *
  * @author Easy Redis contributors
  */

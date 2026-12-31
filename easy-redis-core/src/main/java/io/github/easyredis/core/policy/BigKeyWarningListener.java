@@ -17,8 +17,8 @@ package io.github.easyredis.core.policy;
 
 /**
  * SPI notified when the BigKey guard observes a threshold violation in
- * {@link BigKeyMode#WARN} mode. Implementations must never throw and must never block;
- * they receive only masked keys and sizes — raw keys and values are never exposed.
+ * {@link BigKeyMode#WARN WARN} mode. Implementations must never throw and must never
+ * block; they receive only masked keys and sizes — raw keys and values are never exposed.
  *
  * @author Easy Redis contributors
  */

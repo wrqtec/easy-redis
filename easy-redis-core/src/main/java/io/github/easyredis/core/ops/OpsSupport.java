@@ -238,7 +238,7 @@ abstract class OpsSupport {
 
 	/**
 	 * Enforce same-slot for multi-key commands in cluster mode under
-	 * {@link CrossSlotPolicy#STRICT}.
+	 * {@link CrossSlotPolicy#STRICT STRICT}.
 	 * @param encodedKeys the encoded physical keys
 	 */
 	void enforceSameSlot(Collection<byte[]> encodedKeys) {
@@ -272,9 +272,10 @@ abstract class OpsSupport {
 	/**
 	 * Execute slot groups sequentially for an explicit cross-slot write. Groups are never
 	 * retried and never replayed as a whole: on failure the failed group's keys are
-	 * reported {@link KeyOutcome#UNKNOWN}, every key of later groups
-	 * {@link KeyOutcome#NOT_SENT}, and a {@link PartialMultiKeyException} is thrown.
-	 * @param groups slot groups from {@link #groupKeysBySlot(Map)}
+	 * reported {@link KeyOutcome#UNKNOWN UNKNOWN}, every key of later groups
+	 * {@link KeyOutcome#NOT_SENT NOT_SENT}, and a {@link PartialMultiKeyException} is
+	 * thrown.
+	 * @param groups slot groups from {@link #groupKeysBySlot(Map) groupKeysBySlot}
 	 * @param execution the per-group write, returning the affected key count
 	 * @return the total affected key count
 	 */
@@ -301,7 +302,7 @@ abstract class OpsSupport {
 	 * Asynchronous {@link #runSlotGroups(LinkedHashMap, ToLongFunction)}; groups are
 	 * executed strictly in sequence and the future completes exceptionally with a
 	 * {@link PartialMultiKeyException} on partial failure.
-	 * @param groups slot groups from {@link #groupKeysBySlot(Map)}
+	 * @param groups slot groups from {@link #groupKeysBySlot(Map) groupKeysBySlot}
 	 * @param execution the per-group write
 	 * @return a future of the total affected key count
 	 */
@@ -374,7 +375,8 @@ abstract class OpsSupport {
 
 	/**
 	 * Resolve the asynchronous API of a connection as {@code RedisAsyncCommands}; see
-	 * {@link #syncCommands(StatefulConnection)} for the cluster delegation caveat.
+	 * {@link #syncCommands(StatefulConnection) syncCommands} for the cluster delegation
+	 * caveat.
 	 * @param connection the connection
 	 * @return the asynchronous API view
 	 */

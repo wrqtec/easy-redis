@@ -26,7 +26,7 @@ import io.github.easyredis.core.exception.ResultUnknownException;
 /**
  * Classifies failures for the retry matrix. The classifier is deliberately conservative:
  * anything that is not provably "never sent" is
- * {@link FailureClassification#RESULT_UNKNOWN}.
+ * {@link FailureClassification#RESULT_UNKNOWN RESULT_UNKNOWN}.
  *
  * <p>
  * Mapping rules:

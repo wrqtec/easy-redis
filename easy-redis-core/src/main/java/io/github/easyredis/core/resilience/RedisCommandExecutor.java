@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 /**
  * Extension point around the core Redis command path. Implementations can add circuit
  * breaking and explicit fallback handling without introducing a resilience dependency
- * into core. The default obtained from {@link #direct()} performs no decoration.
+ * into core. The default obtained from {@link #direct() direct} performs no decoration.
  *
  * @author Easy Redis contributors
  */

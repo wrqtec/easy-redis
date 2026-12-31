@@ -25,8 +25,8 @@ import io.github.easyredis.core.transport.BlockingCommandPool;
 
 /**
  * Metrics facade for one instance. The core execution engine records through this
- * interface only; {@link #noop()} drops everything so the core runtime has no Micrometer
- * dependency. The Boot layer binds {@link MicrometerEasyRedisMetrics} when a
+ * interface only; {@link #noop() noop} drops everything so the core runtime has no
+ * Micrometer dependency. The Boot layer binds {@link MicrometerEasyRedisMetrics} when a
  * {@code MeterRegistry} is available (SPI: user-supplied registry wins).
  *
  * <p>
@@ -45,6 +45,18 @@ public interface EasyRedisMetrics {
 	 * @param elapsed total client-side latency including admission
 	 */
 	void recordCommand(String command, CommandOutcome outcome, Duration elapsed);
+
+	/**
+	 * Record one command execution without requiring a {@link Duration} allocation on the
+	 * hot path. Implementations with a nanosecond-native timer can override this method;
+	 * other implementations retain the original duration-based contract.
+	 * @param command short constant label (for example {@code "string.get"})
+	 * @param outcome bounded outcome tag
+	 * @param elapsedNanos total client-side latency in nanoseconds
+	 */
+	default void recordCommandNanos(String command, CommandOutcome outcome, long elapsedNanos) {
+		recordCommand(command, outcome, Duration.ofNanos(elapsedNanos));
+	}
 
 	/**
 	 * Record one slow command (latency beyond the configured slow-log threshold).

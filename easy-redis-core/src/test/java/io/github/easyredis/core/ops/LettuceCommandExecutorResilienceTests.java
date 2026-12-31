@@ -20,7 +20,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import io.lettuce.core.api.StatefulConnection;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import io.github.easyredis.core.backpressure.BackpressureGuard;
 import io.github.easyredis.core.config.CapacitySettings;
 import io.github.easyredis.core.config.RedisMode;
+import io.github.easyredis.core.exception.ResultUnknownException;
 import io.github.easyredis.core.resilience.RedisCommandContext;
 import io.github.easyredis.core.resilience.RedisCommandExecutor;
 import io.github.easyredis.core.retry.RetryMatrix.CommandCategory;
@@ -36,8 +39,10 @@ import io.github.easyredis.core.retry.RetrySettings;
 import io.github.easyredis.core.scope.WorkScopeManager;
 import io.github.easyredis.core.transport.BlockingCommandPool;
 import io.github.easyredis.core.transport.EasyRedisConnectionFactory;
+import io.github.easyredis.core.transport.SyncCommandTimeoutSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Verifies that the optional decorator is on the real synchronous and asynchronous core
@@ -61,6 +66,40 @@ class LettuceCommandExecutorResilienceTests {
 					.join())
 			.isEqualTo("decorated:async");
 		assertThat(decorator.operations).containsExactly("string.get", "string.get");
+	}
+
+	@Test
+	void timeoutMarkersAreScopedToSyncAndManagedAsyncDispatches() {
+		SyncCommandTimeoutSource source = new SyncCommandTimeoutSource(Duration.ofSeconds(1));
+		LettuceCommandExecutor executor = new LettuceCommandExecutor(new StubFactory(), backpressure(),
+				new WorkScopeManager("timeouts"), RetrySettings.defaults(), Duration.ofSeconds(1), null, null, null);
+		AtomicLong observedDuringAsyncApply = new AtomicLong();
+
+		assertThat(executor.<Long>execute("string.get", CommandCategory.PLAIN_READ, true, 1,
+				connection -> source.getTimeout(null)))
+			.isEqualTo(-1);
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(1).toNanos());
+
+		assertThat(executor.executeAsync("string.get", true, 1, connection -> {
+			observedDuringAsyncApply.set(source.getTimeout(null));
+			return CompletableFuture.completedFuture("ok");
+		}).join()).isEqualTo("ok");
+		assertThat(observedDuringAsyncApply.get()).isEqualTo(-1);
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(1).toNanos());
+
+		// Unmarked asynchronous work on other threads still sees the protocol timeout.
+		assertThat(CompletableFuture.supplyAsync(() -> source.getTimeout(null)).join())
+			.isEqualTo(Duration.ofSeconds(1).toNanos());
+
+		assertThatThrownBy(() -> executor.executeAsync("string.get", true, 1, connection -> {
+			throw new IllegalStateException("async dispatch failure");
+		}).join()).isInstanceOf(CompletionException.class).hasCauseInstanceOf(IllegalStateException.class);
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(1).toNanos());
+
+		assertThatThrownBy(() -> executor.execute("string.set", CommandCategory.PLAIN_WRITE, false, 1, connection -> {
+			throw new IllegalStateException("failure");
+		})).isInstanceOf(ResultUnknownException.class).hasCauseInstanceOf(IllegalStateException.class);
+		assertThat(source.getTimeout(null)).isEqualTo(Duration.ofSeconds(1).toNanos());
 	}
 
 	private static BackpressureGuard backpressure() {

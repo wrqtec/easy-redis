@@ -29,17 +29,17 @@ import java.util.Optional;
  * <li>A lock is a single Redis Hash (owner token, reentry count, optional fencing token)
  * guarded by a lease; acquire/reenter/renew/release are single atomic Lua scripts
  * registered through the core {@code ScriptOps} registry.</li>
- * <li>{@code tryAcquire} returns {@link Optional#empty()} only when the server
+ * <li>{@code tryAcquire} returns {@link Optional#empty() empty} only when the server
  * definitively reports the lock is held by someone else. An acquire whose outcome cannot
  * be determined throws {@link LockResultUnknownException} carrying the owner token, after
  * a best-effort same-token cleanup.</li>
  * <li>Same-thread nested acquisitions reuse the acquisition session (same owner and
  * fencing token, incremented count); nested {@link LockHandle}s must close LIFO. Sessions
  * are never inherited across threads (no {@code InheritableThreadLocal}).</li>
- * <li>Fixed-lease sessions expire to {@link LockState#LOST} on a local monotonic
+ * <li>Fixed-lease sessions expire to {@link LockState#LOST LOST} on a local monotonic
  * deadline; watchdog sessions are renewed at lease/3 and a renewal failure or lost
- * ownership moves them to {@link LockState#LOST} immediately. All terminal states forbid
- * new reentries.</li>
+ * ownership moves them to {@link LockState#LOST LOST} immediately. All terminal states
+ * forbid new reentries.</li>
  * </ul>
  *
  * <p>
@@ -48,9 +48,9 @@ import java.util.Optional;
  * connection is created per lock or per waiter.
  *
  * <p>
- * Lifecycle: managers are created through {@link EasyRedisLocks}. {@link #close()} stops
- * the watchdog, unsubscribes all wake subscriptions, wakes and cancels all waiters, and
- * moves every live session to {@link LockState#LOST} (fail-closed). The manager
+ * Lifecycle: managers are created through {@link EasyRedisLocks}. {@link #close() close}
+ * stops the watchdog, unsubscribes all wake subscriptions, wakes and cancels all waiters,
+ * and moves every live session to {@link LockState#LOST LOST} (fail-closed). The manager
  * participates in the owning client's shutdown through a long-lived work scope: a
  * graceful drain waits for sessions held by admitted business work, and a drain timeout
  * invalidates the scope so subsequent commands fail fast.
@@ -98,7 +98,8 @@ public interface EasyRedisLock extends AutoCloseable {
 
 	/**
 	 * Shut down the manager: stop the watchdog, release all wake subscriptions, cancel
-	 * all waiters, and declare every live session {@link LockState#LOST}. Idempotent.
+	 * all waiters, and declare every live session {@link LockState#LOST LOST}.
+	 * Idempotent.
 	 */
 	@Override
 	void close();

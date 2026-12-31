@@ -16,8 +16,8 @@
 package io.github.easyredis.lock;
 
 /**
- * Failure policy of {@link EasyLock#failurePolicy()} when the lock could definitively not
- * be acquired within the wait window (design section 11.1).
+ * Failure policy of {@link EasyLock#failurePolicy() failurePolicy} when the lock could
+ * definitively not be acquired within the wait window (design section 11.1).
  *
  * <p>
  * This policy only governs the definitive not-acquired outcome. Redis errors, interrupted

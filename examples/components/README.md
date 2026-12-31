@@ -28,4 +28,4 @@ Spring Boot 3 / Java 17 示例，使用同一个独立 Redis 客户端演示分�
 
 ## 适用边界
 
-本示例只覆盖 **Standalone Redis + Boot 3**。它不证明 Cluster/Sentinel 组件行为、RedLock、多副本强一致、Exactly-once、分布式事务或 TLS/mTLS。生产使用限制见 [组件文档](../../docs/components.md) 与 [部署指南](../../docs/deployment.md)。
+本示例只覆盖 **Standalone Redis + Boot 3**。它不证明 Cluster/Sentinel 组件行为、RedLock、多副本强一致、Exactly-once、分布式事务或 TLS/mTLS。生产使用限制见 [组件文档](../../docs/introduction/overview.md) 与 [部署指南](../../docs/operations/deployment.md)。

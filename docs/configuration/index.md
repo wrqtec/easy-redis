@@ -1,4 +1,9 @@
-# 配置参考（v0.2 / M2）
+---
+title: 配置参考
+description: easy.redis 配置项、默认值、校验规则与热更新范围
+---
+
+# 配置参考
 
 本文档是 `easy.redis.*` 配置全集的权威参考，与代码逐项核对：
 
@@ -54,7 +59,7 @@
 | `username` | String | 无 | ACL 用户名；**必须配套 `password`**，否则启动失败。 |
 | `password` | String | 无 | 数据节点 ACL 密码。脱敏：永不进日志。 |
 | `sentinel-password` | String | 无 | Sentinel 节点自身密码（仅 sentinel 模式），与业务数据面凭据相互独立。脱敏：永不进日志。 |
-| `read-preference` | String | `master` | `master` / `replica` / `prefer-replica`（大小写不敏感）。standalone 模式拒绝非 `master` 值（启动失败）。组件内部维护连接不服从读偏好（见 design.md 治理模型）。 |
+| `read-preference` | String | `master` | `master` / `replica` / `prefer-replica`（大小写不敏感）。standalone 模式拒绝非 `master` 值（启动失败）。组件内部维护连接不服从读偏好。 |
 | `connect-timeout` | Duration | `2s` | 建立连接超时；必须为正。 |
 | `command-timeout` | Duration | `3s` | 单命令超时；必须为正。 |
 | `critical` | Boolean | `true` | 是否参与 readiness 门控。`true` 时该实例探活 `DOWN`/`UNKNOWN` 使 `easyRedis` 健康指示器报 `DOWN`（readiness 组 → 503）；`DEGRADED` 或非关键实例失败只降级（仍 200）。辅助实例可设 `false`。 |
@@ -92,7 +97,7 @@
 
 ### 2.5 背压容量（`capacity.*`）
 
-准入控制（admission control）有界容量。背压模型与等待语义见 design.md §2.4。
+准入控制（admission control）有界容量，超出等待队列与超时预算时按背压规则快速失败。
 
 | 属性 | 类型 | 默认值 | 取值 / 约束 |
 |---|---|---|---|
@@ -217,7 +222,7 @@ management:
 
 - `easyRedis` 健康指示器仅在关键实例（`critical=true`）探活为 `DOWN` 或 `UNKNOWN` 时报 `DOWN`（readiness → 503）；`DEGRADED` 或非关键实例失败保持 200。
 - easy-redis 永不加入 liveness 组。
-- 探活失败语义与状态机见 [design.md §14 健康与优雅停机](design.md)，告警处置见 [observability/runbook.md](observability/runbook.md)。
+- 探活失败语义与状态机见 [组件概览：生命周期](../introduction/overview.md)，告警处置见 [observability/runbook.md](../observability/runbook.md)。
 
 ## 4. 多实例示例
 
@@ -416,5 +421,4 @@ Boot 2/3/4 的 MVC、安全、静态资源和默认关闭回归通过 reactor qu
 
 浏览器命令要求 Node.js 22+ 和 Chrome/Chromium，可用 `CHROME_BIN` 指定浏览器；未设置 opt-in 属性时测试跳过，但发布验收设置后，Node/浏览器缺失或页面异常必须失败。截图写入 `easy-redis-autoconfigure-boot3/target/monitor-browser-smoke.png`。测试关闭业务 EasyRedis client，只验证监控页面的真实鉴权、API 和渲染；真实 Standalone/Cluster/Sentinel 采集由 ER-401 Docker IT 覆盖。
 
-采集基准只测单线程 INFO 解析和从200个Micrometer meter读取本地快照的CPU/分配，不是Redis端到端SLA；禁用监控不会创建采集器或定时任务，开销为零。实际数值和环境记录在 `docs/release.md`，不能以单次微基准推导生产容量。
-
+采集基准只测单线程 INFO 解析和从200个Micrometer meter读取本地快照的CPU/分配，不是Redis端到端SLA；禁用监控不会创建采集器或定时任务，开销为零。实际数值和环境记录在 `docs/release/guide.md`，不能以单次微基准推导生产容量。

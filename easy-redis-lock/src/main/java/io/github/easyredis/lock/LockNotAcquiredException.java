@@ -21,7 +21,8 @@ package io.github.easyredis.lock;
  * business-level signal, not a failure.
  *
  * <p>
- * Error code: {@link LockErrorCode#LOCK_NOT_ACQUIRED} ({@code ER-LOCK-005}).
+ * Error code: {@link LockErrorCode#LOCK_NOT_ACQUIRED LOCK_NOT_ACQUIRED}
+ * ({@code ER-LOCK-005}).
  *
  * @author Easy Redis contributors
  */

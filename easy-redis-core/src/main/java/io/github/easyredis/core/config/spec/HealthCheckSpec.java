@@ -20,7 +20,7 @@ import java.time.Duration;
 /**
  * Binding DTO for health-check tuning. This is a binding DTO, not the runtime model —
  * {@code null} fields fall back to
- * {@link io.github.easyredis.core.config.HealthCheckSettings#defaults()}.
+ * {@link io.github.easyredis.core.config.HealthCheckSettings#defaults() defaults}.
  *
  * @author Easy Redis contributors
  */

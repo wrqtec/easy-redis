@@ -260,6 +260,7 @@ jobs:
         with:
           name: release-reproducibility-${{ inputs.version }}
           path: .reproducible-build
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
 
@@ -375,7 +376,7 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.6.2
         with:
           name: release-reproducibility-${{ inputs.version }}
-          path: .reproducibility
+          path: ${{ runner.temp }}/release-reproducibility
 
       - name: Fail closed without owner, GPG or Central credentials
         run: ./scripts/check-release-environment.sh --signed
@@ -424,7 +425,7 @@ jobs:
         run: ./scripts/verify-signatures.sh
 
       - name: Match the signed build to the attested unsigned bytes
-        run: ./scripts/verify-artifact-manifest.sh .reproducibility/first.sha256
+        run: ./scripts/verify-artifact-manifest.sh "${{ runner.temp }}/release-reproducibility/first.sha256"
 
       - name: Revalidate the signed release SBOM
         run: ./scripts/verify-sbom.sh target/easy-redis-sbom.json
@@ -453,7 +454,7 @@ jobs:
 
       - name: Prove the deployed lifecycle reproduced the attested bytes
         run: |
-          ./scripts/verify-artifact-manifest.sh .reproducibility/first.sha256
+          ./scripts/verify-artifact-manifest.sh "${{ runner.temp }}/release-reproducibility/first.sha256"
           ./scripts/verify-signatures.sh
 
       - name: Upload signed staging evidence
@@ -465,7 +466,8 @@ jobs:
             **/target/*.jar
             **/target/*.jar.asc
             **/target/flattened-pom.xml
-            **/target/flattened-pom.xml.asc
+            **/target/*.pom
+            **/target/*.pom.asc
             target/easy-redis-sbom.json
             target/easy-redis-sbom.json.asc
           if-no-files-found: error
@@ -479,5 +481,5 @@ jobs:
           path: |
             **/target/surefire-reports/TEST-*.xml
             **/target/failsafe-reports/TEST-*.xml
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30

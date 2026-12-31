@@ -19,8 +19,8 @@ import java.util.concurrent.Callable;
 
 /**
  * One admitted unit of asynchronous work inside an {@link EasyRedisWorkScope}. A token is
- * single-use: exactly one of {@link #run(Runnable)}, {@link #call(Callable)} or
- * {@link #close()} completes it. Running through the token activates the owning
+ * single-use: exactly one of {@link #run(Runnable) run}, {@link #call(Callable) call} or
+ * {@link #close() close} completes it. Running through the token activates the owning
  * {@link CommandContext} on the executing thread and releases the reference when the task
  * finishes — including when the task throws.
  *

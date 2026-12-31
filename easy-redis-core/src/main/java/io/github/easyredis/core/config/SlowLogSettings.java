@@ -22,9 +22,9 @@ import io.github.easyredis.core.exception.EasyRedisErrorCode;
 
 /**
  * Slow command log configuration for one instance. A command whose client-side latency
- * exceeds {@link #getThreshold()} is reported to the bounded asynchronous slow-log
- * dispatcher and the {@code SlowCommandListener} SPI. Events contain the masked key
- * pattern or fingerprint only — never a complete key, never a value.
+ * exceeds {@link #getThreshold() getThreshold} is reported to the bounded asynchronous
+ * slow-log dispatcher and the {@code SlowCommandListener} SPI. Events contain the masked
+ * key pattern or fingerprint only — never a complete key, never a value.
  *
  * <p>
  * The dispatcher is deliberately lossy under extreme load: the queue is bounded and
@@ -150,7 +150,7 @@ public final class SlowLogSettings {
 
 		/**
 		 * @param threshold slow command threshold; must be positive (validated by
-		 * {@link #build()})
+		 * {@link #build() build})
 		 * @return this builder
 		 */
 		public Builder threshold(Duration threshold) {
@@ -159,8 +159,8 @@ public final class SlowLogSettings {
 		}
 
 		/**
-		 * @param sampleRate sampling rate in {@code (0, 1]} (validated by
-		 * {@link #build()})
+		 * @param sampleRate sampling rate in {@code (0, 1]} (validated by {@link #build()
+		 * build})
 		 * @return this builder
 		 */
 		public Builder sampleRate(double sampleRate) {
@@ -170,7 +170,7 @@ public final class SlowLogSettings {
 
 		/**
 		 * @param queueCapacity bounded dispatcher queue capacity; must be positive
-		 * (validated by {@link #build()})
+		 * (validated by {@link #build() build})
 		 * @return this builder
 		 */
 		public Builder queueCapacity(int queueCapacity) {
@@ -180,7 +180,7 @@ public final class SlowLogSettings {
 
 		/**
 		 * @param minIntervalPerCommand per-command repeat rate limit; must not be
-		 * negative (validated by {@link #build()})
+		 * negative (validated by {@link #build() build})
 		 * @return this builder
 		 */
 		public Builder minIntervalPerCommand(Duration minIntervalPerCommand) {

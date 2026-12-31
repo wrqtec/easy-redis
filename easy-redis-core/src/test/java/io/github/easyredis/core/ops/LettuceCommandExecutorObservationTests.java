@@ -97,6 +97,9 @@ class LettuceCommandExecutorObservationTests {
 			result = executor.executeAsync("string.get", true, 1, (connection) -> {
 				assertThat(observation.current()).isSameAs(observation.commands.get(1));
 				return gate;
+			}, (value) -> {
+				assertThat(observation.current()).isSameAs(observation.commands.get(1));
+				return value.toUpperCase();
 			});
 			assertThat(observation.current()).isSameAs(parent);
 		}
@@ -104,7 +107,7 @@ class LettuceCommandExecutorObservationTests {
 		assertThat(command.parent).isSameAs(parent);
 		CompletableFuture<String> dependent = result.thenApply((value) -> {
 			assertThat(observation.current()).isSameAs(command);
-			return value.toUpperCase();
+			return value;
 		});
 		Thread worker = new Thread(() -> {
 			assertThat(observation.current()).isNull();
@@ -116,6 +119,21 @@ class LettuceCommandExecutorObservationTests {
 		assertThat(worker.isAlive()).isFalse();
 		assertThat(dependent.join()).isEqualTo("DONE");
 		assertThat(command.stopCount).isEqualTo(1);
+		assertThat(observation.current()).isNull();
+	}
+
+	@Test
+	void asynchronousMappingFailurePreservesCommandObservation() {
+		RecordingObservation observation = new RecordingObservation();
+		LettuceCommandExecutor executor = newExecutor(observation);
+		IllegalArgumentException failure = new IllegalArgumentException("mapping failed");
+		CompletableFuture<String> result = executor.executeAsync("string.get", true, 1,
+				(connection) -> CompletableFuture.completedFuture("value"), (value) -> {
+					throw failure;
+				});
+		assertThatThrownBy(result::join).hasCause(failure);
+		assertThat(observation.commands.get(0).errors).isEmpty();
+		assertThat(observation.commands.get(0).stopCount).isEqualTo(1);
 		assertThat(observation.current()).isNull();
 	}
 

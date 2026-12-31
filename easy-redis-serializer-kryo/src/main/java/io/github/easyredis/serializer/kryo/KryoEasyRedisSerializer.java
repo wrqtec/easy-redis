@@ -46,7 +46,8 @@ import io.github.easyredis.core.serializer.Serializers;
  *
  * <p>
  * Kryo is not thread-safe; instances guard it behind a {@link ThreadLocal}, so the
- * serializer itself is immutable and thread-safe. Configure via {@link #builder()}.
+ * serializer itself is immutable and thread-safe. Configure via {@link #builder()
+ * builder}.
  *
  * @author Easy Redis contributors
  */
@@ -292,9 +293,9 @@ public final class KryoEasyRedisSerializer implements SelfDescribingRedisSeriali
 
 		/**
 		 * Set the format-migration policy for a migration window: the read whitelist may
-		 * accept legacy versions while writes keep using {@link #FORMAT_VERSION}. The
-		 * policy's write version must equal {@link #FORMAT_VERSION} — this implementation
-		 * never writes a different format.
+		 * accept legacy versions while writes keep using {@link #FORMAT_VERSION
+		 * FORMAT_VERSION}. The policy's write version must equal {@link #FORMAT_VERSION
+		 * FORMAT_VERSION} — this implementation never writes a different format.
 		 * @param migrationPolicy the policy, must not be null
 		 * @return this builder
 		 */

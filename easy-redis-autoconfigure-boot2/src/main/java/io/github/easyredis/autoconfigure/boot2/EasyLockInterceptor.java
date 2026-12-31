@@ -66,8 +66,8 @@ import org.springframework.util.StringUtils;
  *
  * <p>
  * Failure semantics: an empty acquisition result (definitively not acquired) is governed
- * by {@link EasyLock#failurePolicy()} — {@code FAIL_CLOSED} delegates to the resolved
- * {@link LockFailureHandler} (built-in default throws
+ * by {@link EasyLock#failurePolicy() failurePolicy} — {@code FAIL_CLOSED} delegates to
+ * the resolved {@link LockFailureHandler} (built-in default throws
  * {@link io.github.easyredis.lock.LockNotAcquiredException}), {@code FAIL_OPEN} logs a
  * warning and executes the method without holding the lock. Redis errors, interrupted
  * waits and result-unknown acquisitions always propagate their exceptions.

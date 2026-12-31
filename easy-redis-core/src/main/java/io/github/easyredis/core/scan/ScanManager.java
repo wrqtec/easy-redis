@@ -158,7 +158,7 @@ public final class ScanManager implements AutoCloseable {
 
 	/**
 	 * Whether the given topology epoch was explicitly invalidated by
-	 * {@link #invalidateEpoch(long)} and must no longer be resumed.
+	 * {@link #invalidateEpoch(long) invalidateEpoch} and must no longer be resumed.
 	 * @param epoch the topology epoch to check
 	 * @return {@code true} when the epoch is known to be superseded
 	 */

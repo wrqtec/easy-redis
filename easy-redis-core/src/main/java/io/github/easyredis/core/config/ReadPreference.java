@@ -16,8 +16,8 @@
 package io.github.easyredis.core.config;
 
 /**
- * Read routing preference. Every mode defaults to {@link #MASTER}; replica reads are an
- * explicit, eventually-consistent choice. Component-internal connections
+ * Read routing preference. Every mode defaults to {@link #MASTER MASTER}; replica reads
+ * are an explicit, eventually-consistent choice. Component-internal connections
  * (lock/idempotency/rate-limit/Bloom filter metadata) are always master-pinned and never
  * honor this setting.
  *

@@ -26,7 +26,7 @@ import io.github.easyredis.core.config.EasyRedisInstanceConfig;
 public interface ServerMonitorGroup extends AutoCloseable {
 
 	/**
-	 * Create a group. Nothing connects until {@link #start()} is called.
+	 * Create a group. Nothing connects until {@link #start() start} is called.
 	 * @param settings shared collection budget
 	 * @return a new group
 	 */

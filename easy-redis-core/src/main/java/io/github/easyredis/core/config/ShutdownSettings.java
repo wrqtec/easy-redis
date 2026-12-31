@@ -61,7 +61,7 @@ public final class ShutdownSettings {
 
 	/**
 	 * Return the maximum time admitted work is allowed to finish before the shutdown
-	 * force-completes. {@link Duration#ZERO} means no waiting at all.
+	 * force-completes. {@link Duration#ZERO ZERO} means no waiting at all.
 	 * @return the drain timeout
 	 */
 	public Duration getDrainTimeout() {

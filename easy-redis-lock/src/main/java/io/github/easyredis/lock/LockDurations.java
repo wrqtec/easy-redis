@@ -25,8 +25,8 @@ import java.time.Duration;
  * <p>
  * Accepted forms: a non-negative integer with a case-insensitive unit suffix ({@code ms},
  * {@code s}, {@code m}, {@code h}), or an ISO-8601 duration ({@code PT...}) as accepted
- * by {@link Duration#parse(CharSequence)}. A bare number without a unit is rejected to
- * avoid unit ambiguity.
+ * by {@link Duration#parse(CharSequence) parse}. A bare number without a unit is rejected
+ * to avoid unit ambiguity.
  *
  * @author Easy Redis contributors
  */

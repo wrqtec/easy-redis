@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 
 import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
+import io.lettuce.core.resource.SocketAddressResolver;
 
 import io.github.easyredis.core.config.ClientResourcesSettings;
 import io.github.easyredis.core.exception.EasyRedisErrorCode;
@@ -30,9 +31,9 @@ import io.github.easyredis.core.exception.EasyRedisException;
  * Reference-counted lifecycle manager for Lettuce {@link ClientResources}. One shared
  * instance typically serves every connection factory in the registry; dedicated instances
  * serve instances that must not share event loops. Resources are created on first
- * {@link #acquire()} and shut down exactly when the last {@link #release()} returns —
- * reconnect storms or instance rebuilds can never leak event loops, because creation and
- * shutdown are both owned here.
+ * {@link #acquire() acquire} and shut down exactly when the last {@link #release()
+ * release} returns — reconnect storms or instance rebuilds can never leak event loops,
+ * because creation and shutdown are both owned here.
  *
  * <p>
  * Externally supplied resources are <em>never</em> shut down by this class: the owner
@@ -68,18 +69,57 @@ public final class EasyRedisClientResources {
 	 * @return an owned, internally managed holder
 	 */
 	public static EasyRedisClientResources owned(ClientResourcesSettings settings) {
-		return new EasyRedisClientResources(
-				() -> DefaultClientResources.builder()
-					.ioThreadPoolSize(settings.getIoThreads())
-					.computationThreadPoolSize(settings.getComputationThreads())
-					.build(),
-				resources -> resources.shutdown(settings.getShutdownQuietPeriod().toMillis(),
-						settings.getShutdownTimeout().toMillis(), TimeUnit.MILLISECONDS),
-				false);
+		return owned(settings, null);
 	}
 
 	/**
-	 * Wrap externally managed resources. {@link #release()} never shuts them down.
+	 * Create internally managed resources with a custom socket address resolver for
+	 * container, NAT or other non-default network topologies.
+	 * @param settings the lifecycle settings
+	 * @param socketAddressResolver resolves Redis addresses; {@code null} uses Lettuce's
+	 * default resolver
+	 * @return an owned, internally managed holder
+	 */
+	public static EasyRedisClientResources owned(ClientResourcesSettings settings,
+			SocketAddressResolver socketAddressResolver) {
+		return new EasyRedisClientResources(() -> createOwnedResources(settings, socketAddressResolver),
+				resources -> shutdownOwnedResources(resources, settings), false);
+	}
+
+	private static ClientResources createOwnedResources(ClientResourcesSettings settings,
+			SocketAddressResolver socketAddressResolver) {
+		CommandTimeoutEventExecutorGroup eventExecutors = new CommandTimeoutEventExecutorGroup(
+				settings.getComputationThreads());
+		try {
+			DefaultClientResources.Builder builder = DefaultClientResources.builder()
+				.ioThreadPoolSize(settings.getIoThreads())
+				.computationThreadPoolSize(settings.getComputationThreads());
+			if (socketAddressResolver != null) {
+				builder.socketAddressResolver(socketAddressResolver);
+			}
+			return builder.eventExecutorGroup(eventExecutors).build();
+		}
+		catch (RuntimeException | Error ex) {
+			eventExecutors.shutdownGracefully(0, settings.getShutdownTimeout().toMillis(), TimeUnit.MILLISECONDS);
+			throw ex;
+		}
+	}
+
+	private static void shutdownOwnedResources(ClientResources resources, ClientResourcesSettings settings) {
+		try {
+			resources.shutdown(settings.getShutdownQuietPeriod().toMillis(), settings.getShutdownTimeout().toMillis(),
+					TimeUnit.MILLISECONDS);
+		}
+		finally {
+			resources.eventExecutorGroup()
+				.shutdownGracefully(settings.getShutdownQuietPeriod().toMillis(),
+						settings.getShutdownTimeout().toMillis(), TimeUnit.MILLISECONDS);
+		}
+	}
+
+	/**
+	 * Wrap externally managed resources. {@link #release() release} never shuts them
+	 * down.
 	 * @param resources the external resources
 	 * @return an externally managed holder
 	 */
@@ -103,7 +143,7 @@ public final class EasyRedisClientResources {
 
 	/**
 	 * Acquire the resources, creating them on first use. Every call must be matched by
-	 * exactly one {@link #release()}.
+	 * exactly one {@link #release() release}.
 	 * @return the live resources
 	 * @throws EasyRedisException when the holder is already shut down
 	 */

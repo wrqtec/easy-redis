@@ -152,6 +152,25 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 				});
 	}
 
+	/**
+	 * Resolve the built-in per-instance Micrometer metrics binding only when the
+	 * Micrometer classes are present and metrics are enabled; the supplier is lazy so
+	 * user-provided beans never instantiate the default adapter (ER-544).
+	 * @param beans instance bean factory
+	 * @param config resolved instance configuration
+	 * @return the metrics binding, never {@code null}
+	 */
+	private EasyRedisMetrics defaultMetrics(ListableBeanFactory beans, EasyRedisInstanceConfig config) {
+		if (config.getMetrics() != null && !config.getMetrics().isEnabled()) {
+			return EasyRedisMetrics.noop();
+		}
+		if (!org.springframework.util.ClassUtils.isPresent("io.micrometer.core.instrument.MeterRegistry",
+				beans.getClass().getClassLoader())) {
+			return EasyRedisMetrics.noop();
+		}
+		return EasyRedisMetricsSupport.defaultMetrics(beans, this.instanceName, config.getMetrics());
+	}
+
 	private DefaultEasyRedisClient createPhysicalClient(EasyRedisInstanceConfig config) {
 		ListableBeanFactory beans = this.beanFactory;
 		EasyRedisSerializer serializer = InstanceSpiResolver.resolve(beans, EasyRedisSerializer.class,
@@ -162,7 +181,7 @@ final class EasyRedisClientFactoryBean implements FactoryBean<EasyRedisClient>, 
 									+ "classpath, or declare an EasyRedisSerializer bean");
 				});
 		EasyRedisMetrics metrics = InstanceSpiResolver.resolve(beans, EasyRedisMetrics.class, this.instanceName,
-				EasyRedisMetrics::noop);
+				() -> defaultMetrics(beans, config));
 		EasyRedisObservation observation = InstanceSpiResolver.resolve(beans, EasyRedisObservation.class,
 				this.instanceName, EasyRedisObservation::noop);
 		KeyCodec keyCodec = keyCodec(config);

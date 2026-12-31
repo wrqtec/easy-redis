@@ -21,7 +21,7 @@ package io.github.easyredis.lock;
  * is left to expire naturally.
  *
  * <p>
- * Error code: {@link LockErrorCode#LOCK_USAGE} ({@code ER-LOCK-003}).
+ * Error code: {@link LockErrorCode#LOCK_USAGE LOCK_USAGE} ({@code ER-LOCK-003}).
  *
  * @author Easy Redis contributors
  */

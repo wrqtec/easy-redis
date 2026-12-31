@@ -1,10 +1,15 @@
-# 安全配置与故障语义
+---
+title: 安全指南
+description: 认证、ACL、TLS、敏感数据保护与生产安全配置清单
+---
 
-本文给出 easy-redis 客户端当前的认证、TLS 和日志保护能力。它不能替代 Redis 服务端加固、Secret 管理、网络隔离或安全评审；配置键的完整定义见[配置参考](config.md)，部署示例见[部署与运行指南](deployment.md)。
+# 安全指南
+
+本文给出 easy-redis 客户端当前的认证、TLS 和日志保护能力。它不能替代 Redis 服务端加固、Secret 管理、网络隔离或安全评审；配置键的完整定义见[配置参考](../configuration/index.md)，部署示例见[部署与运行指南](../operations/deployment.md)。
 
 ## 漏洞报告与维护响应
 
-**私密漏洞报告渠道尚未由项目所有者确认开通。** 请勿通过公开 Issue、PR 或讨论区提交未披露漏洞、利用细节、凭据或生产敏感信息；当前不能宣称已有可承诺的安全响应能力。首个 GA 前必须配置并验证真实私密入口、负责人和接收记录。维护窗口、严重/高危响应目标、协调披露与升级边界统一见[1.x 维护与安全响应政策](maintenance.md)，当前未解决的依赖风险见[已知高危依赖与发布阻断](security/known-vulnerabilities.md)。
+**私密漏洞报告渠道尚未由项目所有者确认开通。** 请勿通过公开 Issue、PR 或讨论区提交未披露漏洞、利用细节、凭据或生产敏感信息；当前不能宣称已有可承诺的安全响应能力。首个 GA 前必须配置并验证真实私密入口、负责人和接收记录。维护窗口、严重/高危响应目标、协调披露与升级边界统一见[1.x 维护与安全响应政策](../development/maintenance.md)，当前未解决的依赖风险见[已知高危依赖与发布阻断](known-vulnerabilities.md)。
 
 <a id="er-513-security-credentials"></a>
 ## 1. 认证与 Secret 管理
@@ -39,7 +44,7 @@ easy:
 
 `credentials.password` 属于 default-deny 字段；即使 `easy.redis.refresh.generation-enabled=true`，刷新也会在调用 refresher 或建立候选 client 之前以 `EasyRedisConfigurationException` 拒绝密码变化，保留当前配置和 client。生产轮换必须使用受控 Secret 发布和滚动重启，不得通过 refresh、反射或内部 transport 绕过。
 
-Redis 6+ 为同一 ACL 用户追加新密码并暂时保留旧密码，完成全部 context 滚动和旧进程盘点后再撤旧密码；Redis 5 `requirepass` 没有重叠窗口，需要维护窗。数据面、`sentinel-password` 和 monitor-only 凭据分别轮换。完整操作、回退及证据要求见[生产运行手册](production.md#5-凭据轮换)。
+Redis 6+ 为同一 ACL 用户追加新密码并暂时保留旧密码，完成全部 context 滚动和旧进程盘点后再撤旧密码；Redis 5 `requirepass` 没有重叠窗口，需要维护窗。数据面、`sentinel-password` 和 monitor-only 凭据分别轮换。完整操作、回退及证据要求见[生产运行手册](../release/production-checklist.md#5-凭据轮换)。
 
 `EasyRedisRollingPasswordRotationIT` 在 `docker-verify` 下使用真实 Standalone Redis 验证 ACL 双密码窗口、旧 context 先退出、撤旧密码后新 client 继续可用和旧密码被拒绝；该用例不代表 Sentinel、Kubernetes 或跨版本轮换已通过。
 
@@ -124,7 +129,7 @@ Sentinel 模式需分别核对数据连接和 Sentinel 控制连接：当前 `Re
 
 easy-redis 默认不重试，并且 `RESULT_UNKNOWN` 永不自动重放。真实故障测试已证明：命令超时后 `INCR` 可以已在服务端执行且只执行一次；延迟超过命令超时会产生 unknown。即使配置了重试，重试也只改善部分可用性，不能提供 exactly-once、授权有效性、防重放或事务回滚保证。
 
-安全敏感写操作应使用业务唯一标识、状态机、条件更新或对账；不要把 Pipeline 当作全局原子事务，也不要宣称 RedLock、MQ 或分布式事务语义。PubSub 和锁的额外边界见[设计基线](design.md)。
+安全敏感写操作应使用业务唯一标识、状态机、条件更新或对账；不要把 Pipeline 当作全局原子事务，也不要宣称 RedLock、MQ 或分布式事务语义。PubSub 和锁的额外边界见[设计基线](../introduction/overview.md)。
 
 <a id="er-513-security-checklist"></a>
 ## 6. 生产安全清单
@@ -141,6 +146,6 @@ easy-redis 默认不重试，并且 `RESULT_UNKNOWN` 永不自动重放。真实
 - [ ] 日志、指标、审计和异常链路经过敏感数据检查；key 摘要不视为匿名化，日志后端访问受控。
 - [ ] 对 `FAILED_BEFORE_SEND` 与 `RESULT_UNKNOWN` 分别处理；所有重试均有幂等、限次、退避和对账策略。
 - [ ] 容量上限、命令/连接超时、readiness 和优雅停机经过故障与 SIGTERM 演练；超时和重试没有被误写为安全或一致性承诺。
-- [ ] 按发布安全流程检查依赖漏洞、SBOM、镜像和签名；现有高危依赖及发布阻断状态见[安全通告与已知漏洞](security/known-vulnerabilities.md)。
+- [ ] 按发布安全流程检查依赖漏洞、SBOM、镜像和签名；现有高危依赖及发布阻断状态见[安全通告与已知漏洞](known-vulnerabilities.md)。
 
 **ER-514 只新增本地真实 Standalone ACL 密码轮换演练；没有新增 TLS 握手、Sentinel/Kubernetes 轮换或其他目标环境安全验收。** 上述清单中的环境项必须以目标部署的实际测试和记录关闭。

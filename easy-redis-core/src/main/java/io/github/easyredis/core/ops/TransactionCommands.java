@@ -38,8 +38,9 @@ import io.github.easyredis.core.serializer.TypeRef;
  * {@code EXEC} runs. In cluster mode every key of one transaction must hash to the same
  * slot — a mismatch fails fast with {@link CrossSlotException} at enqueue time, before
  * any Redis command is sent. The queue is bounded
- * ({@link CapacitySettings#getMaxPipelineCommands()} commands,
- * {@link CapacitySettings#getMaxPipelineBytes()} estimated payload bytes).
+ * ({@link CapacitySettings#getMaxPipelineCommands() getMaxPipelineCommands} commands,
+ * {@link CapacitySettings#getMaxPipelineBytes() getMaxPipelineBytes} estimated payload
+ * bytes).
  *
  * @since 1.0.0
  */

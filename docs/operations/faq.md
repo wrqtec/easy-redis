@@ -1,4 +1,9 @@
-# 常见问题
+---
+title: 常见问题（FAQ）
+description: 一致性、序列化器、多实例、Cluster、缓存与测试常见问答
+---
+
+# 常见问题（FAQ）
 
 ## 1. easy-redis 是否保证强一致、持久化和高可用？
 
@@ -9,7 +14,7 @@
 - **HA**：Standalone、Sentinel、Cluster 的故障检测和切换由 Redis 负责，客户端重连不会把 Redis 自动变成同步多主或零数据丢失系统。
 - **结果未知**：网络断开、超时或切换后，如果无法确定命令是否执行，必须按业务流水对账，不能把重连成功当作上次写入成功。
 
-完整约束见[限制说明](limitations.md)和[故障排查](troubleshooting.md)。
+完整约束见[限制说明](../introduction/limitations.md)和[故障排查](troubleshooting.md)。
 
 ## 2. Pub/Sub 消息会持久化并在重连后补发吗？
 
@@ -54,7 +59,7 @@ starter 默认使用 Jackson，稳定 serializer ID 是 `jackson`。Fastjson2 �
 - `primary-instance` 指向不存在的实例会得到 `ER-CFG-008`；无法解析 primary 会得到 `ER-CFG-010`。
 - 该属性不能通过热刷新切换；需要变更时走明确的发布/重启流程。
 
-可复制的单实例、纯命名实例和错误组合见[快速开始](quickstart.md#5-多实例)。
+可复制的单实例、纯命名实例和错误组合见[快速开始](../getting-started/quickstart.md#4-多实例与-primary-别名)。
 
 ## 7. Redis Cluster 为什么要求 hash tag？
 
@@ -65,7 +70,7 @@ Redis Cluster 的多键原子命令、事务和 Lua 要求所有 key 位于同�
 {order:42}.items
 ```
 
-默认 `cross-slot-policy=strict` 对跨 slot 操作 fail fast，错误码是 `ER-CMD-003`。显式跨 slot 写 API 可能部分成功，不能整批盲重试。保留 hash tag 有利于原子性，但会形成同 slot 热点；去掉它可分散流量，却失去多键原子边界。示例见 [examples/cluster](../examples/cluster/src/main/java/io/github/easyredis/example/cluster/ClusterDemo.java)。
+默认 `cross-slot-policy=strict` 对跨 slot 操作 fail fast，错误码是 `ER-CMD-003`。显式跨 slot 写 API 可能部分成功，不能整批盲重试。保留 hash tag 有利于原子性，但会形成同 slot 热点；去掉它可分散流量，却失去多键原子边界。示例见 [examples/cluster](../../examples/cluster/src/main/java/io/github/easyredis/example/cluster/ClusterDemo.java)。
 
 ## 8. 缓存的 L1 降级能在 Redis 故障时自动兜底吗？
 
@@ -77,9 +82,9 @@ Redis Cluster 的多键原子命令、事务和 Lua 要求所有 key 位于同�
 
 ## 9. 在哪里找锁、限流、幂等、Bloom 和缓存的完整示例？
 
-统一入口是 [examples/components/README.md](../examples/components/README.md)，示例运行类是 [ComponentsDemo.java](../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。其中包含锁的获取/fencing token/释放、令牌桶前两次允许与第三次拒绝、幂等占位与结果回放、Bloom 添加与成员检查，以及缓存写入与读取。真实 Redis 集成测试会执行这些路径，并断言关键结果。
+统一入口是 [examples/components/README.md](../../examples/components/README.md)，示例运行类是 [ComponentsDemo.java](../../examples/components/src/main/java/io/github/easyredis/example/components/ComponentsDemo.java)。其中包含锁的获取/fencing token/释放、令牌桶前两次允许与第三次拒绝、幂等占位与结果回放、Bloom 添加与成员检查，以及缓存写入与读取。真实 Redis 集成测试会执行这些路径，并断言关键结果。
 
-其他场景可从 [examples/README.md](../examples/README.md) 进入，例如 [Cluster 示例](../examples/cluster/src/main/java/io/github/easyredis/example/cluster/ClusterDemo.java)。组件示例只覆盖 Standalone + Boot 3；示例用于展示 API 和边界，不代表 Sentinel、Cluster、TLS 或目标环境已经完成性能与故障验收。
+其他场景可从 [examples/README.md](../../examples/README.md) 进入，例如 [Cluster 示例](../../examples/cluster/src/main/java/io/github/easyredis/example/cluster/ClusterDemo.java)。组件示例只覆盖 Standalone + Boot 3；示例用于展示 API 和边界，不代表 Sentinel、Cluster、TLS 或目标环境已经完成性能与故障验收。
 
 ## 10. 如何运行真实 Redis 测试？Docker 不可用时可以跳过吗？
 
@@ -116,13 +121,13 @@ previousGroupId=
 
 这只用于首个 `1.0.0` 及其 SNAPSHOT 的 bootstrap。`bash scripts/verify-api-compatibility.sh` 此时应输出 `BOOTSTRAP: Revapi NOT RUN`，表示**没有与旧公开制品执行 Revapi 比较**，不是跨版本兼容已经验收通过。
 
-首个 `1.0.0` 在 Maven Central 可解析后，必须把基线固定到该不可变公开坐标；此后才能用真实旧制品执行兼容比较。详见[构建与发布](build.md#4-api-兼容基线)。
+首个 `1.0.0` 在 Maven Central 可解析后，必须把基线固定到该不可变公开坐标；此后才能用真实旧制品执行兼容比较。详见[构建与发布](../development/build.md#4-api-兼容基线)。
 
 ## 12. 哪里可以核对错误码和线上指标？
 
-- 错误码 fixture：[error-codes-v1.txt](../easy-redis-build-tests/src/test/resources/compatibility/error-codes-v1.txt)。
-- 配置键、默认值与校验规则：[docs/config.md](config.md)。
-- 指标名称、告警解释和故障证据：[docs/observability/runbook.md](observability/runbook.md)。
-- 按错误码逐项定位：[docs/troubleshooting.md](troubleshooting.md)。
+- 错误码 fixture：[error-codes-v1.txt](../../easy-redis-build-tests/src/test/resources/compatibility/error-codes-v1.txt)。
+- 配置键、默认值与校验规则：[配置参考](../configuration/index.md)。
+- 指标名称、告警解释和故障证据：[docs/observability/runbook.md](../observability/runbook.md)。
+- 按错误码逐项定位：[故障排查指南](troubleshooting.md)。
 
 排查时保留完整 cause chain；不要只看最外层异常，也不要用通用命令指标冒充锁 waiter、订阅连接等专用资源指标。

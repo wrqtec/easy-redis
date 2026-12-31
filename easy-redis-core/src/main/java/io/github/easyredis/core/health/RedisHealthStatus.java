@@ -16,9 +16,10 @@
 package io.github.easyredis.core.health;
 
 /**
- * Layered health status of one Redis instance (design §12). {@link #DEGRADED} exists
- * because a Cluster can serve traffic while not fully healthy (a master missing or slots
- * not fully covered), which must be distinguishable from both fully up and fully down.
+ * Layered health status of one Redis instance (design §12). {@link #DEGRADED DEGRADED}
+ * exists because a Cluster can serve traffic while not fully healthy (a master missing or
+ * slots not fully covered), which must be distinguishable from both fully up and fully
+ * down.
  *
  * @author Easy Redis contributors
  */

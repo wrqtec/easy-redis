@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.lettuce.core.resource.ClientResources;
+import io.lettuce.core.resource.SocketAddressResolver;
 import org.junit.jupiter.api.Test;
 
 import io.github.easyredis.core.config.ClientResourcesSettings;
@@ -99,6 +100,21 @@ class EasyRedisClientResourcesTests {
 		assertThat(holder.isShutdown()).isFalse();
 		// external holders stay usable after zero references
 		assertThat(holder.acquire()).isSameAs(fake);
+	}
+
+	@Test
+	void internallyManagedResourcesInstallAndCloseTheCommandTimeoutScheduler() throws Exception {
+		SocketAddressResolver resolver = new SocketAddressResolver() {
+		};
+		EasyRedisClientResources holder = EasyRedisClientResources.owned(ClientResourcesSettings.defaults(), resolver);
+		ClientResources resources = holder.acquire();
+
+		assertThat(resources.socketAddressResolver()).isSameAs(resolver);
+		assertThat(resources.eventExecutorGroup()).isInstanceOf(CommandTimeoutEventExecutorGroup.class);
+		holder.release();
+
+		assertThat(holder.isShutdown()).isTrue();
+		assertThat(resources.eventExecutorGroup().isShuttingDown()).isTrue();
 	}
 
 	@Test

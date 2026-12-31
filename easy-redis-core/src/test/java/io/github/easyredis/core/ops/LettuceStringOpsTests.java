@@ -112,6 +112,14 @@ class LettuceStringOpsTests {
 	}
 
 	@Test
+	void asyncSetCompletesWithVoidResult() {
+		LettuceAsyncStringOps ops = this.harness.asyncStringOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT,
+				TtlPolicy.defaults());
+		assertThat(ops.set("hello", "world").join()).isNull();
+		assertThat(this.harness.calls).containsExactly("set");
+	}
+
+	@Test
 	void multiSetEncodesEveryEntry() {
 		LettuceStringOps ops = this.harness.stringOps(RedisMode.STANDALONE, CrossSlotPolicy.STRICT,
 				TtlPolicy.defaults());

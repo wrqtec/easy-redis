@@ -19,8 +19,8 @@ import java.util.Arrays;
 
 /**
  * Redis ACL credentials. The password is held as a mutable {@code char[]} so it can be
- * wiped on close, and {@link #toString()} never reveals it. Sentinel deployments use a
- * separate instance of this type for the Sentinel nodes themselves.
+ * wiped on close, and {@link #toString() toString} never reveals it. Sentinel deployments
+ * use a separate instance of this type for the Sentinel nodes themselves.
  *
  * @author Easy Redis contributors
  */
@@ -80,7 +80,7 @@ public final class Credentials {
 
 	/**
 	 * Wipe the password from memory. Called by the owning instance lifecycle on close;
-	 * {@link #NONE} is unaffected.
+	 * {@link #NONE NONE} is unaffected.
 	 */
 	public void wipe() {
 		if (this.password != null) {

@@ -26,7 +26,7 @@ import java.util.concurrent.CompletableFuture;
 public interface AsyncKeyOps {
 
 	/**
-	 * Async variant of {@link KeyOps#delete(String...)}.
+	 * Async variant of {@link KeyOps#delete(String...) delete}.
 	 * @param keys the logical keys, non-empty
 	 * @return a future of the number of keys removed
 	 */
@@ -43,7 +43,7 @@ public interface AsyncKeyOps {
 	CompletableFuture<Long> deleteAcrossSlots(java.util.Collection<String> keys);
 
 	/**
-	 * Async variant of {@link KeyOps#exists(String...)}.
+	 * Async variant of {@link KeyOps#exists(String...) exists}.
 	 * @param keys the logical keys, non-empty
 	 * @return a future of how many exist
 	 */
@@ -58,7 +58,7 @@ public interface AsyncKeyOps {
 	CompletableFuture<Boolean> expire(String key, Duration ttl);
 
 	/**
-	 * Async variant of {@link KeyOps#timeToLive(String)}.
+	 * Async variant of {@link KeyOps#timeToLive(String) timeToLive}.
 	 * @param key the logical key
 	 * @return a future of the TTL state; distinguishes missing, persistent and expiring
 	 * keys and never completes with {@code null}
@@ -66,14 +66,14 @@ public interface AsyncKeyOps {
 	CompletableFuture<KeyTtl> timeToLive(String key);
 
 	/**
-	 * Async variant of {@link KeyOps#persist(String)}.
+	 * Async variant of {@link KeyOps#persist(String) persist}.
 	 * @param key the logical key
 	 * @return a future of whether an expiration was removed
 	 */
 	CompletableFuture<Boolean> persist(String key);
 
 	/**
-	 * Async variant of {@link KeyOps#type(String)}.
+	 * Async variant of {@link KeyOps#type(String) type}.
 	 * @param key the logical key
 	 * @return a future of the type name
 	 */
@@ -88,7 +88,7 @@ public interface AsyncKeyOps {
 	CompletableFuture<Void> rename(String key, String newKey);
 
 	/**
-	 * Async variant of {@link KeyOps#touch(String...)}.
+	 * Async variant of {@link KeyOps#touch(String...) touch}.
 	 * @param keys the logical keys, non-empty
 	 * @return a future of the number of existing keys touched
 	 */

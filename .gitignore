@@ -19,3 +19,7 @@ Thumbs.db
 
 node_modules/
 target/npm-cache/
+
+# local release/drill evidence workspace (not shipped)
+/logs/
+/easy-redis-build-tests/logs/
